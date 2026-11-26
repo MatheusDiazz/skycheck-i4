@@ -66,19 +66,28 @@ fi
 
 # ---------------------------------------------------------------- shared deploy args
 # Pin each secret to its latest version number at deploy time (values are read at instance start).
-SECRET_ARGS=""
-for pair in "${SECRETS[@]}"; do
-  secret="${pair%%:*}"
-  envname="${pair#*:}"
-  if want services || want job; then
+# The public api only gets the secrets in API_SECRET_IDS; worker and recorder get all of them.
+build_secret_args() { # role: api|worker
+  local role="$1" out="" pair secret envname ver
+  for pair in "${SECRETS[@]}"; do
+    secret="${pair%%:*}"
+    envname="${pair#*:}"
+    if [[ "$role" == "api" ]] && ! api_may_read "$secret"; then continue; fi
     ver="$(secret_latest_version "$secret")"
     if [[ -z "$ver" ]]; then
-      warn "secret $secret has no version; not mounting $envname"
+      warn "secret $secret has no version; not mounting $envname for $role"
       continue
     fi
-    SECRET_ARGS+="${SECRET_ARGS:+,}${envname}=${secret}:${ver}"
-  fi
-done
+    out+="${out:+,}${envname}=${secret}:${ver}"
+  done
+  printf '%s' "$out"
+}
+API_SECRET_ARGS=""
+WORKER_SECRET_ARGS=""
+if want services || want job; then
+  API_SECRET_ARGS="$(build_secret_args api)"
+  WORKER_SECRET_ARGS="$(build_secret_args worker)"
+fi
 
 COMMON_ENV="GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCS_BUCKET=${BUCKET},SKYCHECK_SOURCE=${SOURCE_MODE},LLM_PROVIDER=gemini,DATA_DIR=/app/data"
 SQL_ARGS=()
@@ -86,8 +95,10 @@ if [[ "$WITH_SQL" == "1" ]]; then
   COMMON_ENV+=",CLOUDSQL_INSTANCE=${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}"
   SQL_ARGS=(--add-cloudsql-instances="${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}")
 fi
-SECRET_FLAG=()
-[[ -n "$SECRET_ARGS" ]] && SECRET_FLAG=(--update-secrets="$SECRET_ARGS")
+API_SECRET_FLAG=()
+[[ -n "$API_SECRET_ARGS" ]] && API_SECRET_FLAG=(--update-secrets="$API_SECRET_ARGS")
+WORKER_SECRET_FLAG=()
+[[ -n "$WORKER_SECRET_ARGS" ]] && WORKER_SECRET_FLAG=(--update-secrets="$WORKER_SECRET_ARGS")
 
 service_url() {
   if [[ "$DRY_RUN" == "1" ]]; then printf 'https://%s-HASH-ue.a.run.app' "$1"; return 0; fi
@@ -100,17 +111,17 @@ if want services; then
   API_MIN=0
   [[ "$JUDGING" == "1" ]] && API_MIN=1
   run gcloud run deploy "$API_SVC" --image="$IMAGE" --project="$GCP_PROJECT" --region="$GCP_REGION" \
-    --service-account="$RUNTIME_SA" --allow-unauthenticated \
+    --service-account="$API_SA" --allow-unauthenticated \
     --memory=512Mi --min-instances="$API_MIN" --max-instances=5 --timeout=60 \
     --update-env-vars="SKYCHECK_ROLE=api,${COMMON_ENV}" \
-    ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"} ${SQL_ARGS[@]+"${SQL_ARGS[@]}"}
+    ${API_SECRET_FLAG[@]+"${API_SECRET_FLAG[@]}"} ${SQL_ARGS[@]+"${SQL_ARGS[@]}"}
 
   say "-- Cloud Run: $WORKER_SVC (PRIVATE)"
   run gcloud run deploy "$WORKER_SVC" --image="$IMAGE" --project="$GCP_PROJECT" --region="$GCP_REGION" \
-    --service-account="$RUNTIME_SA" --no-allow-unauthenticated \
+    --service-account="$WORKER_SA" --no-allow-unauthenticated \
     --memory=1Gi --timeout=300 --min-instances=0 --max-instances=1 --concurrency=1 \
     --update-env-vars="SKYCHECK_ROLE=worker,${COMMON_ENV}" \
-    ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"} ${SQL_ARGS[@]+"${SQL_ARGS[@]}"}
+    ${WORKER_SECRET_FLAG[@]+"${WORKER_SECRET_FLAG[@]}"} ${SQL_ARGS[@]+"${SQL_ARGS[@]}"}
 
   say "-- invoker: only $SCHEDULER_SA may call $WORKER_SVC"
   run gcloud run services add-iam-policy-binding "$WORKER_SVC" --project="$GCP_PROJECT" \
@@ -121,12 +132,12 @@ fi
 if want job; then
   say "-- Cloud Run job: $RECORDER_JOB (task timeout 15m)"
   run gcloud run jobs deploy "$RECORDER_JOB" --image="$IMAGE" --project="$GCP_PROJECT" \
-    --region="$GCP_REGION" --service-account="$RUNTIME_SA" --tasks=1 --max-retries=0 \
+    --region="$GCP_REGION" --service-account="$WORKER_SA" --tasks=1 --max-retries=0 \
     --task-timeout=15m --memory=512Mi \
     --command=python \
     --args="-m,skycheck.ingest.recorder,--duration,600,--traffic-interval,60,--weather-interval,300,--out,gs://${BUCKET}/recordings" \
     --update-env-vars="SKYCHECK_ROLE=worker,${COMMON_ENV}" \
-    ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"}
+    ${WORKER_SECRET_FLAG[@]+"${WORKER_SECRET_FLAG[@]}"}
   run gcloud run jobs add-iam-policy-binding "$RECORDER_JOB" --project="$GCP_PROJECT" \
     --region="$GCP_REGION" --member="serviceAccount:$SCHEDULER_SA" --role=roles/run.invoker
 fi

@@ -64,9 +64,11 @@ else
   del gcloud storage rm --recursive "gs://$BUCKET" --project="$GCP_PROJECT"
 fi
 say "-- IAM"
-del gcloud projects remove-iam-policy-binding "$GCP_PROJECT" \
-  --member="serviceAccount:$RUNTIME_SA" --role=roles/cloudsql.client --condition=None --quiet
-for sa in "$RUNTIME_SA" "$SCHEDULER_SA" "$BUILD_SA"; do
+for sa in "$API_SA" "$WORKER_SA"; do
+  del gcloud projects remove-iam-policy-binding "$GCP_PROJECT" \
+    --member="serviceAccount:$sa" --role=roles/cloudsql.client --condition=None --quiet
+done
+for sa in "$API_SA" "$WORKER_SA" "$SCHEDULER_SA" "$BUILD_SA"; do
   del gcloud iam service-accounts delete "$sa" --project="$GCP_PROJECT" --quiet
 done
 say "-- Firebase Hosting (takes the site offline)"
