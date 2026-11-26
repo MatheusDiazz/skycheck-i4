@@ -15,7 +15,8 @@ You own SkyCheck's Google Cloud hosting, which is a hackathon requirement. Read 
 - **Firebase Hosting** serves `apps/web/dist` with the rewrites `/api/** → run serviceId skycheck-api, region $GCP_REGION` and `** → /index.html`.
 - **Cloud SQL Postgres** `skycheck-pg` (smallest tier), attached with `--add-cloudsql-instances`. **GCS** bucket `${GCP_PROJECT}-skycheck`. **Secret Manager** secrets mounted with pinned versions (`--update-secrets=GEMINI_API_KEY=gemini-api-key:1,…`).
 - **Service accounts:**
-  - `skycheck-runtime`: secretAccessor, cloudsql.client, storage.objectUser.
+  - `skycheck-api` (public service): secretAccessor on `gemini-api-key` and `database-url` only, cloudsql.client, **storage.objectViewer** (read-only).
+  - `skycheck-worker` (worker service + recorder job): secretAccessor on all secrets, cloudsql.client, storage.objectUser.
   - `skycheck-scheduler`: run.invoker on the worker **only**.
 - **CI/CD:** `cloudbuild.yaml` runs the tests, builds the image, deploys both services and builds and deploys the web app. The trigger runs on `main` through a 2nd-gen GitHub connection.
 

@@ -1,0 +1,62 @@
+# CI/CD on pushes to main (Cloud Build trigger through a 2nd-gen GitHub connection;
+# setup steps in infra/README.md). Runs: tests -> build+push image -> deploy api and worker -> web.
+# The recorder job and Scheduler jobs are left to `infra/deploy.sh` (they rarely change).
+#
+# Manual run:  gcloud builds submit . --config=cloudbuild.yaml --project=$GCP_PROJECT
+substitutions:
+  _REGION: us-east1
+  _WITH_SQL: "" # set to "--with-sql" once Cloud SQL exists
+  _FIREBASE_TOOLS: "15.37.0"
+
+steps:
+  - id: test-api
+    name: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    dir: services/api
+    entrypoint: bash
+    args:
+      - -c
+      - uv sync --frozen && uv run pytest -m "not network"
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"] # BuildKit reads services/api/Dockerfile.dockerignore
+    args: ["build", "-f", "services/api/Dockerfile", "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/skycheck/skycheck:${BUILD_ID}", "."]
+    waitFor: ["test-api"]
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ["push", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/skycheck/skycheck:${BUILD_ID}"]
+
+  - id: deploy-services
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    env:
+      - GCP_PROJECT=${PROJECT_ID}
+      - GCP_REGION=${_REGION}
+    args:
+      - -c
+      - bash infra/deploy.sh --only services --image "${_REGION}-docker.pkg.dev/${PROJECT_ID}/skycheck/skycheck:${BUILD_ID}" ${_WITH_SQL}
+
+  - id: deploy-web
+    name: node:22-slim
+    entrypoint: bash
+    env:
+      - CI=true
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        if [ ! -f apps/web/package.json ]; then echo "apps/web not present yet; skipping web"; exit 0; fi
+        corepack enable
+        pnpm --dir apps/web install --frozen-lockfile
+        pnpm --dir apps/web build
+        # Auth: the build service account via Application Default Credentials (UNVERIFIED with firebase-tools; see infra/README.md).
+        npx --yes firebase-tools@${_FIREBASE_TOOLS} deploy --only hosting --project ${PROJECT_ID}
+    waitFor: ["deploy-services"]
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/skycheck/skycheck:${BUILD_ID}
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1800s

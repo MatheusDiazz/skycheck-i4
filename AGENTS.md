@@ -28,7 +28,7 @@ These rules **are** the product. Judges test them live. A pull request that brea
    - a feed fails;
    - the segment's pipeline throws an exception.
 
-   The traffic feed is treated the same way: if it is down, or older than `TRAFFIC_MAX_AGE_S` (in `thresholds.py`), traffic is **red `NO_DATA`**. A partial coverage gap is yellow.
+   The traffic feed is treated the same way: if it is down, or older than `TRAFFIC_MAX_AGE` (in `thresholds.py`), traffic is **red `NO_DATA`**. A partial coverage gap is yellow.
 
    **Green needs a prediction.** If `p_below_limits` is `None` (no model loaded yet, or inference failed), the segment can be at best yellow, with rule `NO_PREDICTION`. A `try/except` must never fall through to green. Unknown means red.
 3. **AI can only make things more cautious.** ML predictions and validated PIREPs may raise a segment's severity (green → yellow → red). Nothing an AI produces may lower it. `rules.combine()` takes the max severity.
@@ -74,9 +74,15 @@ pnpm gen:api                       # regenerate src/api/types.ts from the API's 
 
 # evals (from repo root)
 uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
+
+# history + demo day (models lane)
+uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
+uv run --project services/api python -m models.demo_day.screen [--fixture YYYY-MM-DD]   # from repo root
 ```
 
 If a command here does not exist yet, creating it is part of your task. Update this section when you create it.
+
+**Pinned on purpose:** TypeScript stays on ~5.9, because `openapi-typescript` crashes on TS 7. `maplibre-gl` 6 has no default export, so use named imports.
 
 ## 3. Repository layout and lane ownership
 

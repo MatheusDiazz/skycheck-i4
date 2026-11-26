@@ -1,0 +1,58 @@
+"""Settings from environment (.env locally, Secret Manager / Cloud Run env on GCP).
+
+Every variable is documented in /.env.example. Keep the two in sync.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(REPO_ROOT / ".env", ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # runtime
+    skycheck_role: Literal["api", "worker"] = "api"
+    skycheck_source: Literal["live", "replay"] = "replay"
+    skycheck_replay_date: str | None = None
+    skycheck_replay_speed: float = Field(default=1.0, gt=0, le=10)
+    database_url: str = "sqlite:///./skycheck.db"
+    feed_user_agent: str = "SkyCheck-I4-prototype"
+    data_dir: Path = REPO_ROOT / "data"
+
+    # Gemini (hackathon requirement)
+    llm_provider: Literal["gemini", "mock"] = "mock"
+    gemini_api_key: SecretStr | None = None
+    gemini_model_extract: str = "gemini-3.5-flash-lite"
+    gemini_model_briefing: str = "gemini-4-hydrogen"
+
+    # traffic
+    opensky_client_id: str | None = None
+    opensky_client_secret: SecretStr | None = None
+    adsblol_api_key: SecretStr | None = None
+
+    # Google Cloud
+    gcp_project: str | None = None
+    gcp_region: str = "us-east1"
+    gcs_bucket: str | None = None
+    cloudsql_instance: str | None = None
+
+    @property
+    def bucket(self) -> str | None:
+        if self.gcs_bucket:
+            return self.gcs_bucket
+        return f"{self.gcp_project}-skycheck" if self.gcp_project else None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

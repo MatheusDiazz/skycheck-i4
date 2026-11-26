@@ -1,0 +1,287 @@
+"""Shared contracts for SkyCheck I-4 (AGENTS.md §4).
+
+This module is the single source of truth for API types. The front end consumes
+generated TypeScript (`pnpm gen:api`). Changing anything here is a `contract:` change:
+regenerate the TS types and fix both sides in the same PR.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Color = Literal["green", "yellow", "red"]
+FeedName = Literal["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"]
+FactKind = Literal[
+    "metar",
+    "taf",
+    "pirep",
+    "cwa",
+    "gairmet",
+    "prediction",
+    "traffic",
+    "timing",
+    "rule",
+    "freshness",
+]
+RuleId = Literal[
+    "VIS_LT_3",
+    "VIS_3_5",
+    "CEIL_LT_1000",
+    "CEIL_1000_3000",
+    "TS_WITHIN_20",
+    "NO_DATA",
+    "NO_PREDICTION",
+    "P_BELOW_GT_30",
+    "P_BELOW_GT_60",
+    "PIREP_MOD_PLUS",
+    "TRAFFIC_NEAR",
+    "TRAFFIC_IN_ZONE",
+    "TRAFFIC_COVERAGE_GAP",
+]
+
+SEVERITY: dict[Color, int] = {"green": 0, "yellow": 1, "red": 2}
+SHA256_HEX = r"^[0-9a-f]{64}$"
+
+
+def worst(*colors: Color) -> Color:
+    """Max severity (safety rule 3: combining can only make things more cautious)."""
+    return max(colors, key=SEVERITY.__getitem__, default="green")
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# ---------------------------------------------------------------- facts & rules
+class Fact(Contract):
+    """The ONLY thing the briefing LLM sees. Statements are code-generated."""
+
+    id: str = Field(description='Stable id, e.g. "F-METAR-KLAL-202611241853"')
+    kind: FactKind
+    text: str = Field(description='Code-generated statement: "KLAL visibility 2 mi at 18:53Z"')
+    values: dict[str, float | str] = Field(
+        description='Every number the LLM may quote, unit in key: {"visibility_mi": 2}'
+    )
+    source: str = Field(description='"METAR KLAL 241853Z", "SkyCheck weather model v3", ...')
+    observed_at: datetime
+    raw_ref: str | None = Field(default=None, description="GET /api/raw/{raw_ref}")
+    sim: bool = Field(description="Required, no default: every fact states if it is simulated")
+
+
+class RuleHit(Contract):
+    rule_id: RuleId
+    color: Color
+    message: str = Field(description='"visibility 2 mi, minimum 3 mi"')
+    observed: float | str | None = None
+    threshold: float | str | None = None
+    threshold_source: str = Field(description="From core/thresholds.py, shown in the UI")
+    fact_ids: list[str] = Field(default_factory=list)
+
+
+class SegmentStatus(Contract):
+    segment_id: str = Field(description='Undirected, alphabetical idents: "LAL-TPA"')
+    valid_at: datetime
+    color: Color = Field(
+        description=(
+            "Max severity of hits; green only if no hits, data fresh and a prediction exists"
+        )
+    )
+    weather_color: Color
+    traffic_color: Color
+    hits: list[RuleHit] = Field(default_factory=list)
+    p_below_limits: float | None = Field(
+        default=None, ge=0, le=1, description="Model #1. None -> NO_PREDICTION (at best yellow)"
+    )
+    stations: list[str] = Field(min_length=1)
+    missing_stations: list[str] = Field(
+        default_factory=list, description="Assigned stations stale/missing -> NO_DATA (red)"
+    )
+    borrowed_station: bool = False
+
+    @model_validator(mode="after")
+    def _color_is_consistent(self) -> SegmentStatus:
+        """Safety rules 2 and 3 enforced at the contract level."""
+        expected = worst(self.weather_color, self.traffic_color, *(h.color for h in self.hits))
+        if self.color != expected:
+            raise ValueError(f"color {self.color} != worst of components/hits ({expected})")
+        if self.color == "green" and (self.hits or self.p_below_limits is None):
+            raise ValueError("green requires no hits and a prediction (NO_PREDICTION)")
+        if self.missing_stations and self.color != "red":
+            raise ValueError("missing stations require red NO_DATA")
+        return self
+
+
+# ---------------------------------------------------------------- flights
+class FlightSegmentTiming(Contract):
+    segment_id: str
+    enter_at: datetime
+    exit_at: datetime
+
+
+class Flight(Contract):
+    id: str = Field(description='"SIM-102"')
+    sim: Literal[True] = True
+    route_id: str = Field(description='"ORL-TPA"')
+    departure_at: datetime
+    cruise_mph: float = Field(ge=120, le=200, description="FDOT plan p.3")
+    cruise_alt_ft: int = Field(ge=1000, le=3000, description="FDOT plan p.3")
+    timings: list[FlightSegmentTiming]
+    status: Color = Field(description="Worst segment color at this flight's ETAs")
+    state: Literal["scheduled", "approved", "held", "airborne", "landed"]
+
+
+# ---------------------------------------------------------------- traffic
+class TrackPoint(Contract):
+    lat: float
+    lon: float
+    alt_ft: float | None
+    t: datetime
+
+
+class PredictedPoint(Contract):
+    lat: float
+    lon: float
+    alt_ft: float | None
+    t: datetime
+    radius_mi: float = Field(ge=0, description="Uncertainty radius")
+
+
+class TrafficTrack(Contract):
+    icao24: str
+    callsign: str | None = None
+    sim: bool
+    positions: list[TrackPoint]
+    predicted: list[PredictedPoint] = Field(default_factory=list)
+    source: str
+    observed_at: datetime
+
+
+# ---------------------------------------------------------------- alerts & briefing
+class Alert(Contract):
+    id: str
+    kind: Literal["traffic", "weather_change", "feed_stale", "hold_cleared"]
+    flight_id: str | None = None
+    segment_id: str | None = None
+    message: str
+    fact_ids: list[str] = Field(default_factory=list)
+    created_at: datetime
+    seen_by: str | None = None
+    seen_at: datetime | None = None
+    sim: bool = Field(description="True when the alert concerns a SIM aircraft or flight")
+
+
+class BriefingSentence(Contract):
+    text: str
+    fact_ids: list[str] = Field(min_length=1)
+
+
+class Briefing(Contract):
+    flight_id: str
+    sim: Literal[True] = Field(default=True, description="Briefings are only for SIM flights")
+    generated_at: datetime
+    sentences: list[BriefingSentence]
+    facts: list[Fact]
+    fallback: bool = Field(description="True -> UI shows the fact list, not the sentences")
+    fallback_reason: str | None = None
+    model: str = Field(description="Gemini model id actually used, or 'mock'")
+
+
+class PirepExtraction(Contract):
+    """Gemini response schema for the PIREP reader. Re-validated in code."""
+
+    location_ident: str | None
+    lat: float | None = Field(ge=24.0, le=31.5, description="Florida bounds; outside -> dropped")
+    lon: float | None = Field(ge=-88.0, le=-79.5)
+    altitude_ft: int | None = Field(ge=0, le=45000)
+    hazard: Literal[
+        "turbulence",
+        "icing",
+        "wind_shear",
+        "thunderstorm",
+        "low_visibility",
+        "low_ceiling",
+        "other",
+        "none",
+    ]
+    severity: Literal["light", "moderate", "severe", "extreme", "unknown"]
+    injection_suspected: bool
+    confidence: float = Field(ge=0, le=1)
+
+
+# ---------------------------------------------------------------- decisions
+class AlternativeChoice(Contract):
+    departure_at: datetime
+    destination: str
+
+
+class DecisionSnapshot(Contract):
+    """Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing."""
+
+    cycle_id: str
+    valid_at: datetime
+    flight: Flight
+    statuses: list[SegmentStatus]
+    facts: list[Fact]
+    briefing: Briefing | None
+
+
+class DecisionRequest(Contract):
+    """Client input. Identity comes from the demo name+role picker (no real auth, AGENTS.md
+    §9): the server re-derives the color, rejects stale snapshots (409) and checks roles."""
+
+    action: Literal["approve", "hold", "override_approve"]
+    reason: str | None = None
+    hold_reason_code: str | None = None
+    user: str = Field(min_length=1)
+    role: Literal["dispatcher", "supervisor"]
+    confirmed_by: str | None = None
+    confirmed_by_role: Literal["supervisor"] | None = None
+    alternative: AlternativeChoice | None = None
+    shown_snapshot_sha256: str = Field(
+        pattern=SHA256_HEX, description="Hash of the snapshot the UI displayed"
+    )
+
+    @model_validator(mode="after")
+    def _rules(self) -> DecisionRequest:
+        if self.action == "hold" and not self.hold_reason_code:
+            raise ValueError("hold requires hold_reason_code")
+        if self.action == "override_approve":
+            if not (self.reason and self.reason.strip()):
+                raise ValueError("override requires a typed reason")
+            if not self.confirmed_by or self.confirmed_by_role != "supervisor":
+                raise ValueError("override requires supervisor confirmation")
+            if self.confirmed_by.strip().casefold() == self.user.strip().casefold():
+                raise ValueError("supervisor must be a different person (safety rule 6)")
+        return self
+
+
+class Decision(Contract):
+    """Server-side record. Never accepted from the client as-is."""
+
+    id: str
+    flight_id: str
+    request: DecisionRequest
+    created_at: datetime
+    snapshot: DecisionSnapshot
+    snapshot_sha256: str = Field(pattern=SHA256_HEX)
+
+
+# ---------------------------------------------------------------- freshness
+class FeedStatus(Contract):
+    feed: FeedName
+    ok: bool
+    last_success_at: datetime | None
+    age_s: float | None
+    stale: bool
+    error: str | None = None
+
+
+class Health(Contract):
+    status: Literal["ok"]
+    role: Literal["api", "worker"]
+    source: Literal["live", "replay"]
+    now: datetime
+    prototype_notice: str

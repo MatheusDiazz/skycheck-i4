@@ -1,0 +1,1169 @@
+{
+  "components": {
+    "schemas": {
+      "Alert": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fact Ids",
+            "type": "array"
+          },
+          "flight_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Flight Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "traffic",
+              "weather_change",
+              "feed_stale",
+              "hold_cleared"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seen At"
+          },
+          "seen_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seen By"
+          },
+          "segment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Segment Id"
+          },
+          "sim": {
+            "description": "True when the alert concerns a SIM aircraft or flight",
+            "title": "Sim",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "message",
+          "created_at",
+          "sim"
+        ],
+        "title": "Alert",
+        "type": "object"
+      },
+      "AlternativeChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          }
+        },
+        "required": [
+          "departure_at",
+          "destination"
+        ],
+        "title": "AlternativeChoice",
+        "type": "object"
+      },
+      "Briefing": {
+        "additionalProperties": false,
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "fallback": {
+            "description": "True -> UI shows the fact list, not the sentences",
+            "title": "Fallback",
+            "type": "boolean"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fallback Reason"
+          },
+          "flight_id": {
+            "title": "Flight Id",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "model": {
+            "description": "Gemini model id actually used, or 'mock'",
+            "title": "Model",
+            "type": "string"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingSentence"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "sim": {
+            "const": true,
+            "default": true,
+            "description": "Briefings are only for SIM flights",
+            "title": "Sim",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flight_id",
+          "generated_at",
+          "sentences",
+          "facts",
+          "fallback",
+          "model"
+        ],
+        "title": "Briefing",
+        "type": "object"
+      },
+      "BriefingSentence": {
+        "additionalProperties": false,
+        "properties": {
+          "fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Fact Ids",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "fact_ids"
+        ],
+        "title": "BriefingSentence",
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "description": "Server-side record. Never accepted from the client as-is.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "flight_id": {
+            "title": "Flight Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/DecisionRequest"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/DecisionSnapshot"
+          },
+          "snapshot_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "flight_id",
+          "request",
+          "created_at",
+          "snapshot",
+          "snapshot_sha256"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
+      "DecisionRequest": {
+        "additionalProperties": false,
+        "description": "Client input. Identity comes from the demo name+role picker (no real auth, AGENTS.md\n\u00a79): the server re-derives the color, rejects stale snapshots (409) and checks roles.",
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "hold",
+              "override_approve"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "alternative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlternativeChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confirmed By"
+          },
+          "confirmed_by_role": {
+            "anyOf": [
+              {
+                "const": "supervisor",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confirmed By Role"
+          },
+          "hold_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hold Reason Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "role": {
+            "enum": [
+              "dispatcher",
+              "supervisor"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "shown_snapshot_sha256": {
+            "description": "Hash of the snapshot the UI displayed",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Shown Snapshot Sha256",
+            "type": "string"
+          },
+          "user": {
+            "minLength": 1,
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "user",
+          "role",
+          "shown_snapshot_sha256"
+        ],
+        "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DecisionSnapshot": {
+        "additionalProperties": false,
+        "description": "Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing.",
+        "properties": {
+          "briefing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Briefing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cycle_id": {
+            "title": "Cycle Id",
+            "type": "string"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "flight": {
+            "$ref": "#/components/schemas/Flight"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentStatus"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "valid_at": {
+            "format": "date-time",
+            "title": "Valid At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle_id",
+          "valid_at",
+          "flight",
+          "statuses",
+          "facts",
+          "briefing"
+        ],
+        "title": "DecisionSnapshot",
+        "type": "object"
+      },
+      "Fact": {
+        "additionalProperties": false,
+        "description": "The ONLY thing the briefing LLM sees. Statements are code-generated.",
+        "properties": {
+          "id": {
+            "description": "Stable id, e.g. \"F-METAR-KLAL-202611241853\"",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "metar",
+              "taf",
+              "pirep",
+              "cwa",
+              "gairmet",
+              "prediction",
+              "traffic",
+              "timing",
+              "rule",
+              "freshness"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "raw_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "GET /api/raw/{raw_ref}",
+            "title": "Raw Ref"
+          },
+          "sim": {
+            "description": "Required, no default: every fact states if it is simulated",
+            "title": "Sim",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "\"METAR KLAL 241853Z\", \"SkyCheck weather model v3\", ...",
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "description": "Code-generated statement: \"KLAL visibility 2 mi at 18:53Z\"",
+            "title": "Text",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Every number the LLM may quote, unit in key: {\"visibility_mi\": 2}",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "values",
+          "source",
+          "observed_at",
+          "sim"
+        ],
+        "title": "Fact",
+        "type": "object"
+      },
+      "FeedStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age S"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "feed": {
+            "enum": [
+              "metar",
+              "taf",
+              "pirep",
+              "cwa",
+              "gairmet",
+              "traffic",
+              "airspace"
+            ],
+            "title": "Feed",
+            "type": "string"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feed",
+          "ok",
+          "last_success_at",
+          "age_s",
+          "stale"
+        ],
+        "title": "FeedStatus",
+        "type": "object"
+      },
+      "Flight": {
+        "additionalProperties": false,
+        "properties": {
+          "cruise_alt_ft": {
+            "description": "FDOT plan p.3",
+            "maximum": 3000,
+            "minimum": 1000,
+            "title": "Cruise Alt Ft",
+            "type": "integer"
+          },
+          "cruise_mph": {
+            "description": "FDOT plan p.3",
+            "maximum": 200,
+            "minimum": 120,
+            "title": "Cruise Mph",
+            "type": "number"
+          },
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "id": {
+            "description": "\"SIM-102\"",
+            "title": "Id",
+            "type": "string"
+          },
+          "route_id": {
+            "description": "\"ORL-TPA\"",
+            "title": "Route Id",
+            "type": "string"
+          },
+          "sim": {
+            "const": true,
+            "default": true,
+            "title": "Sim",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "scheduled",
+              "approved",
+              "held",
+              "airborne",
+              "landed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "description": "Worst segment color at this flight's ETAs",
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timings": {
+            "items": {
+              "$ref": "#/components/schemas/FlightSegmentTiming"
+            },
+            "title": "Timings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "route_id",
+          "departure_at",
+          "cruise_mph",
+          "cruise_alt_ft",
+          "timings",
+          "status",
+          "state"
+        ],
+        "title": "Flight",
+        "type": "object"
+      },
+      "FlightSegmentTiming": {
+        "additionalProperties": false,
+        "properties": {
+          "enter_at": {
+            "format": "date-time",
+            "title": "Enter At",
+            "type": "string"
+          },
+          "exit_at": {
+            "format": "date-time",
+            "title": "Exit At",
+            "type": "string"
+          },
+          "segment_id": {
+            "title": "Segment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment_id",
+          "enter_at",
+          "exit_at"
+        ],
+        "title": "FlightSegmentTiming",
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "prototype_notice": {
+            "title": "Prototype Notice",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "api",
+              "worker"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "role",
+          "source",
+          "now",
+          "prototype_notice"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "PirepExtraction": {
+        "additionalProperties": false,
+        "description": "Gemini response schema for the PIREP reader. Re-validated in code.",
+        "properties": {
+          "altitude_ft": {
+            "anyOf": [
+              {
+                "maximum": 45000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Altitude Ft"
+          },
+          "confidence": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "hazard": {
+            "enum": [
+              "turbulence",
+              "icing",
+              "wind_shear",
+              "thunderstorm",
+              "low_visibility",
+              "low_ceiling",
+              "other",
+              "none"
+            ],
+            "title": "Hazard",
+            "type": "string"
+          },
+          "injection_suspected": {
+            "title": "Injection Suspected",
+            "type": "boolean"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 31.5,
+                "minimum": 24.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Florida bounds; outside -> dropped",
+            "title": "Lat"
+          },
+          "location_ident": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Ident"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "maximum": -79.5,
+                "minimum": -88.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "severity": {
+            "enum": [
+              "light",
+              "moderate",
+              "severe",
+              "extreme",
+              "unknown"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location_ident",
+          "lat",
+          "lon",
+          "altitude_ft",
+          "hazard",
+          "severity",
+          "injection_suspected",
+          "confidence"
+        ],
+        "title": "PirepExtraction",
+        "type": "object"
+      },
+      "PredictedPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "alt_ft": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt Ft"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "radius_mi": {
+            "description": "Uncertainty radius",
+            "minimum": 0,
+            "title": "Radius Mi",
+            "type": "number"
+          },
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "alt_ft",
+          "t",
+          "radius_mi"
+        ],
+        "title": "PredictedPoint",
+        "type": "object"
+      },
+      "RuleHit": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fact Ids",
+            "type": "array"
+          },
+          "message": {
+            "description": "\"visibility 2 mi, minimum 3 mi\"",
+            "title": "Message",
+            "type": "string"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Observed"
+          },
+          "rule_id": {
+            "enum": [
+              "VIS_LT_3",
+              "VIS_3_5",
+              "CEIL_LT_1000",
+              "CEIL_1000_3000",
+              "TS_WITHIN_20",
+              "NO_DATA",
+              "NO_PREDICTION",
+              "P_BELOW_GT_30",
+              "P_BELOW_GT_60",
+              "PIREP_MOD_PLUS",
+              "TRAFFIC_NEAR",
+              "TRAFFIC_IN_ZONE",
+              "TRAFFIC_COVERAGE_GAP"
+            ],
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Threshold"
+          },
+          "threshold_source": {
+            "description": "From core/thresholds.py, shown in the UI",
+            "title": "Threshold Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "color",
+          "message",
+          "threshold_source"
+        ],
+        "title": "RuleHit",
+        "type": "object"
+      },
+      "SegmentStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "borrowed_station": {
+            "default": false,
+            "title": "Borrowed Station",
+            "type": "boolean"
+          },
+          "color": {
+            "description": "Max severity of hits; green only if no hits, data fresh and a prediction exists",
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/RuleHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "missing_stations": {
+            "description": "Assigned stations stale/missing -> NO_DATA (red)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Stations",
+            "type": "array"
+          },
+          "p_below_limits": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Model #1. None -> NO_PREDICTION (at best yellow)",
+            "title": "P Below Limits"
+          },
+          "segment_id": {
+            "description": "Undirected, alphabetical idents: \"LAL-TPA\"",
+            "title": "Segment Id",
+            "type": "string"
+          },
+          "stations": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Stations",
+            "type": "array"
+          },
+          "traffic_color": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Traffic Color",
+            "type": "string"
+          },
+          "valid_at": {
+            "format": "date-time",
+            "title": "Valid At",
+            "type": "string"
+          },
+          "weather_color": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Weather Color",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment_id",
+          "valid_at",
+          "color",
+          "weather_color",
+          "traffic_color",
+          "stations"
+        ],
+        "title": "SegmentStatus",
+        "type": "object"
+      },
+      "TrackPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "alt_ft": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt Ft"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "alt_ft",
+          "t"
+        ],
+        "title": "TrackPoint",
+        "type": "object"
+      },
+      "TrafficTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "callsign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Callsign"
+          },
+          "icao24": {
+            "title": "Icao24",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/TrackPoint"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "predicted": {
+            "items": {
+              "$ref": "#/components/schemas/PredictedPoint"
+            },
+            "title": "Predicted",
+            "type": "array"
+          },
+          "sim": {
+            "title": "Sim",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "icao24",
+          "sim",
+          "positions",
+          "source",
+          "observed_at"
+        ],
+        "title": "TrafficTrack",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Prototype. Not for real flight decisions. Air taxi flights are simulated (SIM).",
+    "title": "SkyCheck I-4",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "public"
+        ]
+      }
+    }
+  }
+}

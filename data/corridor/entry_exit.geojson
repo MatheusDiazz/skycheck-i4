@@ -1,0 +1,90 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "ident": "TPA",
+        "kind": "entry_exit",
+        "toward": "LAL",
+        "approx": false,
+        "role": "vertiport corridor entry/exit"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -82.507537,
+          27.976078
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "ident": "STX",
+        "kind": "entry_exit",
+        "toward": "ISM",
+        "approx": true,
+        "role": "vertiport corridor entry/exit"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -81.810639,
+          28.127826
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "ident": "ORL",
+        "kind": "entry_exit",
+        "toward": "MCO",
+        "approx": false,
+        "role": "vertiport corridor entry/exit"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -81.331733,
+          28.539656
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "ident": "MLB",
+        "kind": "entry_exit",
+        "toward": "MCO",
+        "approx": false,
+        "role": "vertiport corridor entry/exit"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -80.678437,
+          28.119082
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "ident": "TIX",
+        "kind": "entry_exit",
+        "toward": "MCO",
+        "approx": false,
+        "role": "vertiport corridor entry/exit"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -80.824718,
+          28.51053
+        ]
+      }
+    }
+  ]
+}

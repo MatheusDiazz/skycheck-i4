@@ -1,0 +1,26 @@
+# Files excluded from `gcloud builds submit` / `gcloud run deploy --source` uploads.
+# NOTE: when .gcloudignore exists it replaces .gitignore, so repeat what matters.
+.git
+.gitignore
+.claude
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+data/raw
+data/cache
+data/recordings
+models/artifacts
+**/*.pem
+**/*service-account*.json
+**/credentials.json
+**/*.db
+**/*.sqlite

@@ -28,6 +28,13 @@ The spec says its source details were written "from memory and must be confirmed
   `https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=TPA&station=LAL&station=ISM&station=MCO&station=ORL&station=MLB&station=TIX&station=GIF&station=BOW&data=metar&sts=2024-11-01T00:00Z&ets=2026-11-01T00:00Z&tz=Etc/UTC&format=onlycomma&report_type=3&report_type=4&latlon=yes`
 - **Rate limit: 1 request/second per IP.** Pull the data once, then store it in GCS (`gs://$BUCKET/raw/iem/`).
 - PIREP archive (from Dec 2000, incomplete, rough geolocation): `https://mesonet.agron.iastate.edu/cgi-bin/request/gis/pireps.py?sts=2025-06-01T00:00Z&ets=2025-09-30T00:00Z&artcc=_ALL&filter=1&lat=28.2&lon=-81.6&degrees=1.5&fmt=csv`. The 50 labeled PIREPs for the eval come from here. The Florida ARTCC is ZJX.
+- **Verified on 2026-11-26** by `scripts/fetch_history.py` (run it from `services/api`: `uv run python ../../scripts/fetch_history.py [--upload gs://BUCKET/raw/iem/]`):
+  - The single 18-station-year METAR request returned 214,186 rows (24 MB) covering 2024-11-01 to 2026-10-31. The columns are `station,valid,lon,lat,metar`, with `valid` in UTC and `station` as the 3-letter id.
+  - KBOW is an AWOS that reports every 20 min. **Its visibility (and often sky) was missing in 74-93% of reports from July to September 2025** (`... AUTO 13017KT TS 26/25 A2997 RMK AO2 PWINO`). In every other month it is under 1.5%. Under safety rule 2 that turns the STX segments `NO_DATA`; see ADR 0001.
+  - KLAL's archived METARs have **no remarks section**, so there are no `AO2`, `TSB/TSE` or `CB DSNT` groups.
+  - The archive contains human typos such as `7 SM`, `10SMSM`, `<1/4SM`, `0VC002`, `BKN 005` and `TS-RA`. `models/common/metar.py` repairs them.
+  - **The PIREP CSV is not RFC 4180.** REPORT text contains bare `"`, so read it with `csv.QUOTE_NONE`. The same report often appears twice under different PRODUCT_IDs, so de-duplicate it. Reports in this circle come from both ZJX and **ZMA** (the Melbourne area). Summer 2025 had 6,972 rows (June-July) and 8,012 rows (August-September). The example URL above ends on 09-30 00Z; the script uses `ets=2025-10-01`.
+- **adsb.lol globe_history (verified 2026-11-26):** the repos are `adsblol/globe_history_2025` and `adsblol/globe_history_2026`. There is one release per UTC day per source: `vYYYY.MM.DD-planes-readsb-prod-0`, plus `-staging-0` and `-mlatonly-0`. Each release is a tar split into 2 GB parts (`.tar.aa`, `.tar.ab`, ...), 3-4.2 GB per summer day, and it begins with `./acas/` and `LICENSE-ODbL.txt`. The assets accept HTTP range requests. The per-aircraft trace layout inside the tar is **UNVERIFIED** (nothing has been fully downloaded yet).
 
 ## Traffic
 
@@ -53,7 +60,13 @@ Download pattern: `https://adds-faa.opendata.arcgis.com/api/download/v1/items/<i
 | National_Defense_Airspace_TFR_Areas | `33b0758a796f45aa9a88e733d686c5c1` | Optional layer |
 | Airports | `e747ab91a11045e8b3f8a3efd093d3b5` | Waypoints |
 
-`scripts/fetch_airspace.py` downloads the data, clips it to the bounding box `27.5,-82.8,28.9,-80.4` and writes `data/corridor/airspace.geojson` and `troutes.geojson`. The Class_Airspace field names are **UNVERIFIED** (the quota blocked the check).
+`scripts/fetch_airspace.py` downloads the data, clips it to the bounding box `27.5,-82.8,28.9,-80.4` and writes `data/corridor/airspace.geojson` and `troutes.geojson`. **Verified 2026-11-26 by running the script.**
+
+- The download URL pattern works: it 302-redirects to `hub.arcgis.com/api/v3/datasets/<id>_0/downloads/data?format=geojson`, and a plain GET (httpx `follow_redirects=True`) returns GeoJSON directly (no async job). Class_Airspace is the national set: **569 MB, 6,041 features, about 35 s**. ATS_Route is 31 MB, 18,445 features.
+- **Class_Airspace fields:** `OBJECTID, GLOBAL_ID, IDENT, ICAO_ID, NAME, CLASS, TYPE_CODE, LOCAL_TYPE, MIL_CODE, LEVEL_, UPPER_VAL/UPPER_UOM/UPPER_CODE/UPPER_DESC, LOWER_VAL/LOWER_UOM/LOWER_CODE/LOWER_DESC, WKHR_CODE/WKHR_RMK, CITY, STATE, COUNTRY, ADHP_ID, SECTOR, COMM_NAME, CONT_AGENT, DST, GMTOFFSET, ONSHORE, EXCLUSION, PACIFIC, US_AREA/US_HIGH/US_LOW/AK_HIGH/AK_LOW, Shape__Area, Shape__Length`. Altitudes are `*_VAL` with `*_UOM` (`FT`) and `*_CODE` (`SFC`, `MSL`, `AGL`).
+- In the corridor bbox it has 71 polygons: `CLASS` B (14), C (4), D (16), E (E2 3, E4 6, E5 25), A (1), plus 2 `TYPE_CODE='MODE-C'` rings, which have **no `CLASS`** (null). Every row has `TYPE_CODE`, and `LOCAL_TYPE` gives the subtype (`CLASS_B`, `MODE C`, ...).
+- **ATS_Route fields:** `IDENT, TYPE_CODE, LEVEL_, STATUS, DIRECTION, STARTPT_ID, ENDPT_ID, MEA_E_VAL/MEA_W_VAL (+UOM), MOCA_VAL, MAA_VAL, TRUETRK, MAGTRK, LENGTH_VAL, ...`. The filter `TYPE_CODE='RNAV' and LEVEL_='L'` leaves 70 segments in the bbox. Their `IDENT` values are exactly T208, T210, T336, T339, T341, T343, T345, T347, T349, T353 and T491–T494.
+- Output after clipping with shapely and rounding to 1e-5 degrees: `airspace.geojson` 2.9 MB, `troutes.geojson` 0.09 MB. Both are committed.
 
 ## Waypoint coordinates (FAA US_Airport, WGS84)
 
@@ -107,4 +120,33 @@ The SunTrax point is the center of the OSM polygon "SunTrax Testing Center". It 
 | Build | `gcloud run deploy --source` with **our own Dockerfile** (buildpacks don't detect FastAPI's entrypoint). Cloud Build trigger on `main` through a 2nd-gen GitHub connection | |
 
 IAM: the runtime SA gets `roles/secretmanager.secretAccessor`, `roles/cloudsql.client` and `roles/storage.objectUser`. The scheduler SA gets `roles/run.invoker` on the worker only.
-**UNVERIFIED:** Cloud Run / Cloud SQL prices and free tiers, the exact `gcloud builds triggers create github` flags, and the default `--attempt-deadline`.
+**Verified with `--help` on gcloud SDK 594.0.1 (2026-11-26; flags exist, nothing was run against a project):**
+- `gcloud builds triggers create github --repository=projects/*/locations/*/connections/*/repositories/* --branch-pattern=REGEX --build-config=PATH [--name --region --service-account=projects/P/serviceAccounts/SA --substitutions]`. The 2nd-gen connection is made with `gcloud builds connections create github NAME --region` and `gcloud builds repositories create NAME --connection --region --remote-uri`.
+- `gcloud scheduler jobs create|update http`: `--schedule --uri --http-method --attempt-deadline --time-zone (default Etc/UTC) --message-body`, and exactly one of `--oidc-service-account-email` + `--oidc-token-audience` or `--oauth-service-account-email` (+ `--oauth-token-scope`, default cloud-platform). Google APIs on `*.googleapis.com` (the Cloud Run Admin API `jobs:run` call) need the OAuth form, not OIDC.
+- `gcloud run deploy`: `--[no-]allow-unauthenticated --service-account --timeout --memory --min-instances --max-instances --concurrency --update-secrets --update-env-vars --add-cloudsql-instances`. `gcloud run jobs deploy`: `--task-timeout --max-retries --tasks --command --args --set-cloudsql-instances --update-secrets`. `gcloud run jobs add-iam-policy-binding` exists (`roles/run.invoker`).
+- `gcloud sql instances create`: `--edition=enterprise|enterprise-plus`; on Enterprise `--tier=db-f1-micro|db-g1-small` selects a shared-core machine; `--no-backup`, `--availability-type`, `--storage-size` exist.
+- firebase-tools 15.37: has `hosting:clone` and `hosting:disable --force`; there is **no** `hosting:rollback` command.
+
+**Still UNVERIFIED:** Cloud Run / Cloud SQL prices and free tiers, the default `--attempt-deadline` (the help text does not state one), that `run.invoker` on a job is enough for the Admin API `jobs:run` call, and whether firebase-tools can deploy from Cloud Build using Application Default Credentials.
+
+## Hackathon dataset list ("SFO Hackathon Data.xlsx", reviewed 2026-11-26)
+
+The organizers' list has 72 resources. Most are about SFO and the Bay Area, and **none provides weather, traffic or airspace data for I-4**, which is why the feeds above are needed. These are the ones we use:
+
+| Resource | Use in SkyCheck | Status |
+|---|---|---|
+| Trajectory Clustering and Application to Airspace Monitoring (2010) | Method for the trajectory model (#3): clusters of past tracks, nearest-pattern prediction | The list links only to a ResearchGate figure. **A human needs to download the full text** to `docs/references/` |
+| NASA TM-20220009974 "Dynamic Path Planning for AAM" | Method for conflict handling and "Suggest alternative" | Saved: `docs/references/nasa-dynamic-path-planning-aam.pdf` |
+| Environmental Impacts Analysis of AAM, Tampa Bay | Pitch context (the only Florida study in the list) | Optional; the list's link is an expired signed URL |
+| FAA Engineering Brief 105, Vertiport Design | Justifies where the corridor entry/exit points go | Optional |
+
+Not used: the SFO operations, charges, utilities, noise and gate data; Bay Area transit and census data; FTA/BTS statistics; EV-charging and vertiport-spec documents. None of them bear on I-4 weather, traffic or dispatch decisions.
+
+## Verified while building the M0 recorder (2026-11-26)
+
+- **aviationweather (all 200, no auth):** `metar` (JSON list; fields `icaoId, obsTime (epoch s), reportTime, rawOb, visib, clouds[{cover,base}], fltCat, ...`), `taf` (JSON list; `issueTime`, `rawTAF`, `fcsts[]`), `pirep` (GeoJSON; `properties.rawOb`, `obsTime` ISO), `cwa?hazard=ts` (GeoJSON, was an empty FeatureCollection; CWA property names are still **UNVERIFIED**), `gairmet` (GeoJSON; `properties.hazard/issueTime/validTime/forecast`).
+- **G-AIRMET without a `hazard` filter returns all hazards in one call** (59 features, 40 KB; hazards IFR, MT_OBSC, TURB-HI, TURB-LO, LLWS, SFC_WND, ICE, FZLVL, M_FZLVL). There is **no thunderstorm G-AIRMET hazard**, so thunderstorms come from CWA and METAR present weather. The recorder stores the unfiltered feed.
+- **Station coverage differs from the plan:** only 6 of the 9 stations have a TAF (KTPA, KLAL, KISM, KMCO, KMLB, KTIX). **KTIX (Space Coast Rgnl) had no METAR for about 6 h overnight** (its last report was 01:47Z; its 24 h history had 16 reports). The `MCO-TIX` segment will therefore be red `NO_DATA` at night, which is the correct safe default. Use a daytime demo day. KGIF, KBOW and KORL report every 15-20 min.
+- **OpenSky anonymous:** `states/all` for the bbox returns HTTP 200 with `X-Rate-Limit-Remaining` (398 on the first call). An OAuth2 call was not made (no credentials in this session). The 429 header `X-Rate-Limit-Retry-After-Seconds` comes from OpenSky's docs and is **UNVERIFIED** here; the client also honors the standard `Retry-After`. A 3 a.m. snapshot had only 2-3 aircraft, so "no aircraft" (`states: null`) is treated as a feed failure.
+- **Recording layout:** `<out>/YYYY-MM-DD/<feed>/<HHMMSS>Z.json.gz`, gzip'd JSON `{feed,url,fetched_at,ok,http_status,error,content_type,payload}`. A full weather+traffic round is about 32 KB gzipped at night. Weather every 5 min costs 5 requests per cycle (limit 100/min).
+- **OpenSky budget in the recorder:** the traffic interval is raised to `86400 / daily_credits` seconds (216 s anonymous, 21.6 s registered), so `--traffic-interval 60` is only honored with credentials.
