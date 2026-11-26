@@ -25,4 +25,4 @@ You are the ML engineer for SkyCheck I-4. Read `AGENTS.md`, `docs/data-sources.m
 
 **Rules:** set seeds and pin library versions. Make notebooks optional; the scripts in `models/` must reproduce every number (`uv run python -m models.weather.train`, `…evaluate`). Never tune on the test set. Write the results honestly, even when they are bad, because judges ask about the missed-danger rate first.
 
-**Definition of done:** the scripts run end to end from GCS or local data. The results JSON is written with dates and sizes. The inference has unit tests. Run the `safety-reviewer` if you touched how predictions feed the rules. Commit at checkpoints (`feat(ml): …`, `eval: …`).
+**Definition of done:** the scripts run end to end from GCS or local data. The results JSON is written with dates and sizes. The inference has unit tests. If you touched how predictions feed the rules: Report "safety review needed" to the orchestrating session, which runs the `safety-reviewer`. Subagents cannot start subagents. Commit at checkpoints (`feat(ml): …`, `eval: …`).

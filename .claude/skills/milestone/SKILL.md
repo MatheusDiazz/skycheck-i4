@@ -9,7 +9,7 @@ argument-hint: <milestone id, e.g. M2> [lane filter, e.g. "frontend only"]
 You are running a SkyCheck build-plan milestone. Follow these steps in order.
 
 ## 1. Load context
-- Read `AGENTS.md` (if it is not already in context) and the section for **$ARGUMENTS** in `docs/build-plan.md`.
+- Read `AGENTS.md` (if it is not already in context) and the section for the milestone id (the first word of `$ARGUMENTS`, e.g. `M2`) in `docs/build-plan.md`. Any other words are a filter, such as which lane to run.
 - Run `git status` and `git log --oneline -10`. Check that the previous milestone's demo path works on `main` (`uv run pytest -m "not network"` and `pnpm test`). If it is broken, fix that first; the plan forbids building on a broken base.
 
 ## 2. Plan
@@ -32,5 +32,5 @@ You are running a SkyCheck build-plan milestone. Follow these steps in order.
 
 ## 5. Close
 - Tick the criteria in `docs/build-plan.md`. Update the commands in `AGENTS.md` and `docs/data-sources.md` if they changed. Write an ADR for any decision made.
-- Commit (`docs: close $ARGUMENTS`). If there is a remote, push the branch and open a PR with `gh pr create`. The PR lists the criteria met, the verification evidence and the reviewer verdict.
+- Commit (`docs: close <milestone id>`). If there is a remote, push the branch and open a PR with `gh pr create`. The PR lists the criteria met, the verification evidence and the reviewer verdict.
 - Report to the human: what was done, what was verified (with output), what is still open, and the next milestone.

@@ -61,8 +61,8 @@ Every 5 minutes the back end runs the same eight steps. **Plain code does all th
 | Color | Weather | Traffic |
 |---|---|---|
 | 🟢 Green | Visibility > 5 mi **and** ceiling > 3,000 ft, now and predicted | No predicted aircraft inside the alert zone |
-| 🟡 Yellow | Visibility 3–5 mi, **or** ceiling 1,000–3,000 ft, **or** > 30% chance of dropping below limits | An aircraft predicted to come near, or a gap in traffic coverage |
-| 🔴 Red | Visibility < 3 mi, ceiling < 1,000 ft, thunderstorm within 20 mi, **or stale/missing data** | Predicted path inside the alert zone |
+| 🟡 Yellow | Visibility 3–5 mi, **or** ceiling 1,000–3,000 ft, **or** > 30% chance of dropping below limits, **or** no prediction available | An aircraft predicted to come near, or a gap in traffic coverage |
+| 🔴 Red | Visibility < 3 mi, ceiling < 1,000 ft, thunderstorm within 20 mi, > 60% chance of dropping below limits *(team setting)*, **or stale/missing data from any station on the segment** | Predicted path inside the alert zone, **or traffic feed down/stale** |
 
 The 3 mi visibility minimum comes from the FDOT plan (VFR). The other cut-offs follow VFR / MVFR categories and **must be confirmed against FAA rules before the demo**. The traffic alert zone (default 1 mi sideways, ±500 ft vertically) is a **team demo setting, not an FAA standard**, and the UI says so.
 
@@ -132,7 +132,8 @@ data/
   corridor/            routes.geojson, entry_exit.geojson, stations.json (committed)
   fixtures/            small recorded stormy afternoon for tests + demo (committed)
 evals/                 labeled PIREPs, injection set, briefing cases
-infra/                 Dockerfiles, cloudbuild.yaml, deploy scripts
+scripts/               one-off data pulls (history, airspace)
+infra/                 cloudbuild.yaml, bootstrap/deploy scripts, firebase.json (Dockerfile lives in services/api/)
 docs/                  spec, FDOT plan, build plan, data sources, ADRs
 ```
 

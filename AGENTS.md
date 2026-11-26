@@ -22,7 +22,15 @@ If these disagree, ask a human. Do not guess. Record the answer in `docs/decisio
 These rules **are** the product. Judges test them live. A pull request that breaks one is rejected, even if it is otherwise good.
 
 1. **The LLM never decides a color, a number or an action.** Colors come from `skycheck/core/rules.py`. Timing and distances come from `core/timing.py` and `core/geo.py`. Conflicts come from `core/conflict.py`. The LLM only (a) turns PIREP text into a validated schema and (b) writes sentences from a fact list.
-2. **Missing or stale data is red.** A METAR older than **90 min**, a missing station, a failed feed or an exception in a segment's pipeline makes that segment **red with reason `NO_DATA`**. A `try/except` must never fall through to green. Unknown means red.
+2. **Missing or stale data is red.** Any of these makes the segment **red with reason `NO_DATA`**:
+   - **any** station assigned to the segment has a METAR older than **90 min** or is missing;
+   - a METAR is missing the visibility or sky-condition fields, or they read `M` (CLR/SKC is not missing);
+   - a feed fails;
+   - the segment's pipeline throws an exception.
+
+   The traffic feed is treated the same way: if it is down, or older than `TRAFFIC_MAX_AGE_S` (in `thresholds.py`), traffic is **red `NO_DATA`**. A partial coverage gap is yellow.
+
+   **Green needs a prediction.** If `p_below_limits` is `None` (no model loaded yet, or inference failed), the segment can be at best yellow, with rule `NO_PREDICTION`. A `try/except` must never fall through to green. Unknown means red.
 3. **AI can only make things more cautious.** ML predictions and validated PIREPs may raise a segment's severity (green → yellow → red). Nothing an AI produces may lower it. `rules.combine()` takes the max severity.
 4. **Every briefing sentence cites fact ids, and every number is checked.** `llm/checker.py` checks that:
    - there are 4–6 sentences;
@@ -32,8 +40,8 @@ These rules **are** the product. Judges test them live. A pull request that brea
 
    If any check fails, the UI shows the **plain fact list** instead and logs why. Never retry until the output passes. A single re-ask is allowed; after that, fall back.
 5. **PIREP text is untrusted data.** It goes into the prompt only inside clear delimiters, as data. The reader's output must parse into `PirepExtraction`. Anything else is discarded and flagged. The reader sets `injection_suspected` when the text contains instructions. Code also flags it with a heuristic. Injected text must never reach the briefing prompt raw: the briefing sees only facts made from **validated fields**.
-6. **The human decides.** No code path approves, holds or reroutes a flight on its own. Approving on yellow needs a typed reason. Approving on red needs a typed reason **plus** a second person with the `supervisor` role. "Suggest alternative" only *proposes* options that pass every check.
-7. **Every decision is reproducible.** A decision row stores who, when, the action, the reason and the **full snapshot** (statuses, facts and briefing exactly as shown) plus its SHA-256 hash.
+6. **The human decides.** No code path approves, holds or reroutes a flight on its own. Approving on yellow needs a typed reason. Approving on red needs a typed reason **plus** a second person with the `supervisor` role, and `confirmed_by != user`. **The API enforces this, not just the UI.** "Suggest alternative" only *proposes* options that pass every check.
+7. **Every decision is reproducible.** A decision row stores who, when, the action, the reason and the **full snapshot** (statuses, facts and briefing exactly as shown) plus its SHA-256 hash. **At decision time the API recomputes the flight's color from the latest `CycleResult`.** It rejects the decision with **409** if that color differs from the snapshot's, or if the approval flow does not fit the current color. The UI then refreshes and asks again.
 8. **Simulated data is always labeled.** Every air taxi, flight card and generated record carries `sim: true` and shows a `SIM` tag. The prototype banner is on every screen and cannot be dismissed.
 9. **Demo settings are labeled.** The traffic alert zone (default 1 mi lateral, ±500 ft vertical) and any threshold not from FAA or FDOT live in `core/thresholds.py` with a `source` field (`"FDOT plan p.26"`, `"FAA VFR/MVFR – CONFIRM"`, `"TEAM DEMO SETTING"`). The UI shows that source.
 10. **No secrets in the repo.** Keys come from env vars: `.env` locally (git-ignored) and Secret Manager on GCP. Store no passenger data. Dispatcher names appear only in the decision log.
@@ -47,8 +55,8 @@ These rules **are** the product. Judges test them live. A pull request that brea
 | Front end `apps/web` | React 18, TypeScript (strict), Vite, MapLibre GL, TanStack Query, Zustand, Vitest, Playwright |
 | Back end `services/api` | Python 3.12, `uv`, FastAPI, Pydantic v2, SQLAlchemy 2 + Alembic, httpx, APScheduler (local only), pytest, Hypothesis, ruff, mypy |
 | Models `models/` | pandas/polars, XGBoost, scikit-learn; artifacts in `models/artifacts/` locally and in GCS in the cloud |
-| LLM | **Gemini API** via `google-genai` SDK; model in `GEMINI_MODEL`; structured output with a Pydantic `response_schema` |
-| Cloud | Cloud Run (api, web), Cloud Scheduler, Cloud SQL Postgres, Cloud Storage, Secret Manager, Artifact Registry, Cloud Build |
+| LLM | **Gemini API** via `google-genai` SDK; models in `GEMINI_MODEL_EXTRACT` / `GEMINI_MODEL_BRIEFING`; structured output with a JSON schema made from Pydantic models |
+| Cloud | Cloud Run (api, worker), Firebase Hosting (web), Cloud Scheduler, Cloud SQL Postgres, Cloud Storage, Secret Manager, Artifact Registry, Cloud Build |
 
 ```bash
 # back end (from services/api)
@@ -65,7 +73,7 @@ pnpm test && pnpm lint && pnpm typecheck
 pnpm gen:api                       # regenerate src/api/types.ts from the API's OpenAPI
 
 # evals (from repo root)
-uv run --project services/api python -m evals.run all    # writes evals/results/*.json → Accuracy tab
+uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
 ```
 
 If a command here does not exist yet, creating it is part of your task. Update this section when you create it.
@@ -77,7 +85,7 @@ The work is split into **four lanes** that match the team roles. Each lane owns 
 | Lane | Owns | Subagent |
 |---|---|---|
 | **frontend** | `apps/web/**` | `frontend-builder` |
-| **data** | `services/api/skycheck/ingest/**`, `sim/**`, `store/**`, `data/**`, `infra/**` | `data-engineer`, `gcp-infra` |
+| **data** | `services/api/skycheck/ingest/**`, `sim/**`, `store/**`, `data/**`, `scripts/**`, `infra/**` | `data-engineer`, `gcp-infra` |
 | **models** | `models/**`, `services/api/skycheck/ml/**`, `evals/weather*`, `evals/traffic*`, Accuracy tab data | `ml-engineer` |
 | **llm-safety** | `services/api/skycheck/llm/**`, `evals/pirep*`, `evals/injection*`, `evals/briefing*` | `llm-safety-engineer` |
 | *shared* | `services/api/skycheck/core/**`, `contracts.py`, `api/**`, `AGENTS.md`, `docs/**` | any lane; review by `safety-reviewer` required |
@@ -105,11 +113,11 @@ Starting point (M0 makes it real; refine it, but keep these names):
 
 ```python
 Color = Literal["green", "yellow", "red"]
-FeedName = Literal["metar", "taf", "pirep", "sigmet", "traffic", "airspace"]
+FeedName = Literal["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"]
 
 class Fact(BaseModel):          # the ONLY thing the briefing LLM sees
     id: str                     # stable, e.g. "F-METAR-KLAL-202611241853"
-    kind: Literal["metar","taf","pirep","sigmet","prediction","traffic","timing","rule","freshness"]
+    kind: Literal["metar","taf","pirep","cwa","gairmet","prediction","traffic","timing","rule","freshness"]
     text: str                   # code-generated statement: "KLAL visibility 2 mi at 18:53Z"
     values: dict[str, float | str]   # every number the LLM may quote, with unit in key: {"visibility_mi": 2}
     source: str                 # "METAR KLAL 241853Z", "SkyCheck weather model v3", "OpenSky"
@@ -118,7 +126,7 @@ class Fact(BaseModel):          # the ONLY thing the briefing LLM sees
     sim: bool = False
 
 class RuleHit(BaseModel):
-    rule_id: str                # "VIS_LT_3", "CEIL_1000_3000", "TS_WITHIN_20", "NO_DATA", "P_BELOW_GT_30", "TRAFFIC_IN_ZONE"
+    rule_id: str                # "VIS_LT_3", "CEIL_1000_3000", "TS_WITHIN_20", "NO_DATA", "NO_PREDICTION", "P_BELOW_GT_30", "P_BELOW_GT_60", "PIREP_MOD_PLUS", "TRAFFIC_IN_ZONE"
     color: Color
     message: str                # "visibility 2 mi, minimum 3 mi"
     observed: float | str | None
@@ -127,13 +135,13 @@ class RuleHit(BaseModel):
     fact_ids: list[str]
 
 class SegmentStatus(BaseModel):
-    segment_id: str             # "TPA-LAL"
+    segment_id: str             # "LAL-TPA" (undirected, alphabetical)
     valid_at: datetime          # the time this status describes (slider time or flight ETA)
-    color: Color                # = max severity of hits; green if no hits AND data fresh
+    color: Color                # = max severity of hits; green only if no hits AND data fresh AND p_below_limits is not None
     weather_color: Color
     traffic_color: Color
     hits: list[RuleHit]
-    p_below_limits: float | None   # model #1, 0..1
+    p_below_limits: float | None   # model #1, 0..1; None → NO_PREDICTION (at best yellow)
     stations: list[str]
     borrowed_station: bool      # SunTrax borrows from KLAL etc.: show the flag
 
@@ -158,7 +166,7 @@ class TrafficTrack(BaseModel):
     source: str; observed_at: datetime
 
 class Alert(BaseModel):
-    id: str; kind: Literal["traffic","weather_change","feed_stale"]
+    id: str; kind: Literal["traffic","weather_change","feed_stale","hold_cleared"]
     flight_id: str | None; segment_id: str | None
     message: str; fact_ids: list[str]; created_at: datetime
     seen_by: str | None; seen_at: datetime | None
@@ -184,7 +192,9 @@ class Decision(BaseModel):
     action: Literal["approve","hold","override_approve"]
     reason: str | None; hold_reason_code: str | None
     user: str; role: Literal["dispatcher","supervisor"]
-    confirmed_by: str | None              # required for override on red
+    confirmed_by: str | None              # required for override on red; must differ from user (server-enforced)
+    confirmed_by_role: Literal["supervisor"] | None
+    alternative: AlternativeChoice | None # {departure_at, destination} when the dispatcher picked a suggested option
     created_at: datetime
     snapshot: dict; snapshot_sha256: str
 ```
@@ -203,15 +213,17 @@ class Decision(BaseModel):
 
 | Route | Segments |
 |---|---|
-| ORL-TPA | MCO-ISM, ISM-STX, STX-LAL, LAL-TPA |
+| ORL-TPA | ISM-MCO, ISM-STX, LAL-STX, LAL-TPA |
 | ORL-SPC | MCO-MLB (with MCO-TIX as an alternate destination) |
-| ORL-STX | MCO-ISM, ISM-STX |
-| TPA-STX | TPA-LAL, LAL-STX |
+
+Segment ids are **undirected**, with the idents in alphabetical order (`LAL-TPA`, not `TPA-LAL`). Routes list their segments in flight order with a direction flag.
+| ORL-STX | ISM-MCO, ISM-STX |
+| TPA-STX | LAL-TPA, LAL-STX |
 
 Every vertiport waypoint also has a corridor **entry/exit point** (`entry_exit.geojson`). These points matter most for conflict checks.
 
 **HTTP API** (prefix `/api`; OpenAPI at `/docs`): `GET /corridor?at=` · `GET /flights` · `GET /flights/{id}` · `GET /flights/{id}/briefing` · `POST /flights/{id}/question` · `POST /flights/{id}/decisions` · `POST /flights/{id}/alternatives` · `GET /flights/{id}/report.pdf` · `GET /traffic?at=` · `GET /alerts` · `POST /alerts/{id}/seen` · `GET /raw/{ref}` · `GET /layers/{airspace|troutes|entry_exit|corridor}` · `GET /freshness` · `GET /accuracy` · `POST /replay` · `GET /decisions`.
-Internal (worker service only, OIDC): `POST /internal/cycle` · `POST /internal/feeds/{name}/disable|enable` (used in demo step 5 to cut the Lakeland feed).
+Internal (worker service only, OIDC): `POST /internal/cycle` · `POST /internal/feeds/{name}/disable|enable` · `POST /internal/stations/{icao}/disable|enable`. Demo step 5 disables **all** Lakeland-area stations (KLAL, KGIF, KBOW), so LAL-TPA, LAL-STX and ISM-STX all turn red.
 
 ## 5. Gemini API rules
 
@@ -236,7 +248,7 @@ Verified details are in `docs/data-sources.md#gemini-api`.
 
 - [ ] Tests are written first or alongside the code: unit tests for `core/`, contract tests for the API, Vitest for UI logic, and one Playwright test per user-visible flow in the milestone.
 - [ ] `uv run pytest -m "not network"`, ruff, mypy, `pnpm test`, `pnpm lint` and `pnpm typecheck` all pass.
-- [ ] No safety rule broken. If you touched `core/`, `llm/`, `contracts.py` or decisions, run the **`safety-reviewer`** subagent on your diff and fix what it finds.
+- [ ] No safety rule broken. If you touched `core/`, `llm/`, `contracts.py` or decisions, the **`safety-reviewer`** must review your diff, and you fix what it finds. A lane subagent cannot start other subagents, so it reports "safety review needed" and the orchestrating session runs the review.
 - [ ] The acceptance criteria for the milestone in `docs/build-plan.md` are met and ticked there.
 - [ ] Docs are updated: this file's commands, `docs/data-sources.md`, and an ADR for any decision.
 - [ ] A commit has been made at the checkpoint (section 8).
@@ -246,7 +258,7 @@ Verified details are in `docs/data-sources.md#gemini-api`.
 - `main` must always run, because it is the demo. Do the work on branches named `<lane>/<milestone>-<slug>`, e.g. `data/m2-metar-ingest`. Use one **git worktree** per lane or agent, so that parallel agents never share a working tree.
 - **Commit at every checkpoint:** a test passing, a sub-feature working, or before a risky refactor. Keep commits small. Use Conventional Commits: `feat(core): add NO_DATA freshness rule`. Prefixes: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `contract`, `infra`, `eval`.
 - Open a PR into `main` per milestone slice. CI (Cloud Build or GitHub Actions) runs the offline tests. Squash-merge.
-- Never commit `.env`, keys, service-account JSON or large raw data. Raw data goes to GCS, and `scripts/fetch_data.py` downloads it.
+- Never commit `.env`, keys, service-account JSON or large raw data. Raw data goes to GCS, and `scripts/fetch_history.py` downloads it.
 - Never force-push `main`. Never rewrite another lane's history.
 
 ## 9. How agents should work here
