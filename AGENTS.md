@@ -65,6 +65,8 @@ uv run pytest                      # all tests; must pass before any commit
 uv run pytest -m "not network"     # offline subset (default in CI)
 uv run ruff check . && uv run ruff format --check . && uv run mypy skycheck
 uv run uvicorn skycheck.api.main:app --reload
+SKYCHECK_ROLE=worker uv run python -m skycheck.cycle --once   # one local cycle (replay fixtures) -> data/cache/cycles/latest.json, so the API has data
+SKYCHECK_ROLE=worker SKYCHECK_LOCAL_SCHEDULER=1 uv run uvicorn skycheck.api.main:app --port 8001   # worker + a cycle every 5 min
 
 # front end (from apps/web)
 pnpm install
