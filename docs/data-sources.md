@@ -107,7 +107,14 @@ The SunTrax point is the center of the OSM polygon "SunTrax Testing Center". It 
 | Build | `gcloud run deploy --source` with **our own Dockerfile** (buildpacks don't detect FastAPI's entrypoint). Cloud Build trigger on `main` through a 2nd-gen GitHub connection | |
 
 IAM: the runtime SA gets `roles/secretmanager.secretAccessor`, `roles/cloudsql.client` and `roles/storage.objectUser`. The scheduler SA gets `roles/run.invoker` on the worker only.
-**UNVERIFIED:** Cloud Run / Cloud SQL prices and free tiers, the exact `gcloud builds triggers create github` flags, and the default `--attempt-deadline`.
+**Verified with `--help` on gcloud SDK 594.0.1 (2026-11-26; flags exist, nothing was run against a project):**
+- `gcloud builds triggers create github --repository=projects/*/locations/*/connections/*/repositories/* --branch-pattern=REGEX --build-config=PATH [--name --region --service-account=projects/P/serviceAccounts/SA --substitutions]`. The 2nd-gen connection is made with `gcloud builds connections create github NAME --region` and `gcloud builds repositories create NAME --connection --region --remote-uri`.
+- `gcloud scheduler jobs create|update http`: `--schedule --uri --http-method --attempt-deadline --time-zone (default Etc/UTC) --message-body`, and exactly one of `--oidc-service-account-email` + `--oidc-token-audience` or `--oauth-service-account-email` (+ `--oauth-token-scope`, default cloud-platform). Google APIs on `*.googleapis.com` (the Cloud Run Admin API `jobs:run` call) need the OAuth form, not OIDC.
+- `gcloud run deploy`: `--[no-]allow-unauthenticated --service-account --timeout --memory --min-instances --max-instances --concurrency --update-secrets --update-env-vars --add-cloudsql-instances`. `gcloud run jobs deploy`: `--task-timeout --max-retries --tasks --command --args --set-cloudsql-instances --update-secrets`. `gcloud run jobs add-iam-policy-binding` exists (`roles/run.invoker`).
+- `gcloud sql instances create`: `--edition=enterprise|enterprise-plus`; on Enterprise `--tier=db-f1-micro|db-g1-small` selects a shared-core machine; `--no-backup`, `--availability-type`, `--storage-size` exist.
+- firebase-tools 15.37: has `hosting:clone` and `hosting:disable --force`; there is **no** `hosting:rollback` command.
+
+**Still UNVERIFIED:** Cloud Run / Cloud SQL prices and free tiers, the default `--attempt-deadline` (the help text does not state one), that `run.invoker` on a job is enough for the Admin API `jobs:run` call, and whether firebase-tools can deploy from Cloud Build using Application Default Credentials.
 
 ## Hackathon dataset list ("SFO Hackathon Data.xlsx", reviewed 2026-11-26)
 

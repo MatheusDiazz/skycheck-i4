@@ -1,0 +1,28 @@
+# Build context is the repo root with -f services/api/Dockerfile, so BuildKit reads
+# services/api/Dockerfile.dockerignore. Keep this file identical to services/api/.dockerignore.
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules
+.env
+.env.*
+!.env.example
+**/*.pem
+**/*service-account*.json
+**/credentials.json
+**/*.db
+**/*.sqlite
+.claude
+apps
+docs
+evals
+models
+infra
+.github
+data/raw
+data/cache
+data/recordings
+services/api/tests

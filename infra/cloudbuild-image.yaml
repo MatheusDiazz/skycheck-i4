@@ -1,0 +1,11 @@
+# Used by infra/deploy.sh: build and push the single back-end image from the repo root.
+#   gcloud builds submit . --config=infra/cloudbuild-image.yaml --substitutions=_IMAGE=REGION-docker.pkg.dev/PROJECT/skycheck/skycheck:TAG
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"] # BuildKit reads services/api/Dockerfile.dockerignore
+    args: ["build", "-f", "services/api/Dockerfile", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+options:
+  logging: CLOUD_LOGGING_ONLY
