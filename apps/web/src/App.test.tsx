@@ -5,10 +5,14 @@ import { vi } from "vitest";
 vi.mock("maplibre-gl", () => {
   class Map {
     addControl() {}
+    on() {}
     remove() {}
   }
   class NavigationControl {}
-  return { Map, NavigationControl };
+  class LngLatBounds {
+    extend() {}
+  }
+  return { Map, NavigationControl, LngLatBounds };
 });
 
 import { App } from "./App";
@@ -23,33 +27,53 @@ function renderApp() {
   );
 }
 
-const health = {
-  status: "ok",
-  role: "api",
-  source: "live",
-  now: "2026-01-01T00:00:00Z",
-  prototype_notice: "x",
-};
+const feed = (name: string, stale = false) => ({
+  feed: name,
+  ok: !stale,
+  last_success_at: "2026-01-01T17:00:00Z",
+  age_s: 240,
+  stale,
+  error: null,
+});
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("App", () => {
-  it("shows the prototype banner and attribution footer", () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => health }));
+  it("shows the prototype banner (no close control) and both attributions", () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({}) }));
     renderApp();
     expect(screen.getByRole("alert")).toHaveTextContent(PROTOTYPE_BANNER_TEXT);
+    expect(screen.getByTestId("prototype-banner").querySelector("button")).toBeNull();
     expect(screen.getByText("Traffic: OpenSky Network")).toBeInTheDocument();
+    expect(screen.getByText(/OpenFreeMap \/ OpenStreetMap contributors/)).toBeInTheDocument();
   });
 
-  it("shows API: ok when health succeeds", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => health }));
+  it("lists the 4 routes in the legend", () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({}) }));
     renderApp();
-    expect(await screen.findByText("API: ok")).toBeInTheDocument();
+    const legend = screen.getByTestId("legend");
+    for (const r of ["ORL-TPA", "ORL-SPC", "ORL-STX", "TPA-STX"]) expect(legend).toHaveTextContent(r);
   });
 
-  it("shows API: unreachable when health fails", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+  it("shows ages and a fresh indicator when every feed is fresh", async () => {
+    const feeds = ["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"].map((f) => feed(f));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/freshness")
+          ? { ok: true, status: 200, json: async () => feeds }
+          : { ok: true, status: 200, json: async () => ({ type: "FeatureCollection", features: [] }) },
+      ),
+    );
     renderApp();
-    expect(await screen.findByText("API: unreachable")).toBeInTheDocument();
+    expect(await screen.findByText(/METAR 4 min old/)).toBeInTheDocument();
+    expect(screen.getByTestId("feed-indicator")).toHaveTextContent("Feeds fresh");
+  });
+
+  it("goes red when freshness returns 503", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({}) }));
+    renderApp();
+    expect(await screen.findByText("METAR no data")).toBeInTheDocument();
+    expect(screen.getByTestId("feed-indicator")).toHaveTextContent("Data stale or missing");
   });
 });
