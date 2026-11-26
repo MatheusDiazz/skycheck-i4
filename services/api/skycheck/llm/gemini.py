@@ -297,7 +297,7 @@ def _no_forbidden_params(req: Mapping[str, Any]) -> None:
         if isinstance(node, Mapping):
             bad = FORBIDDEN_SAMPLING_PARAMS & set(node)
             if bad:
-                raise AssertionError(f"forbidden sampling params in request: {sorted(bad)}")
+                raise LLMConfigError(f"forbidden sampling params in request: {sorted(bad)}")
             for k, v in node.items():
                 if k not in ("schema", "response_json_schema"):
                     walk(v)
@@ -363,7 +363,12 @@ class GeminiProvider:
         thinking = self._thinking_for(model)
         sends = 0
         while True:
-            req = self._build(api, prompt=prompt, schema=schema, model=model, thinking=thinking)
+            try:
+                req = self._build(api, prompt=prompt, schema=schema, model=model, thinking=thinking)
+            except LLMError:
+                raise
+            except Exception as e:  # schema generation etc. must surface as an LLMError
+                raise LLMConfigError(f"could not build request: {type(e).__name__}") from None
             _no_forbidden_params(req)
             sends += 1
             try:
@@ -488,9 +493,14 @@ class GeminiProvider:
         return build(prompt=prompt, schema=schema, model=model, thinking_level=thinking)
 
     def _send(self, api: GeminiApi, req: dict[str, Any]) -> Any:
+        # automatic_continuation=False: one "send" must be exactly one HTTP request, so the
+        # 2-send budget (MAX_SENDS_PER_CALL) really bounds cost and latency.
         if api == "interactions":
-            return self._client.interactions.create(**req, timeout=self._timeout_s)
-        return self._client.models.generate_content(**req)
+            return self._client.interactions.create(
+                **req, timeout=self._timeout_s, automatic_continuation=False
+            )
+        config = {**req.get("config", {}), "automatic_continuation": False}
+        return self._client.models.generate_content(**{**req, "config": config})
 
     @staticmethod
     def _extract(api: GeminiApi, response: Any) -> tuple[str | None, dict[str, int | None], Any]:

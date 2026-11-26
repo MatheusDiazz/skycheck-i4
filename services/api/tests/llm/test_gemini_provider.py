@@ -451,3 +451,11 @@ def test_get_provider_gemini_with_key_builds_real_client_without_leaking_it(
 def test_gemini_provider_without_key_or_client_fails_fast() -> None:
     with pytest.raises(LLMConfigError):
         GeminiProvider()
+
+
+# ---- second safety review: continuation off, errors stay LLMError ----------------------
+def test_forbidden_param_guard_raises_llm_error() -> None:
+    from skycheck.llm.gemini import LLMConfigError, _no_forbidden_params
+
+    with pytest.raises(LLMConfigError):
+        _no_forbidden_params({"generation_config": {"temperature": 0}})

@@ -27,18 +27,24 @@ Agents: before you start a milestone, read `AGENTS.md`. Tick the boxes (`- [x]`)
 
 The goal is to let four lanes work in parallel without stepping on each other.
 
-- [ ] Monorepo layout as in `AGENTS.md` §3. `services/api` uses `uv` and `apps/web` uses `pnpm`.
-- [ ] `contracts.py` with the types in `AGENTS.md` §4. `GET /openapi.json` serves them. `pnpm gen:api` generates `apps/web/src/api/types.ts`.
-- [ ] `clock.py` (`SystemClock`, `ReplayClock`) and the `Source` protocol (`LiveSource`, `ReplaySource`). A test proves nothing outside `clock.py` calls `datetime.now()`, using a ruff banned-api rule or a grep test.
-- [ ] `config.py` (pydantic-settings) and `.env.example` with every variable, plus comments.
-- [ ] `llm/gemini.py` with a `generate_structured(prompt, schema, model)` interface: a real Gemini provider (Interactions API, with generate_content as fallback; **no temperature**), a deterministic `MockProvider`, and a response cache keyed by SHA-256(prompt version + input). `LLM_PROVIDER=mock` is the default in tests.
-- [ ] `data/corridor/`: `waypoints.json`, `routes.geojson`, `segments.geojson`, `entry_exit.geojson`, `stations.json` (segment → stations, plus a `borrowed` flag).
-- [ ] CI runs ruff, mypy, pytest (offline), pnpm lint, typecheck and test on every PR.
-- [ ] **GCP:** `infra/bootstrap.sh` enables the APIs and creates the bucket, the secrets (`gemini-api-key`, OpenSky creds), the service accounts and their IAM roles (see `docs/data-sources.md`). `infra/deploy.sh` deploys one image as `skycheck-api` (public) and `skycheck-worker` (private), the web app to Firebase Hosting with the `/api/**` rewrite, and the Scheduler job `skycheck-cycle` (OIDC → worker). `infra/README.md` explains it. *A human approves before any resource is created.*
-- [ ] **Recorder (highest priority on day 1):** `ingest/recorder.py` saves raw METAR/TAF/PIREP/CWA/G-AIRMET every 5 min and OpenSky states (bounding box `27.5,-82.8,28.9,-80.4`) every 60 s, within the credit budget. The files go to GCS (or `data/recordings/` locally). **OpenSky keeps only 1 h of history for us**, so every day the recorder is not running is traffic lost for replay and the trajectory model. It runs from day 1 as a **Cloud Run job** that polls every 60 s for 10 min and is started by Scheduler every 10 min. There are no background threads in the services.
-- [ ] `scripts/fetch_airspace.py` downloads FAA ADDS Class_Airspace and ATS_Route once, clips them to the corridor and commits them to `data/corridor/`.
-- [ ] `scripts/fetch_history.py` pulls 2 years of IEM METARs for the 9 stations (one request, 1 req/s) and summer PIREPs, and uploads them to `gs://…/raw/iem/`.
-- [ ] **Demo day chosen:** a past afternoon with a thunderstorm crossing I-4, from the METAR history (TS/+TSRA at KLAL with KTPA/KMCO near it, 2–6 p.m. local, summer). Record the reason in ADR `0001-demo-day.md`. See the traffic-history risk below.
+- [x] Monorepo layout as in `AGENTS.md` §3. `services/api` uses `uv` and `apps/web` uses `pnpm`.
+- [x] `contracts.py` with the types in `AGENTS.md` §4. `GET /openapi.json` serves them. `pnpm gen:api` generates `apps/web/src/api/types.ts`.
+- [x] `clock.py` (`SystemClock`, `ReplayClock`) and the `Source` protocol (`LiveSource`, `ReplaySource`). A test proves nothing outside `clock.py` calls `datetime.now()`, using a ruff banned-api rule or a grep test.
+- [x] `config.py` (pydantic-settings) and `.env.example` with every variable, plus comments.
+- [x] `llm/gemini.py` with a `generate_structured(prompt, schema, model)` interface: a real Gemini provider (Interactions API, with generate_content as fallback; **no temperature**), a deterministic `MockProvider`, and a response cache keyed by SHA-256(prompt version + input). `LLM_PROVIDER=mock` is the default in tests.
+- [x] `data/corridor/`: `waypoints.json`, `routes.geojson`, `segments.geojson`, `entry_exit.geojson`, `stations.json` (segment → stations, plus a `borrowed` flag).
+- [x] CI runs ruff, mypy, pytest (offline), pnpm lint, typecheck and test on every PR.
+- [x] **GCP:** `infra/bootstrap.sh` enables the APIs and creates the bucket, the secrets (`gemini-api-key`, OpenSky creds), the service accounts and their IAM roles (see `docs/data-sources.md`). `infra/deploy.sh` deploys one image as `skycheck-api` (public) and `skycheck-worker` (private), the web app to Firebase Hosting with the `/api/**` rewrite, and the Scheduler job `skycheck-cycle` (OIDC → worker). `infra/README.md` explains it. *A human approves before any resource is created.*
+- [x] **Recorder (highest priority on day 1):** `ingest/recorder.py` saves raw METAR/TAF/PIREP/CWA/G-AIRMET every 5 min and OpenSky states (bounding box `27.5,-82.8,28.9,-80.4`) every 60 s, within the credit budget. The files go to GCS (or `data/recordings/` locally). **OpenSky keeps only 1 h of history for us**, so every day the recorder is not running is traffic lost for replay and the trajectory model. It runs from day 1 as a **Cloud Run job** that polls every 60 s for 10 min and is started by Scheduler every 10 min. There are no background threads in the services.
+- [x] `scripts/fetch_airspace.py` downloads FAA ADDS Class_Airspace and ATS_Route once, clips them to the corridor and commits them to `data/corridor/`.
+- [x] `scripts/fetch_history.py` pulls 2 years of IEM METARs for the 9 stations (one request, 1 req/s) and summer PIREPs, and uploads them to `gs://…/raw/iem/`.
+- [x] **Demo day chosen:** a past afternoon with a thunderstorm crossing I-4, from the METAR history (TS/+TSRA at KLAL with KTPA/KMCO near it, 2–6 p.m. local, summer). Record the reason in ADR `0001-demo-day.md`. See the traffic-history risk below.
+
+Closed 2026-11-26. Notes:
+- The GCP bootstrap has run on `skycheck-i4-4311`. The first deploy is part of closing M0, and the recorder job starts after that.
+- The local recorder has been running since 2026-11-26. OpenSky is anonymous until credentials are added.
+- The 2 years of IEM history are in `gs://skycheck-i4-4311-skycheck/raw/iem/`.
+- Both safety reviews are done (BLOCK, then PASS WITH NOTES). The open notes are listed as criteria in M2 and M4.
 
 ## M1: Skeleton (spec step 1, FE + DATA)
 
@@ -57,6 +63,13 @@ The goal is to let four lanes work in parallel without stepping on each other.
 - [ ] Clicking a segment opens **Segment detail**: the rules that fired, the raw reports (`GET /api/raw/{ref}`) and the station list, with a *borrowed station* flag for SunTrax.
 - [ ] Freshness tests: a METAR with missing or `M` visibility or sky fields is NO_DATA; **one** stale station of several on a segment is NO_DATA. Before M5, `p_below_limits` is `None`, so the best a segment can get is yellow `NO_PREDICTION`. The UI labels this "no forecast model yet".
 - [ ] Tests: a table-driven test for every row of the color table and the boundary values (exactly 3 mi, exactly 1,000 ft, and so on). A Hypothesis test that adding any AI hit never lowers severity. Unplugging each feed turns every affected segment red.
+
+- [ ] From the M0 review (rule 2):
+  - The `SegmentStatus` validator also requires a `NO_DATA` hit and `weather_color=red` when `missing_stations` is set, `missing_stations ⊆ stations`, and a `NO_PREDICTION` hit when `p_below_limits` is None.
+  - The cycle treats an upstream METAR answer that contains only non-assigned stations as missing.
+  - A test keeps `aviationweather.STATIONS` equal to the stations in `data/corridor/stations.json`.
+  - The docstrings say that ingest `missing_stations` means absent or disabled, while freshness (90 min, `M` fields) is decided in `core/freshness.py`.
+- [ ] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
 
 ## M3: Flight queue (simulated) (spec step 3)
 
@@ -79,6 +92,13 @@ The goal is to let four lanes work in parallel without stepping on each other.
 - [ ] The decision API returns **409** if the flight's current color differs from the snapshot. It rejects an approve on red unless `confirmed_by` is a different user with the supervisor role. There are API tests for both.
 - [ ] Evals: `evals/briefing_cases.jsonl` with **30** situations, including missing data. Target: 100% of sentences tagged, 0 wrong numbers, and a refusal or fallback whenever data is missing.
 - [ ] **Deployed to Cloud Run in replay mode on the demo day; Scheduler runs the cycle.**
+
+- [ ] From the M0 review (rule 6): the server **ignores** the `confirmed_by_role` that the client sends. It looks up `confirmed_by` in a **server-side roster** of demo users and roles, and rejects unknown names, non-supervisors and near-duplicates of the requester. The API tests cover:
+  - approve on yellow without a reason gives 4xx;
+  - plain approve on red gives 4xx;
+  - an override confirmed by a non-supervisor gives 4xx;
+  - a stale `shown_snapshot_sha256` gives 409.
+- [ ] Infra: the API deploy uses `--set-secrets` (only the Gemini key and the DB URL), and a dry-run test checks that there is no `OPENSKY_` on the API. The bootstrap keeps the SQL user and the `database-url` secret in sync.
 
 ## M5: Weather prediction model (spec step 5)
 
