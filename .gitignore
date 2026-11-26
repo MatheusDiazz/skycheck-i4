@@ -35,3 +35,7 @@ models/artifacts/
 
 # agent worktrees
 .claude/worktrees/
+
+# firebase
+firebase-debug.log
+.firebase/
