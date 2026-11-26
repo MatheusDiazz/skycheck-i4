@@ -42,6 +42,25 @@ LAYER_FILES = {
 }
 
 
+def corridor_layer(segments: dict[str, Any], waypoints: dict[str, Any]) -> dict[str, Any]:
+    """One FeatureCollection: segment LineStrings (`properties.id`) + waypoint Points (`ident`)."""
+    points = [
+        {
+            "type": "Feature",
+            "properties": {
+                "ident": w["ident"],
+                "name": w.get("name"),
+                "vertiport": bool(w.get("vertiport", False)),
+                "approx": bool(w.get("approx", False)),
+                "stations": w.get("stations", []),
+            },
+            "geometry": {"type": "Point", "coordinates": [w["lon"], w["lat"]]},
+        }
+        for w in waypoints["waypoints"]
+    ]
+    return {"type": "FeatureCollection", "features": [*segments["features"], *points]}
+
+
 def create_app(
     settings: Settings | None = None,
     clock: Clock | None = None,
@@ -132,9 +151,13 @@ def create_app(
             if filename is None:
                 raise HTTPException(404, detail=f"unknown layer {name!r}")
             if name not in layer_cache:
-                path = settings.data_dir / "corridor" / filename
+                folder = settings.data_dir / "corridor"
                 try:
-                    layer_cache[name] = json.loads(path.read_text())
+                    doc = json.loads((folder / filename).read_text())
+                    if name == "corridor":  # segments (id) + airport/vertiport points (ident)
+                        wp = json.loads((folder / "waypoints.json").read_text())
+                        doc = corridor_layer(doc, wp)
+                    layer_cache[name] = doc
                 except OSError as exc:
                     raise HTTPException(404, detail=f"layer {name!r} not available") from exc
             return layer_cache[name]

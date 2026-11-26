@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -253,3 +254,15 @@ def test_local_scheduler_only_runs_when_enabled(monkeypatch: pytest.MonkeyPatch)
         with TestClient(app):
             pass
         assert started == expected
+
+
+def test_corridor_layer_merges_segments_and_waypoint_points() -> None:
+    fc = api(MemoryCycleStore()).get("/api/layers/corridor").json()
+    lines = [f for f in fc["features"] if f["geometry"]["type"] == "LineString"]
+    pts = [f for f in fc["features"] if f["geometry"]["type"] == "Point"]
+    assert {f["properties"]["id"] for f in lines} >= {"LAL-TPA", "LAL-STX", "ISM-MCO"}
+    assert {"STX", "TPA", "LAL"} <= {f["properties"]["ident"] for f in pts}
+    stx = next(f for f in pts if f["properties"]["ident"] == "STX")
+    assert len(stx["geometry"]["coordinates"]) == 2
+    ee = api(MemoryCycleStore()).get("/api/layers/entry_exit").json()
+    assert ee == json.loads((REPO_ROOT / "data/corridor/entry_exit.geojson").read_text())
