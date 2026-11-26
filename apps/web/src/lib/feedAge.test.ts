@@ -32,6 +32,34 @@ describe("time formatting", () => {
   });
 });
 
+describe("client-side age limits (hung refetch safety net)", () => {
+  const at = (nowMs: number) => buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0 }, nowMs);
+
+  it("traffic goes red once its local age passes 300 s, others stay ok", () => {
+    const chips = at(61_000); // 240 s server age + 61 s = 301 s
+    expect(chips.find((c) => c.feed === "traffic")?.red).toBe(true);
+    expect(chips.find((c) => c.feed === "metar")?.red).toBe(false);
+  });
+
+  it("traffic is still ok at exactly 300 s", () => {
+    expect(at(60_000).find((c) => c.feed === "traffic")?.red).toBe(false);
+  });
+
+  it("other feeds go red past 15 min of local age", () => {
+    const feeds = allFresh().map((f) => ({ ...f, age_s: 880 }));
+    const chips = (now: number) => buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, now);
+    expect(chips(20_000).find((c) => c.feed === "metar")?.red).toBe(false); // 900 s
+    expect(chips(21_000).find((c) => c.feed === "metar")?.red).toBe(true); // 901 s
+  });
+
+  it("everything is red when the data is older than 2x the refetch interval", () => {
+    const feeds = allFresh().map((f) => ({ ...f, age_s: 0 }));
+    const chips = (now: number) => buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, now);
+    expect(anyRed(chips(120_000))).toBe(false);
+    expect(chips(120_001).every((c) => c.red)).toBe(true);
+  });
+});
+
 describe("buildChips", () => {
   it("is green only for fresh, ok feeds", () => {
     const chips = buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0 }, 0);

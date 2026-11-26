@@ -1,4 +1,5 @@
 import type { components } from "./types";
+import { API_TIMEOUT_MS } from "../lib/feedThresholds";
 
 type S = components["schemas"];
 
@@ -39,7 +40,7 @@ export class ApiError extends Error {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`);
+  const res = await fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   if (!res.ok) throw new ApiError(res.status, `${path}: HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -51,7 +52,7 @@ export type LayerName = "corridor" | "entry_exit" | "airspace" | "troutes";
 export const fetchLayer = (name: LayerName) => getJson<GeoJSON.FeatureCollection>(`/layers/${name}`);
 
 export async function fetchHealth(): Promise<Health> {
-  const res = await fetch(`${API_BASE}/health`);
+  const res = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`health: HTTP ${res.status}`);
   return (await res.json()) as Health;
 }

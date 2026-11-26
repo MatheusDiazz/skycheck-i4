@@ -87,3 +87,25 @@ test("freshness 503: every chip is red and says no data", async ({ page }) => {
   await expect(page.getByTestId("feed-indicator")).toHaveClass(/indicator-red/);
   await page.screenshot({ path: "test-results/m1-503.png" });
 });
+
+test("a hung refetch cannot keep chips fresh: they turn red as the clock advances", async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await mockBackend(page, { status: 200, body: freshFeeds });
+  let calls = 0;
+  // Later routes win: first freshness call answers fresh, every later one hangs.
+  await page.route("**/api/freshness", async (route) => {
+    calls += 1;
+    if (calls === 1) await route.fulfill({ json: freshFeeds });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("feed-indicator")).toContainText("Feeds fresh");
+
+  // Advance in 15 s steps (the tick interval), letting React render between them.
+  for (let i = 0; i < 12; i++) {
+    await page.clock.runFor(15_000);
+    await page.waitForTimeout(50);
+  }
+  expect(calls).toBeGreaterThan(1);
+  for (const feed of FEEDS) await expect(page.getByTestId(`feed-chip-${feed}`)).toHaveClass(/chip-red/);
+  await expect(page.getByTestId("feed-indicator")).toHaveClass(/indicator-red/);
+});

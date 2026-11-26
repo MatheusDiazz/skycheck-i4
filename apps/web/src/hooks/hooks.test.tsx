@@ -21,7 +21,7 @@ describe("useLayer", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => useLayer("entry_exit"), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(fetchMock).toHaveBeenCalledWith("/api/layers/entry_exit");
+    expect(fetchMock).toHaveBeenCalledWith("/api/layers/entry_exit", { signal: expect.any(AbortSignal) });
     expect(result.current.data).toEqual(fc);
   });
 
@@ -31,6 +31,17 @@ describe("useLayer", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBeInstanceOf(ApiError);
     expect((result.current.error as ApiError).status).toBe(503);
+  });
+});
+
+describe("fetch timeout", () => {
+  it("passes AbortSignal.timeout(10 s) so a hung request fails", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) }));
+    const { fetchFreshness } = await import("../api");
+    await fetchFreshness();
+    expect(spy).toHaveBeenCalledWith(10_000);
+    spy.mockRestore();
   });
 });
 

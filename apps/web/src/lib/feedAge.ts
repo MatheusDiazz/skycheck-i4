@@ -1,4 +1,5 @@
 import type { FeedName, FeedStatus } from "../api";
+import { FRESHNESS_DATA_MAX_AGE_MS, maxAgeSeconds } from "./feedThresholds";
 
 /** Every feed the top bar must account for. A feed that is not reported is "no data" (red). */
 export const FEED_ORDER: FeedName[] = ["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"];
@@ -64,7 +65,8 @@ export function buildChips(input: FreshnessInput, nowMs: number): FeedChip[] {
     const s = input.feeds.find((f) => f.feed === feed);
     if (!s || s.age_s === null) return nodata(s?.error ?? "no data reported");
     const ageS = s.age_s + Math.max(0, (nowMs - input.fetchedAtMs) / 1000);
-    const bad = s.stale || !s.ok;
+    const dataTooOld = nowMs - input.fetchedAtMs > FRESHNESS_DATA_MAX_AGE_MS;
+    const bad = s.stale || !s.ok || ageS > maxAgeSeconds(feed) || dataTooOld;
     return {
       feed,
       label,
