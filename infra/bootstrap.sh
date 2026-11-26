@@ -56,7 +56,8 @@ fi
 
 # ---------------------------------------------------------------- service accounts
 say "-- service accounts"
-for sa in "$RUNTIME_SA_NAME:SkyCheck Cloud Run runtime" "$SCHEDULER_SA_NAME:SkyCheck Cloud Scheduler caller"; do
+for sa in "$API_SA_NAME:SkyCheck public API (read-only)" "$WORKER_SA_NAME:SkyCheck worker and recorder" \
+  "$SCHEDULER_SA_NAME:SkyCheck Cloud Scheduler caller"; do
   name="${sa%%:*}"
   display="${sa#*:}"
   if exists gcloud iam service-accounts describe "${name}@${GCP_PROJECT}.iam.gserviceaccount.com" \
@@ -93,22 +94,29 @@ for pair in "${SECRETS[@]}"; do
     warn "no value for $envname; $secret has no version yet (deploy.sh will skip it). Re-run with \$$envname set or --prompt-secrets."
     continue
   fi
-  # shellcheck disable=SC2016
-  run_masked "printf '%s' \"\$$envname\" | gcloud secrets versions add $secret --data-file=- --project=$GCP_PROJECT" \
-    bash -c 'printf "%s" "$1" | gcloud secrets versions add "$2" --data-file=- --project="$3"' _ "$value" "$secret" "$GCP_PROJECT"
+  add_secret_version "$secret" "$value"
 done
 
 # ---------------------------------------------------------------- IAM (least privilege)
-say "-- IAM for $RUNTIME_SA"
+say "-- IAM for $WORKER_SA (worker service + recorder job: all secrets, bucket read/write)"
 for pair in "${SECRETS[@]}"; do
-  secret="${pair%%:*}"
-  run gcloud secrets add-iam-policy-binding "$secret" --project="$GCP_PROJECT" \
-    --member="serviceAccount:$RUNTIME_SA" --role=roles/secretmanager.secretAccessor --quiet
+  run gcloud secrets add-iam-policy-binding "${pair%%:*}" --project="$GCP_PROJECT" \
+    --member="serviceAccount:$WORKER_SA" --role=roles/secretmanager.secretAccessor --quiet
 done
 run gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
-  --member="serviceAccount:$RUNTIME_SA" --role=roles/storage.objectUser
+  --member="serviceAccount:$WORKER_SA" --role=roles/storage.objectUser
 run gcloud projects add-iam-policy-binding "$GCP_PROJECT" \
-  --member="serviceAccount:$RUNTIME_SA" --role=roles/cloudsql.client --condition=None --quiet
+  --member="serviceAccount:$WORKER_SA" --role=roles/cloudsql.client --condition=None --quiet
+
+say "-- IAM for $API_SA (public API: bucket READ-ONLY, only ${API_SECRET_IDS[*]})"
+for secret in "${API_SECRET_IDS[@]}"; do
+  run gcloud secrets add-iam-policy-binding "$secret" --project="$GCP_PROJECT" \
+    --member="serviceAccount:$API_SA" --role=roles/secretmanager.secretAccessor --quiet
+done
+run gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member="serviceAccount:$API_SA" --role=roles/storage.objectViewer
+run gcloud projects add-iam-policy-binding "$GCP_PROJECT" \
+  --member="serviceAccount:$API_SA" --role=roles/cloudsql.client --condition=None --quiet
 say "(roles/run.invoker for $SCHEDULER_SA is granted by deploy.sh, after the worker and recorder exist)"
 
 # ---------------------------------------------------------------- Cloud SQL (optional, costs money)
@@ -128,6 +136,21 @@ if [[ "$WITH_SQL" == "1" ]]; then
   else
     run gcloud sql databases create skycheck --instance="$SQL_INSTANCE" --project="$GCP_PROJECT"
   fi
+  # Create the Postgres user through the Cloud SQL Admin REST API. `gcloud sql users create` only
+  # accepts --password on the command line (visible in ps and shell history; --prompt-for-password
+  # exists only on `set-password`, not `create`). Here the bearer token and JSON body go to curl
+  # as a config file on stdin (`-K -`), so neither appears in any process argv.
+  create_sql_user() { # name password
+    printf '+ curl -K - POST sqladmin v1 projects/%s/instances/%s/users  (token + password via stdin, not shown)\n' \
+      "$GCP_PROJECT" "$SQL_INSTANCE"
+    if [[ "$DRY_RUN" == "1" ]]; then return 0; fi
+    local token
+    token="$(gcloud auth print-access-token)"
+    printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"name\\":\\"%s\\",\\"password\\":\\"%s\\"}"\n' \
+      "$token" "$1" "$2" |
+      curl --fail-with-body -sS -X POST -K - \
+        "https://sqladmin.googleapis.com/v1/projects/${GCP_PROJECT}/instances/${SQL_INSTANCE}/users" >/dev/null
+  }
   sql_user_exists() {
     [[ -n "$(gcloud sql users list --instance="$SQL_INSTANCE" --project="$GCP_PROJECT" \
       --filter='name=skycheck' --format='value(name)' 2>/dev/null)" ]]
@@ -136,14 +159,11 @@ if [[ "$WITH_SQL" == "1" ]]; then
     say "sql user skycheck exists"
   else
     DB_PASSWORD="$(openssl rand -hex 16)"
-    run_masked "gcloud sql users create skycheck --instance=$SQL_INSTANCE --password=<random, not shown> --project=$GCP_PROJECT" \
-      gcloud sql users create skycheck --instance="$SQL_INSTANCE" --password="$DB_PASSWORD" --project="$GCP_PROJECT"
+    create_sql_user skycheck "$DB_PASSWORD"
     if [[ "$DRY_RUN" == "1" || -z "$(secret_latest_version database-url)" ]]; then
       # Assumption (confirm with the store lane): SQLAlchemy URL used with cloud-sql-python-connector.
       DB_URL="postgresql+pg8000://skycheck:${DB_PASSWORD}@/skycheck"
-      # shellcheck disable=SC2016
-      run_masked "printf '%s' <database url> | gcloud secrets versions add database-url --data-file=- --project=$GCP_PROJECT" \
-        bash -c 'printf "%s" "$1" | gcloud secrets versions add database-url --data-file=- --project="$2"' _ "$DB_URL" "$GCP_PROJECT"
+      add_secret_version database-url "$DB_URL"
     fi
   fi
 else
@@ -165,7 +185,7 @@ if [[ "$WITH_CI" == "1" ]]; then
     run gcloud projects add-iam-policy-binding "$GCP_PROJECT" \
       --member="serviceAccount:$BUILD_SA" --role="$role" --condition=None --quiet
   done
-  for target in "$RUNTIME_SA" "$SCHEDULER_SA"; do
+  for target in "$API_SA" "$WORKER_SA" "$SCHEDULER_SA"; do
     run gcloud iam service-accounts add-iam-policy-binding "$target" --project="$GCP_PROJECT" \
       --member="serviceAccount:$BUILD_SA" --role=roles/iam.serviceAccountUser --quiet
   done
