@@ -118,7 +118,7 @@ export function CorridorMap() {
   const failed = corridor.isError || entryExit.isError;
   return (
     <>
-      <div ref={container} className="map" data-testid="corridor-map" />
+      <div ref={container} className="map" data-testid="corridor-map" data-ready={ready} />
       <ul hidden data-testid="segment-list">
         {ids.map((id) => (
           <li key={id}>{id}</li>
