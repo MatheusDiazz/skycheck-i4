@@ -1,0 +1,165 @@
+"""OpenSky Network states/all for the corridor bbox (docs/data-sources.md, Traffic).
+
+Auth: OAuth2 client credentials when OPENSKY_CLIENT_ID/SECRET are set (about 4,000 credits/day,
+30-minute tokens, cached and refreshed), otherwise anonymous (about 400 credits/day). This bbox
+costs 1 credit per call. The remaining credits come back in `X-Rate-Limit-Remaining`; below
+`CREDIT_RESERVE` we stop calling rather than burn the budget. A 429 gates all calls until
+Retry-After has passed.
+
+Never returns an empty success: `states: null` (no aircraft at all in a busy Florida bbox) is
+treated as a feed failure so traffic goes red NO_DATA instead of looking like "empty sky".
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timedelta
+from typing import Any
+
+import httpx
+
+from skycheck.clock import Clock
+from skycheck.ingest.aviationweather import BBOX, to_dt
+from skycheck.ingest.http import HttpFetcher
+from skycheck.ingest.raw import RawFetch, failed
+from skycheck.ingest.source import FeedResult, RawRecord
+
+LOG = logging.getLogger(__name__)
+
+STATES_URL = "https://opensky-network.org/api/states/all"
+AUTH_URL = (
+    "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
+)
+CREDIT_RESERVE = 5
+TOKEN_MARGIN = timedelta(minutes=2)
+ANON_DAILY_CREDITS = 400
+REGISTERED_DAILY_CREDITS = 4000
+
+
+class OpenSkyClient:
+    def __init__(
+        self,
+        client: httpx.Client,
+        clock: Clock,
+        client_id: str | None = None,
+        client_secret: str | None = None,
+    ) -> None:
+        self._client = client
+        self._clock = clock
+        self._id = client_id or None
+        self._secret = client_secret or None
+        self._http = HttpFetcher(client, clock, name="opensky")
+        self._token: str | None = None
+        self._token_expires: datetime | None = None
+        self.credits_remaining: int | None = None
+
+    @property
+    def authenticated(self) -> bool:
+        return bool(self._id and self._secret)
+
+    @property
+    def daily_credits(self) -> int:
+        return REGISTERED_DAILY_CREDITS if self.authenticated else ANON_DAILY_CREDITS
+
+    def _bearer(self) -> tuple[str | None, str | None]:
+        """(token, error). Cached until shortly before expiry."""
+        if not self.authenticated:
+            return None, None
+        now = self._clock.now()
+        if self._token and self._token_expires and now < self._token_expires - TOKEN_MARGIN:
+            return self._token, None
+        try:
+            r = self._client.post(
+                AUTH_URL,
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": self._id or "",
+                    "client_secret": self._secret or "",
+                },
+            )
+        except httpx.HTTPError as exc:
+            return None, f"opensky: token request failed: {type(exc).__name__}"
+        if r.status_code != 200:
+            return None, f"opensky: token request HTTP {r.status_code}"
+        try:
+            body = r.json()
+            self._token = str(body["access_token"])
+            self._token_expires = now + timedelta(seconds=float(body.get("expires_in", 1800)))
+        except (ValueError, KeyError, TypeError):
+            return None, "opensky: token response malformed"
+        return self._token, None
+
+    def fetch(self) -> RawFetch:
+        now = self._clock.now()
+        south, west, north, east = BBOX
+        params: dict[str, str | int] = {
+            "lamin": str(south),
+            "lomin": str(west),
+            "lamax": str(north),
+            "lomax": str(east),
+        }
+        full = str(httpx.URL(STATES_URL, params=params))
+        if self.credits_remaining is not None and self.credits_remaining <= CREDIT_RESERVE:
+            return failed(
+                "traffic",
+                full,
+                now,
+                f"opensky: credit budget exhausted ({self.credits_remaining} left)",
+            )
+        token, err = self._bearer()
+        if err:
+            return failed("traffic", full, now, err)
+        headers = {"Authorization": f"Bearer {token}"} if token else None
+        raw = self._http.get("traffic", STATES_URL, params, headers)
+        if raw.http_status == 401 and token:
+            self._token = None  # expired early: refresh once
+            token, err = self._bearer()
+            if err:
+                return failed("traffic", full, now, err)
+            raw = self._http.get(
+                "traffic", STATES_URL, params, {"Authorization": f"Bearer {token}"}
+            )
+        remaining = self._http.last_headers.get("x-rate-limit-remaining")
+        if remaining is not None:
+            try:
+                self.credits_remaining = int(remaining)
+            except ValueError:
+                LOG.warning("opensky: unreadable credit header %r", remaining)
+        return raw
+
+
+def parse_states(raw: RawFetch) -> FeedResult:
+    def fail(msg: str) -> FeedResult:
+        return FeedResult(feed="traffic", ok=False, fetched_at=raw.fetched_at, error=msg)
+
+    if not raw.ok:
+        return fail(raw.error or "fetch failed")
+    try:
+        data: Any = json.loads(raw.payload or "")
+    except json.JSONDecodeError as exc:
+        return fail(f"traffic: response is not JSON ({exc.msg})")
+    if not isinstance(data, dict):
+        return fail("traffic: expected a JSON object")
+    snapshot = to_dt(data.get("time"))
+    states = data.get("states")
+    if snapshot is None:
+        return fail("traffic: response has no valid snapshot time")
+    if not isinstance(states, list) or not states:
+        return fail("traffic: no aircraft returned for the corridor bbox (treated as a feed gap)")
+    records: dict[str, RawRecord] = {}
+    for s in states:
+        if not isinstance(s, list) or len(s) < 17 or not isinstance(s[0], str):
+            continue
+        observed = to_dt(s[4]) or to_dt(s[3]) or snapshot
+        ref = f"traffic:{s[0]}:{int(snapshot.timestamp())}"
+        records.setdefault(
+            ref, RawRecord("traffic", ref, observed, json.dumps(s, separators=(",", ":")))
+        )
+    if not records:
+        return fail(f"traffic: {len(states)} state vectors, none parseable")
+    if len(records) < len(states):
+        LOG.warning("traffic: skipped %d malformed state vectors", len(states) - len(records))
+    return FeedResult(
+        feed="traffic", ok=True, fetched_at=raw.fetched_at, records=list(records.values())
+    )

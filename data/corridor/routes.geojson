@@ -1,0 +1,212 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ORL-TPA",
+        "origin": "ORL",
+        "destination": "TPA",
+        "direction": "ORL->TPA",
+        "waypoints": [
+          "ORL",
+          "MCO",
+          "ISM",
+          "STX",
+          "LAL",
+          "TPA"
+        ],
+        "segments": [
+          {
+            "id": "ISM-MCO",
+            "forward": false
+          },
+          {
+            "id": "ISM-STX",
+            "forward": true
+          },
+          {
+            "id": "LAL-STX",
+            "forward": false
+          },
+          {
+            "id": "LAL-TPA",
+            "forward": true
+          }
+        ],
+        "alternates": []
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.33293,
+            28.54546
+          ],
+          [
+            -81.30899,
+            28.42939
+          ],
+          [
+            -81.43708,
+            28.28981
+          ],
+          [
+            -81.8303,
+            28.1193
+          ],
+          [
+            -82.019,
+            27.98764
+          ],
+          [
+            -82.53325,
+            27.97547
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ORL-SPC",
+        "origin": "ORL",
+        "destination": "SPC",
+        "direction": "ORL->SPC",
+        "waypoints": [
+          "ORL",
+          "MCO",
+          "MLB"
+        ],
+        "segments": [
+          {
+            "id": "MCO-MLB",
+            "forward": true
+          }
+        ],
+        "alternates": [
+          {
+            "destination": "TIX",
+            "waypoints": [
+              "ORL",
+              "MCO",
+              "TIX"
+            ],
+            "segments": [
+              {
+                "id": "MCO-TIX",
+                "forward": true
+              }
+            ]
+          }
+        ]
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.33293,
+            28.54546
+          ],
+          [
+            -81.30899,
+            28.42939
+          ],
+          [
+            -80.64525,
+            28.10275
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ORL-STX",
+        "origin": "ORL",
+        "destination": "STX",
+        "direction": "ORL->STX",
+        "waypoints": [
+          "ORL",
+          "MCO",
+          "ISM",
+          "STX"
+        ],
+        "segments": [
+          {
+            "id": "ISM-MCO",
+            "forward": false
+          },
+          {
+            "id": "ISM-STX",
+            "forward": true
+          }
+        ],
+        "alternates": []
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.33293,
+            28.54546
+          ],
+          [
+            -81.30899,
+            28.42939
+          ],
+          [
+            -81.43708,
+            28.28981
+          ],
+          [
+            -81.8303,
+            28.1193
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "TPA-STX",
+        "origin": "TPA",
+        "destination": "STX",
+        "direction": "TPA->STX",
+        "waypoints": [
+          "TPA",
+          "LAL",
+          "STX"
+        ],
+        "segments": [
+          {
+            "id": "LAL-TPA",
+            "forward": false
+          },
+          {
+            "id": "LAL-STX",
+            "forward": true
+          }
+        ],
+        "alternates": []
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -82.53325,
+            27.97547
+          ],
+          [
+            -82.019,
+            27.98764
+          ],
+          [
+            -81.8303,
+            28.1193
+          ]
+        ]
+      }
+    }
+  ]
+}

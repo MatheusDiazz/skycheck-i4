@@ -1,0 +1,118 @@
+{
+  "source": "FAA US_Airport (WGS84); STX = OSM SunTrax polygon centre, approximate",
+  "waypoints": [
+    {
+      "ident": "TPA",
+      "name": "Tampa Intl",
+      "lat": 27.97547,
+      "lon": -82.53325,
+      "approx": false,
+      "vertiport": true,
+      "stations": [
+        "KTPA"
+      ]
+    },
+    {
+      "ident": "LAL",
+      "name": "Lakeland Linder Intl",
+      "lat": 27.98764,
+      "lon": -82.019,
+      "approx": false,
+      "vertiport": false,
+      "stations": [
+        "KLAL"
+      ]
+    },
+    {
+      "ident": "GIF",
+      "name": "Winter Haven Rgnl",
+      "lat": 28.06292,
+      "lon": -81.75331,
+      "approx": false,
+      "vertiport": false,
+      "stations": [
+        "KGIF"
+      ]
+    },
+    {
+      "ident": "BOW",
+      "name": "Bartow Exec",
+      "lat": 27.94336,
+      "lon": -81.78344,
+      "approx": false,
+      "vertiport": false,
+      "stations": [
+        "KBOW"
+      ]
+    },
+    {
+      "ident": "STX",
+      "name": "SunTrax, Polk Pkwy (SR 570), Auburndale",
+      "lat": 28.1193,
+      "lon": -81.8303,
+      "approx": true,
+      "vertiport": true,
+      "stations": [
+        "KLAL",
+        "KGIF",
+        "KBOW"
+      ]
+    },
+    {
+      "ident": "ISM",
+      "name": "Kissimmee Gateway",
+      "lat": 28.28981,
+      "lon": -81.43708,
+      "approx": false,
+      "vertiport": false,
+      "stations": [
+        "KISM"
+      ]
+    },
+    {
+      "ident": "MCO",
+      "name": "Orlando Intl",
+      "lat": 28.42939,
+      "lon": -81.30899,
+      "approx": false,
+      "vertiport": false,
+      "stations": [
+        "KMCO",
+        "KORL"
+      ]
+    },
+    {
+      "ident": "ORL",
+      "name": "Orlando Exec",
+      "lat": 28.54546,
+      "lon": -81.33293,
+      "approx": false,
+      "vertiport": true,
+      "stations": [
+        "KORL"
+      ]
+    },
+    {
+      "ident": "MLB",
+      "name": "Melbourne Orlando Intl",
+      "lat": 28.10275,
+      "lon": -80.64525,
+      "approx": false,
+      "vertiport": true,
+      "stations": [
+        "KMLB"
+      ]
+    },
+    {
+      "ident": "TIX",
+      "name": "Space Coast Rgnl",
+      "lat": 28.5148,
+      "lon": -80.79923,
+      "approx": false,
+      "vertiport": true,
+      "stations": [
+        "KTIX"
+      ]
+    }
+  ]
+}

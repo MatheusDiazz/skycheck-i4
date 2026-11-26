@@ -1,0 +1,131 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LAL-TPA",
+        "a": "LAL",
+        "b": "TPA"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -82.019,
+            27.98764
+          ],
+          [
+            -82.53325,
+            27.97547
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LAL-STX",
+        "a": "LAL",
+        "b": "STX"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -82.019,
+            27.98764
+          ],
+          [
+            -81.8303,
+            28.1193
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ISM-STX",
+        "a": "ISM",
+        "b": "STX"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.43708,
+            28.28981
+          ],
+          [
+            -81.8303,
+            28.1193
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ISM-MCO",
+        "a": "ISM",
+        "b": "MCO"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.43708,
+            28.28981
+          ],
+          [
+            -81.30899,
+            28.42939
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "MCO-MLB",
+        "a": "MCO",
+        "b": "MLB"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.30899,
+            28.42939
+          ],
+          [
+            -80.64525,
+            28.10275
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "MCO-TIX",
+        "a": "MCO",
+        "b": "TIX"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -81.30899,
+            28.42939
+          ],
+          [
+            -80.79923,
+            28.5148
+          ]
+        ]
+      }
+    }
+  ]
+}

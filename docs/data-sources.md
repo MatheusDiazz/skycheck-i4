@@ -53,7 +53,13 @@ Download pattern: `https://adds-faa.opendata.arcgis.com/api/download/v1/items/<i
 | National_Defense_Airspace_TFR_Areas | `33b0758a796f45aa9a88e733d686c5c1` | Optional layer |
 | Airports | `e747ab91a11045e8b3f8a3efd093d3b5` | Waypoints |
 
-`scripts/fetch_airspace.py` downloads the data, clips it to the bounding box `27.5,-82.8,28.9,-80.4` and writes `data/corridor/airspace.geojson` and `troutes.geojson`. The Class_Airspace field names are **UNVERIFIED** (the quota blocked the check).
+`scripts/fetch_airspace.py` downloads the data, clips it to the bounding box `27.5,-82.8,28.9,-80.4` and writes `data/corridor/airspace.geojson` and `troutes.geojson`. **Verified 2026-11-26 by running the script.**
+
+- The download URL pattern works: it 302-redirects to `hub.arcgis.com/api/v3/datasets/<id>_0/downloads/data?format=geojson`, and a plain GET (httpx `follow_redirects=True`) returns GeoJSON directly (no async job). Class_Airspace is the national set: **569 MB, 6,041 features, about 35 s**. ATS_Route is 31 MB, 18,445 features.
+- **Class_Airspace fields:** `OBJECTID, GLOBAL_ID, IDENT, ICAO_ID, NAME, CLASS, TYPE_CODE, LOCAL_TYPE, MIL_CODE, LEVEL_, UPPER_VAL/UPPER_UOM/UPPER_CODE/UPPER_DESC, LOWER_VAL/LOWER_UOM/LOWER_CODE/LOWER_DESC, WKHR_CODE/WKHR_RMK, CITY, STATE, COUNTRY, ADHP_ID, SECTOR, COMM_NAME, CONT_AGENT, DST, GMTOFFSET, ONSHORE, EXCLUSION, PACIFIC, US_AREA/US_HIGH/US_LOW/AK_HIGH/AK_LOW, Shape__Area, Shape__Length`. Altitudes are `*_VAL` with `*_UOM` (`FT`) and `*_CODE` (`SFC`, `MSL`, `AGL`).
+- In the corridor bbox it has 71 polygons: `CLASS` B (14), C (4), D (16), E (E2 3, E4 6, E5 25), A (1), plus 2 `TYPE_CODE='MODE-C'` rings, which have **no `CLASS`** (null). Every row has `TYPE_CODE`, and `LOCAL_TYPE` gives the subtype (`CLASS_B`, `MODE C`, ...).
+- **ATS_Route fields:** `IDENT, TYPE_CODE, LEVEL_, STATUS, DIRECTION, STARTPT_ID, ENDPT_ID, MEA_E_VAL/MEA_W_VAL (+UOM), MOCA_VAL, MAA_VAL, TRUETRK, MAGTRK, LENGTH_VAL, ...`. The filter `TYPE_CODE='RNAV' and LEVEL_='L'` leaves 70 segments in the bbox. Their `IDENT` values are exactly T208, T210, T336, T339, T341, T343, T345, T347, T349, T353 and T491–T494.
+- Output after clipping with shapely and rounding to 1e-5 degrees: `airspace.geojson` 2.9 MB, `troutes.geojson` 0.09 MB. Both are committed.
 
 ## Waypoint coordinates (FAA US_Airport, WGS84)
 
@@ -121,3 +127,12 @@ The organizers' list has 72 resources. Most are about SFO and the Bay Area, and 
 | FAA Engineering Brief 105, Vertiport Design | Justifies where the corridor entry/exit points go | Optional |
 
 Not used: the SFO operations, charges, utilities, noise and gate data; Bay Area transit and census data; FTA/BTS statistics; EV-charging and vertiport-spec documents. None of them bear on I-4 weather, traffic or dispatch decisions.
+
+## Verified while building the M0 recorder (2026-11-26)
+
+- **aviationweather (all 200, no auth):** `metar` (JSON list; fields `icaoId, obsTime (epoch s), reportTime, rawOb, visib, clouds[{cover,base}], fltCat, ...`), `taf` (JSON list; `issueTime`, `rawTAF`, `fcsts[]`), `pirep` (GeoJSON; `properties.rawOb`, `obsTime` ISO), `cwa?hazard=ts` (GeoJSON, was an empty FeatureCollection; CWA property names are still **UNVERIFIED**), `gairmet` (GeoJSON; `properties.hazard/issueTime/validTime/forecast`).
+- **G-AIRMET without a `hazard` filter returns all hazards in one call** (59 features, 40 KB; hazards IFR, MT_OBSC, TURB-HI, TURB-LO, LLWS, SFC_WND, ICE, FZLVL, M_FZLVL). There is **no thunderstorm G-AIRMET hazard**, so thunderstorms come from CWA and METAR present weather. The recorder stores the unfiltered feed.
+- **Station coverage differs from the plan:** only 6 of the 9 stations have a TAF (KTPA, KLAL, KISM, KMCO, KMLB, KTIX). **KTIX (Space Coast Rgnl) had no METAR for about 6 h overnight** (its last report was 01:47Z; its 24 h history had 16 reports). The `MCO-TIX` segment will therefore be red `NO_DATA` at night, which is the correct safe default. Use a daytime demo day. KGIF, KBOW and KORL report every 15-20 min.
+- **OpenSky anonymous:** `states/all` for the bbox returns HTTP 200 with `X-Rate-Limit-Remaining` (398 on the first call). An OAuth2 call was not made (no credentials in this session). The 429 header `X-Rate-Limit-Retry-After-Seconds` comes from OpenSky's docs and is **UNVERIFIED** here; the client also honors the standard `Retry-After`. A 3 a.m. snapshot had only 2-3 aircraft, so "no aircraft" (`states: null`) is treated as a feed failure.
+- **Recording layout:** `<out>/YYYY-MM-DD/<feed>/<HHMMSS>Z.json.gz`, gzip'd JSON `{feed,url,fetched_at,ok,http_status,error,content_type,payload}`. A full weather+traffic round is about 32 KB gzipped at night. Weather every 5 min costs 5 requests per cycle (limit 100/min).
+- **OpenSky budget in the recorder:** the traffic interval is raised to `86400 / daily_credits` seconds (216 s anonymous, 21.6 s registered), so `--traffic-interval 60` is only honored with credentials.
