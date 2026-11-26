@@ -31,6 +31,9 @@ class FeedResult:
     fetched_at: datetime
     records: list[RawRecord] = field(default_factory=list)
     error: str | None = None
+    # Station feeds (metar, taf): assigned stations absent from the answer or disabled.
+    # Downstream marks these MISSING (NO_DATA), never "fine".
+    missing_stations: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.ok and self.records:

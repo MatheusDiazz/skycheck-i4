@@ -3,7 +3,8 @@
 Auth: OAuth2 client credentials when OPENSKY_CLIENT_ID/SECRET are set (about 4,000 credits/day,
 30-minute tokens, cached and refreshed), otherwise anonymous (about 400 credits/day). This bbox
 costs 1 credit per call. The remaining credits come back in `X-Rate-Limit-Remaining`; below
-`CREDIT_RESERVE` we stop calling rather than burn the budget. A 429 gates all calls until
+`CREDIT_RESERVE` we pause calling rather than burn the budget; the pause lasts Retry-After if
+the response had one, else 1 h, then we try again. A 429 gates all calls until
 Retry-After has passed.
 
 Never returns an empty success: `states: null` (no aircraft at all in a busy Florida bbox) is
@@ -32,6 +33,7 @@ AUTH_URL = (
     "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
 )
 CREDIT_RESERVE = 5
+CREDIT_BLOCK_DEFAULT = timedelta(hours=1)  # pause when low on credits and no Retry-After given
 TOKEN_MARGIN = timedelta(minutes=2)
 ANON_DAILY_CREDITS = 400
 REGISTERED_DAILY_CREDITS = 4000
@@ -53,6 +55,19 @@ class OpenSkyClient:
         self._token: str | None = None
         self._token_expires: datetime | None = None
         self.credits_remaining: int | None = None
+        self._credit_blocked_until: datetime | None = None
+
+    def _credit_wait(self) -> timedelta:
+        """Retry-After from the last response if the server sent one, else CREDIT_BLOCK_DEFAULT."""
+        for name in ("retry-after", "x-rate-limit-retry-after-seconds"):
+            value = self._http.last_headers.get(name)
+            if value is None:
+                continue
+            try:
+                return timedelta(seconds=max(0.0, float(value)))
+            except ValueError:
+                continue
+        return CREDIT_BLOCK_DEFAULT
 
     @property
     def authenticated(self) -> bool:
@@ -100,7 +115,11 @@ class OpenSkyClient:
             "lomax": str(east),
         }
         full = str(httpx.URL(STATES_URL, params=params))
-        if self.credits_remaining is not None and self.credits_remaining <= CREDIT_RESERVE:
+        if self._credit_blocked_until is not None and now >= self._credit_blocked_until:
+            LOG.info("opensky: credit block expired, trying again")
+            self._credit_blocked_until = None
+            self.credits_remaining = None
+        if self._credit_blocked_until is not None:
             return failed(
                 "traffic",
                 full,
@@ -126,6 +145,15 @@ class OpenSkyClient:
                 self.credits_remaining = int(remaining)
             except ValueError:
                 LOG.warning("opensky: unreadable credit header %r", remaining)
+            else:
+                if self.credits_remaining <= CREDIT_RESERVE:
+                    wait = self._credit_wait()
+                    self._credit_blocked_until = now + wait
+                    LOG.warning(
+                        "opensky: %d credits left, pausing requests for %.0fs",
+                        self.credits_remaining,
+                        wait.total_seconds(),
+                    )
         return raw
 
 

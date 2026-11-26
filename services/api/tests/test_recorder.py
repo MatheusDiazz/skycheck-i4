@@ -212,3 +212,23 @@ def test_cli_exit_code_is_nonzero_when_every_feed_failed(tmp_path: Path) -> None
 def test_cli_rejects_unknown_flags() -> None:
     with pytest.raises(SystemExit):
         recorder.main(["--bogus"])
+
+
+@respx.mock
+def test_exit_code_is_nonzero_and_logged_at_error_when_one_feed_never_succeeded(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    routes = mock_all()
+    routes["taf"].mock(return_value=httpx.Response(503, text="down"))
+    with caplog.at_level("ERROR", logger="skycheck.recorder"):
+        code = recorder.main(["--once", "--out", str(tmp_path)])
+    assert code == 1
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert errors and "taf" in errors[-1].getMessage()
+
+
+def test_exit_code_is_zero_when_every_feed_succeeded_at_least_once() -> None:
+    ok = [recorder.Outcome(f, True, "x") for f in recorder.RECORDED_FEEDS]
+    bad = [recorder.Outcome("taf", False, "y")]
+    assert recorder.exit_code([*ok, *bad]) == 0  # a later failure does not fail the run
+    assert recorder.exit_code([o for o in ok if o.feed != "traffic"]) == 1

@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import OrderedDict
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args
 
@@ -24,7 +24,8 @@ import httpx
 from skycheck.clock import Clock
 from skycheck.config import Settings, get_settings
 from skycheck.contracts import FeedName
-from skycheck.ingest.aviationweather import AviationWeatherClient
+from skycheck.core import thresholds as th
+from skycheck.ingest.aviationweather import STATIONS, AviationWeatherClient
 from skycheck.ingest.opensky import OpenSkyClient
 from skycheck.ingest.parse import parse_raw
 from skycheck.ingest.raw import RawFetch
@@ -37,7 +38,19 @@ FEEDS: tuple[str, ...] = get_args(FeedName)
 STATION_FEEDS: tuple[FeedName, ...] = ("metar", "taf")  # records that belong to one station
 ICAO_RE = re.compile(r"^[A-Z]{4}$")
 LIVE_CACHE_TTL = timedelta(seconds=30)  # one real call per feed per cycle, however often asked
-REPLAY_MAX_GAP = timedelta(minutes=30)  # no recording this close before `at` = an outage
+
+
+def replay_max_gap(feed: FeedName) -> timedelta:
+    """No recording this close before `at` = an outage. Per feed, from core/thresholds.py."""
+    if feed == "traffic":
+        return timedelta(seconds=th.REPLAY_MAX_GAP_TRAFFIC.value)  # = TRAFFIC_MAX_AGE
+    return timedelta(minutes=th.REPLAY_MAX_GAP_WEATHER.value)
+
+
+def disabled_feed_result(feed: FeedName, at: datetime) -> FeedResult:
+    return FeedResult(
+        feed=feed, ok=False, fetched_at=at, error=f"{feed} feed disabled (simulated outage)"
+    )
 
 
 def station_of(rec: RawRecord) -> str | None:
@@ -75,16 +88,28 @@ class _Switches:
 
     def _apply(self, result: FeedResult) -> FeedResult:
         if result.feed in self.disabled_feeds:
+            return disabled_feed_result(result.feed, result.fetched_at)
+        if not result.ok or not self.disabled_stations or result.feed not in STATION_FEEDS:
+            return result
+        kept = [r for r in result.records if station_of(r) not in self.disabled_stations]
+        missing = tuple(
+            s for s in STATIONS if s in result.missing_stations or s in self.disabled_stations
+        )
+        if not kept:  # never an empty success (rule 2)
             return FeedResult(
                 feed=result.feed,
                 ok=False,
                 fetched_at=result.fetched_at,
-                error=f"{result.feed} feed disabled (simulated outage)",
+                error="all stations disabled or missing",
+                missing_stations=missing,
             )
-        if not result.ok or not self.disabled_stations or result.feed not in STATION_FEEDS:
-            return result
-        kept = [r for r in result.records if station_of(r) not in self.disabled_stations]
-        return FeedResult(feed=result.feed, ok=True, fetched_at=result.fetched_at, records=kept)
+        return FeedResult(
+            feed=result.feed,
+            ok=True,
+            fetched_at=result.fetched_at,
+            records=kept,
+            missing_stations=missing,
+        )
 
     def fetch(self, feed: FeedName, at: datetime) -> FeedResult:  # pragma: no cover - overridden
         raise NotImplementedError
@@ -166,7 +191,7 @@ class LiveSource(_Switches):
     def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
         """`at` is ignored: live means now. (Replay is the time-travelling source.)"""
         if feed in self.disabled_feeds:
-            return self._apply(FeedResult(feed=feed, ok=True, fetched_at=self.clock.now()))
+            return disabled_feed_result(feed, self.clock.now())
         now = self.clock.now()
         cached = self._cache.get(feed)
         if cached and now - cached[0] < LIVE_CACHE_TTL:
@@ -195,7 +220,7 @@ class ReplaySource(_Switches):
         self,
         location: str | Path | Storage,
         *,
-        max_gap: timedelta = REPLAY_MAX_GAP,
+        max_gap: timedelta | None = None,  # None: per-feed gap from thresholds.py
         data_dir: Path | None = None,
     ) -> None:
         super().__init__()
@@ -233,6 +258,7 @@ class ReplaySource(_Switches):
 
     def latest_before(self, feed: FeedName, at: datetime) -> tuple[datetime, str] | None:
         candidates: list[tuple[datetime, str]] = []
+        at = at.astimezone(UTC)  # day folders are UTC dates
         for day in (at, at - timedelta(days=1)):
             candidates += [k for k in self._keys(f"{day:%Y-%m-%d}", feed) if k[0] <= at]
         return max(candidates) if candidates else None
@@ -241,7 +267,7 @@ class ReplaySource(_Switches):
         if at.tzinfo is None:
             raise ValueError("`at` must be timezone-aware")
         if feed in self.disabled_feeds:
-            return self._apply(FeedResult(feed=feed, ok=True, fetched_at=at))
+            return disabled_feed_result(feed, at)
         if feed == "airspace":
             return self._apply(airspace_result(self._data_dir, at))
         found = self.latest_before(feed, at)
@@ -253,7 +279,7 @@ class ReplaySource(_Switches):
                 error=f"no {feed} recording at or before {at:%Y-%m-%d %H:%M}Z",
             )
         when, key = found
-        if at - when > self.max_gap:
+        if at - when > (self.max_gap or replay_max_gap(feed)):
             age_min = (at - when).total_seconds() / 60
             return FeedResult(
                 feed=feed,
