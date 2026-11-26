@@ -12,6 +12,7 @@ dependencies = [
   "sqlalchemy>=2.0",
   "google-genai>=1.0",
   "google-cloud-storage>=2.18",
+  "apscheduler>=3.10,<4",
 ]
 
 [dependency-groups]
@@ -71,5 +72,5 @@ plugins = ["pydantic.mypy"]
 packages = ["skycheck"]
 
 [[tool.mypy.overrides]]
-module = ["google.*"]
+module = ["google.*", "apscheduler.*"]
 ignore_missing_imports = true
