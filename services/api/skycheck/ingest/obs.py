@@ -57,10 +57,11 @@ def _sky(clouds: Any) -> tuple[bool, int | None]:
             return False, None
         cover = cover.upper()
         base = layer.get("base")
-        if cover in CEILING_COVERS:
+        if cover in CEILING_COVERS or cover in ("FEW", "SCT"):  # a layer needs its height
             if isinstance(base, bool) or not isinstance(base, int | float):
                 return False, None
-            ceilings.append(int(base))
+            if cover in CEILING_COVERS:
+                ceilings.append(int(base))
     return True, (min(ceilings) if ceilings else None)
 
 

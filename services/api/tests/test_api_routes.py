@@ -29,7 +29,9 @@ NOW = datetime(2026, 11, 26, 8, 0, tzinfo=UTC)
 def worker(store: MemoryCycleStore | None = None) -> tuple[TestClient, MemoryCycleStore]:
     store = store or MemoryCycleStore()
     settings = Settings(skycheck_role="worker", skycheck_source="replay")
-    app = create_app(settings, FixedClock(NOW), store, ReplaySource(FIX))
+    app = create_app(
+        settings, FixedClock(NOW), store, ReplaySource(FIX), wall_clock=FixedClock(NOW)
+    )
     return TestClient(app), store
 
 
@@ -266,3 +268,48 @@ def test_corridor_layer_merges_segments_and_waypoint_points() -> None:
     assert len(stx["geometry"]["coordinates"]) == 2
     ee = api(MemoryCycleStore()).get("/api/layers/entry_exit").json()
     assert ee == json.loads((REPO_ROOT / "data/corridor/entry_exit.geojson").read_text())
+
+
+def test_replay_result_ages_by_wall_time_not_replay_time() -> None:
+    """Replay clock is days behind the wall clock; the API must not call everything stale."""
+    replay_t = datetime(2026, 11, 26, 8, 0, tzinfo=UTC)
+    wall_written = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)  # worker wrote it "now" on the wall
+    mem = MemoryCycleStore()
+    wc = TestClient(
+        create_app(
+            Settings(skycheck_role="worker", skycheck_source="replay"),
+            FixedClock(replay_t),
+            mem,
+            ReplaySource(FIX),
+            wall_clock=FixedClock(wall_written),
+        )
+    )
+    wc.post("/internal/cycle")
+    assert mem.latest() is not None and mem.latest().written_at == wall_written  # type: ignore[union-attr]
+    fresh = api(mem, FixedClock(wall_written + timedelta(seconds=60))).get("/api/freshness").json()
+    by = {f["feed"]: f for f in fresh}
+    assert by["metar"]["stale"] is False and by["traffic"]["stale"] is False
+    assert by["traffic"]["age_s"] < 300
+    # wall time moves past the thresholds: traffic (300 s) goes stale first, then the rest
+    t = api(mem, FixedClock(wall_written + timedelta(minutes=6))).get("/api/freshness").json()
+    by = {f["feed"]: f for f in t}
+    assert by["traffic"]["stale"] is True and by["metar"]["stale"] is False
+    late = api(mem, FixedClock(wall_written + timedelta(minutes=20))).get("/api/freshness").json()
+    assert {f["feed"]: f["stale"] for f in late}["metar"] is True
+
+
+def test_cold_start_resumes_replay_time_without_going_backwards() -> None:
+    from skycheck.api.runtime import WorkerRuntime
+
+    mem = MemoryCycleStore()
+    settings = Settings(
+        skycheck_role="worker", skycheck_source="replay", data_dir=REPO_ROOT / "data"
+    )
+    wall0 = FixedClock(datetime(2030, 1, 1, 12, 0, tzinfo=UTC))
+    first = WorkerRuntime.from_settings(settings, store=mem, wall_clock=wall0)
+    r1 = first.run_once()
+    wall0.advance(minutes=5)  # new instance, 5 wall minutes later
+    second = WorkerRuntime.from_settings(settings, store=mem, wall_clock=wall0)
+    r2 = second.run_once()
+    assert r2.valid_at >= r1.valid_at
+    assert (r2.valid_at - r1.valid_at).total_seconds() >= 300
