@@ -77,8 +77,36 @@ def _feed_status(
     if last_success is None and previous is not None:
         prev = next((f for f in previous.feeds if f.feed == feed), None)
         last_success = prev.last_success_at if prev else None
-    return feed_status(
-        feed, ok=result.ok, last_success_at=last_success, error=result.error, now=now
+    age = (now - last_success).total_seconds() if last_success else None
+    return status_from_age(
+        feed, ok=result.ok, last_success_at=last_success, error=result.error, age_s=age
+    )
+
+
+def status_from_age(
+    feed: FeedName,
+    *,
+    ok: bool,
+    last_success_at: datetime | None,
+    error: str | None,
+    age_s: float | None,
+) -> FeedStatus:
+    """stale = not ok, or age over the feed's limit, or a timestamp from the future."""
+    if age_s is not None and age_s < 0 and age_s >= -th.FUTURE_AGE_TOLERANCE_S:
+        age_s = 0.0
+    stale = (
+        (not ok)
+        or age_s is None
+        or age_s < 0  # beyond the tolerance: a timestamp from the future is not fresh
+        or age_s > th.feed_max_age_s(feed)
+    )
+    return FeedStatus(
+        feed=feed,
+        ok=ok,
+        last_success_at=last_success_at,
+        age_s=age_s,
+        stale=stale,
+        error=None if ok else (error or "feed failed"),
     )
 
 
@@ -90,24 +118,34 @@ def feed_status(
     error: str | None,
     now: datetime,
 ) -> FeedStatus:
-    """`stale = not ok or age > FEED_FETCH_MAX_AGE`; also used by the API to re-age a result."""
     age = (now - last_success_at).total_seconds() if last_success_at else None
-    max_age = th.FEED_FETCH_MAX_AGE.value * 60
-    stale = (not ok) or age is None or age > max_age
-    return FeedStatus(
-        feed=feed,
-        ok=ok,
-        last_success_at=last_success_at,
-        age_s=age,
-        stale=stale,
-        error=None if ok else (error or "feed failed"),
-    )
+    return status_from_age(feed, ok=ok, last_success_at=last_success_at, error=error, age_s=age)
+
+
+def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
+    """Feed statuses aged for a reader: (valid_at - t) + (wall_now - written_at).
+
+    In live mode valid_at == written_at so this is plain `wall_now - t`. In replay the first
+    term is replay-time age at the cycle and the second is real time elapsed since.
+    """
+    since_written = (wall_now - result.written_at).total_seconds()
+    out: list[FeedStatus] = []
+    for f in result.feeds:
+        age = None
+        if f.last_success_at is not None:
+            age = (result.valid_at - f.last_success_at).total_seconds() + since_written
+        out.append(
+            status_from_age(
+                f.feed, ok=f.ok, last_success_at=f.last_success_at, error=f.error, age_s=age
+            )
+        )
+    return out
 
 
 def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
     if not metar.ok or icao in metar.missing_stations:
         return missing_obs(icao)
-    obs = latest_obs(icao, metar.records)
+    obs = latest_obs(icao, metar.records, at=now)  # a report from the future is ignored
     if obs.observed_at is None:
         return obs
     return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
@@ -122,8 +160,10 @@ def run_cycle(
     source_kind: Literal["live", "replay"] = "replay",
     replay_date: str | None = None,
     data_dir: Path | None = None,
+    wall_clock: Clock | None = None,
 ) -> CycleResult:
     now = clock.now()
+    written_at = (wall_clock or clock).now()
     if segments is None:
         segments = load_segments(data_dir or get_settings().data_dir)
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
@@ -133,6 +173,7 @@ def run_cycle(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
         valid_at=now,
+        written_at=written_at,
         source=source_kind,
         replay_date=replay_date,
         feeds=feeds,

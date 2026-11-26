@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args
 
@@ -34,8 +34,17 @@ def build_source(settings: Settings, clock: Clock) -> Source:
     return ReplaySource(recordings_dir(settings), data_dir=settings.data_dir)
 
 
-def build_clock(settings: Settings) -> Clock:
-    """Live: wall clock. Replay: a ReplayClock inside the recorded day (default: latest)."""
+def build_clock(
+    settings: Settings,
+    store: CycleStore | None = None,
+    wall_clock: Clock | None = None,
+) -> Clock:
+    """Live: wall clock. Replay: a ReplayClock inside the recorded day (default: latest).
+
+    Cloud Run instances start cold, so replay RESUMES from the stored result: it starts at
+    `valid_at + speed * (wall_now - written_at)`, never earlier than `valid_at`, so replay
+    time never goes backwards across instances.
+    """
     if settings.skycheck_source == "live":
         return SystemClock()
     replay = ReplaySource(recordings_dir(settings), data_dir=settings.data_dir)
@@ -49,6 +58,12 @@ def build_clock(settings: Settings) -> Clock:
             LOG.warning("no replay recordings found; falling back to the wall clock")
             return SystemClock()
         start = first
+    previous = store.latest() if store is not None else None
+    if previous is not None:
+        wall = wall_clock or SystemClock()
+        elapsed = max(0.0, (wall.now() - previous.written_at).total_seconds())
+        resumed = previous.valid_at + timedelta(seconds=elapsed * settings.skycheck_replay_speed)
+        start = max(start, resumed)
     return ReplayClock(start=start, speed=settings.skycheck_replay_speed)
 
 
@@ -59,6 +74,7 @@ class WorkerRuntime:
     clock: Clock
     store: CycleStore
     segments: list[SegmentInfo] = field(default_factory=list)
+    wall_clock: Clock = field(default_factory=SystemClock)
 
     @classmethod
     def from_settings(
@@ -67,14 +83,18 @@ class WorkerRuntime:
         clock: Clock | None = None,
         source: Source | None = None,
         store: CycleStore | None = None,
+        wall_clock: Clock | None = None,
     ) -> WorkerRuntime:
-        clock = clock or build_clock(settings)
+        store = store or make_cycle_store(settings)
+        wall_clock = wall_clock or SystemClock()
+        clock = clock or build_clock(settings, store, wall_clock)
         return cls(
             settings=settings,
             source=source or build_source(settings, clock),
             clock=clock,
-            store=store or make_cycle_store(settings),
+            store=store,
             segments=load_segments(settings.data_dir),
+            wall_clock=wall_clock,
         )
 
     def _sync_source(self, state: SwitchState) -> None:
@@ -96,6 +116,7 @@ class WorkerRuntime:
             self.store.latest(),
             source_kind=self.settings.skycheck_source,
             replay_date=replay_date,
+            wall_clock=self.wall_clock,
         )
         self.store.put(result)
         return result

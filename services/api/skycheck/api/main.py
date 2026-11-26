@@ -24,7 +24,7 @@ from skycheck.contracts import (
     Health,
     SwitchState,
 )
-from skycheck.cycle import feed_status, summarize
+from skycheck.cycle import reage, summarize
 from skycheck.ingest.source import Source
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 
@@ -66,24 +66,20 @@ def create_app(
     clock: Clock | None = None,
     store: CycleStore | None = None,
     source: Source | None = None,
+    wall_clock: Clock | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     worker = settings.skycheck_role == "worker"
-    if clock is None:
-        if worker:
-            from skycheck.api.runtime import build_clock
-
-            clock = build_clock(settings)
-        else:
-            clock = SystemClock()
     runtime = None
     if worker:
         from skycheck.api.runtime import WorkerRuntime
 
-        runtime = WorkerRuntime.from_settings(settings, clock, source, store)
+        runtime = WorkerRuntime.from_settings(settings, clock, source, store, wall_clock)
         store = runtime.store
+        clock = runtime.clock
     else:
         store = store or make_cycle_store(settings)
+        clock = clock or SystemClock()  # the API's clock is always wall time
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -132,17 +128,8 @@ def create_app(
             return latest_or_503()
 
         def freshness() -> list[FeedStatus]:
-            now = clock.now()
-            return [
-                feed_status(
-                    f.feed,
-                    ok=f.ok,
-                    last_success_at=f.last_success_at,
-                    error=f.error,
-                    now=now,
-                )
-                for f in latest_or_503().feeds
-            ]
+            # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).
+            return reage(latest_or_503(), clock.now())
 
         layer_cache: dict[str, dict[str, Any]] = {}
 

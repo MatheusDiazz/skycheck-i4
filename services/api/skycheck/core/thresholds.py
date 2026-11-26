@@ -40,6 +40,9 @@ METAR_MAX_AGE = Threshold(90, "min", SPEC)
 TRAFFIC_MAX_AGE = Threshold(300, "s", TEAM)
 # A feed whose last successful fetch is older than this is stale (top bar turns red).
 FEED_FETCH_MAX_AGE = Threshold(15, "min", TEAM)  # = 3 missed 5-min cycles
+# A last-success time this far in the future is clock skew, not freshness: negatives within
+# the tolerance clamp to 0, anything beyond counts as stale.
+FUTURE_AGE_TOLERANCE_S = 5.0
 # Replay: a recording older than this before `at` counts as an outage.
 REPLAY_MAX_GAP_WEATHER = Threshold(30, "min", TEAM)
 REPLAY_MAX_GAP_TRAFFIC = TRAFFIC_MAX_AGE
@@ -55,3 +58,9 @@ CRUISE_MPH_MIN = Threshold(120, "mph", FDOT_P3)
 CRUISE_MPH_MAX = Threshold(200, "mph", FDOT_P3)
 CRUISE_ALT_MIN = Threshold(1000, "ft", FDOT_P3)
 CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)
+
+
+def feed_max_age_s(feed: str) -> float:
+    """Staleness limit in seconds: traffic = TRAFFIC_MAX_AGE, the rest FEED_FETCH_MAX_AGE."""
+    t = TRAFFIC_MAX_AGE if feed == "traffic" else FEED_FETCH_MAX_AGE
+    return t.value * {"s": 1, "min": 60}[t.unit]

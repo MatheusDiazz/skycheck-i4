@@ -275,12 +275,19 @@
             "format": "date-time",
             "title": "Valid At",
             "type": "string"
+          },
+          "written_at": {
+            "description": "WALL-clock time the worker wrote this result (differs from valid_at in replay). Consumers age data as (valid_at - t) + (wall_now - written_at).",
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
           }
         },
         "required": [
           "cycle_id",
           "generated_at",
           "valid_at",
+          "written_at",
           "source",
           "feeds",
           "stations",

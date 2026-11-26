@@ -203,3 +203,44 @@ def test_aviationweather_stations_equal_union_in_stations_json(tmp_path: Path) -
     doc = json.loads((DATA / "corridor" / "stations.json").read_text())
     union = {s for seg in doc["segments"].values() for s in seg["stations"]}
     assert set(aviationweather.STATIONS) == union
+
+
+def _traffic(age_s: float, now: datetime = NOW) -> Any:
+    src = FakeSource()
+    src.fetched_at = now - timedelta(seconds=age_s)
+    return next(f for f in cycle(src, now).feeds if f.feed == "traffic")
+
+
+def test_traffic_uses_the_300s_limit_other_feeds_15_min() -> None:
+    assert not _traffic(299).stale
+    assert _traffic(301).stale
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=301)
+    assert not next(f for f in cycle(src).feeds if f.feed == "metar").stale
+
+
+def test_future_last_success_is_stale_small_skew_clamped() -> None:
+    skew = _traffic(-3)
+    assert skew.age_s == 0 and not skew.stale
+    edge = _traffic(-5)
+    assert edge.age_s == 0 and not edge.stale
+    future = _traffic(-6)
+    assert future.stale and future.age_s is not None and future.age_s < 0
+
+
+def test_metar_from_the_future_is_ignored() -> None:
+    src = FakeSource([])
+    src.metar_records = [
+        metar("KLAL", NOW + timedelta(minutes=10), visib="1"),
+        metar("KLAL", NOW - timedelta(minutes=10), visib="7"),
+    ]
+    assert next(s for s in cycle(src).stations if s.icao == "KLAL").visibility_mi == 7
+    src.metar_records = [metar("KLAL", NOW + timedelta(minutes=10))]
+    assert next(s for s in cycle(src).stations if s.icao == "KLAL").missing
+
+
+@pytest.mark.parametrize("cover", ["FEW", "SCT"])
+def test_few_sct_without_base_is_not_a_reported_sky(cover: str) -> None:
+    src = FakeSource([])
+    src.metar_records = [metar("KLAL", clouds=[{"cover": cover, "base": None}])]
+    assert not next(s for s in cycle(src).stations if s.icao == "KLAL").sky_reported

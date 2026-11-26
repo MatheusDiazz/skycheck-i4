@@ -306,6 +306,10 @@ class CycleResult(Contract):
     cycle_id: str
     generated_at: datetime
     valid_at: datetime = Field(description="The (replay) time the data describes")
+    written_at: datetime = Field(
+        description="WALL-clock time the worker wrote this result (differs from valid_at in "
+        "replay). Consumers age data as (valid_at - t) + (wall_now - written_at)."
+    )
     source: Literal["live", "replay"]
     replay_date: str | None = None
     feeds: list[FeedStatus]
