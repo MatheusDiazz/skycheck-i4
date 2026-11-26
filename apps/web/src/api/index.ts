@@ -21,8 +21,34 @@ export type SegmentStatus = S["SegmentStatus"];
 export type TrackPoint = S["TrackPoint"];
 export type TrafficTrack = S["TrafficTrack"];
 
+export type CycleResult = S["CycleResult"];
+export type StationObs = S["StationObs"];
+export type SegmentInfo = S["SegmentInfo"];
+export type FeedName = FeedStatus["feed"];
+
 /** Always relative: Vite proxies in dev, Firebase rewrites in production. */
 export const API_BASE = "/api";
+
+/** Thrown for any non-2xx answer so callers can tell a 503 (no cycle yet) from a network error. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`);
+  if (!res.ok) throw new ApiError(res.status, `${path}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export const fetchFreshness = () => getJson<FeedStatus[]>("/freshness");
+export const fetchCorridor = () => getJson<CycleResult>("/corridor");
+
+export type LayerName = "corridor" | "entry_exit" | "airspace" | "troutes";
+export const fetchLayer = (name: LayerName) => getJson<GeoJSON.FeatureCollection>(`/layers/${name}`);
 
 export async function fetchHealth(): Promise<Health> {
   const res = await fetch(`${API_BASE}/health`);

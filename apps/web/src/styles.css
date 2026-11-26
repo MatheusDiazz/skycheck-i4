@@ -4,9 +4,20 @@ html, body, #root { height: 100%; margin: 0; }
 .banner { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; background: #1a1a1a; color: #ffd24d; text-align: center; padding: 6px 12px; font-weight: 600; font-size: 14px; }
 .topbar { display: flex; align-items: center; gap: 16px; margin-top: 32px; padding: 8px 16px; border-bottom: 1px solid #ccc; }
 .topbar h1 { font-size: 18px; margin: 0; }
-.feeds { flex: 1; color: #555; }
-.health-ok { color: #1a6b2f; }
-.health-unreachable { color: #b00020; font-weight: 700; }
+.feeds { flex: 1; }
+@media (max-width: 1100px) { .topbar { flex-wrap: wrap; } }
+.feeds { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid; white-space: nowrap; }
+.chip-ok { color: #0b4f6c; border-color: #0b4f6c; background: #e6f3f8; }
+.chip-red { color: #fff; border-color: #a50026; background: #a50026; font-weight: 700; }
+.chip-time { font-weight: 400; }
+.indicator { font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: 4px; }
+.indicator-ok { color: #0b4f6c; }
+.indicator-red { color: #fff; background: #a50026; }
+.legend { position: absolute; left: 8px; bottom: 28px; background: #fffffff0; border: 1px solid #999; border-radius: 4px; padding: 6px 10px; font-size: 12px; z-index: 5; }
+.legend ul { margin: 4px 0; padding-left: 16px; }
+.legend-note { color: #555; max-width: 220px; }
+.map-error { position: absolute; top: 8px; left: 8px; background: #a50026; color: #fff; padding: 4px 8px; border-radius: 4px; z-index: 5; }
 .main { flex: 1; display: flex; min-height: 0; }
 .map-pane { flex: 0 0 65%; position: relative; }
 .map { position: absolute; inset: 0; }
