@@ -1,29 +1,41 @@
 # SkyCheck I-4 build plan (hackathon prototype)
 
-**Assumptions:** about 7 days, 4 people (lanes **FE** front end, **DATA**, **MODELS**, **LLM** = LLM & safety), each driving AI agents. Gemini API. Google Cloud hosting.
+**Assumptions:** 4 people (lanes **FE** front end, **DATA**, **MODELS**, **LLM** = LLM & safety), each driving AI agents. Gemini API. Google Cloud hosting.
 
-**Strategy from the spec:** build the **weather half end to end first** (M0–M4). A working go/no-go is already a complete demo. Traffic comes after that. **The order matters more than the hours.** Never start milestone N+1 on `main` while milestone N's demo path is broken.
+**Strategy from the spec:** build the **weather half end to end first** (M0–M4). A working go/no-go is already a complete demo. Traffic comes after that. **The order matters; there is no schedule.** Never start milestone N+1 on `main` while milestone N's demo path is broken.
 
 Agents: before you start a milestone, read `AGENTS.md`. Tick the boxes (`- [x]`) in this file in the same PR that meets them.
 
 ---
 
-## Day-by-day lane plan
+## Lane plan by milestone
 
-| Day | FE | DATA | MODELS | LLM |
+There is no schedule. Work moves milestone by milestone. A milestone is done when every lane's slice is merged and its acceptance criteria below are ticked on `main`.
+
+| Milestone | DATA + infra | FE | MODELS | LLM |
 |---|---|---|---|---|
-| 1 | M0 scaffold web; M1 map + banner | M0 contracts/clock/source; corridor GeoJSON; **start the live recorder**; GCP project + hello-world deploy | M0: download 1–2 years of corridor METARs (IEM); pick the **demo day** | M0: `gemini.py` + MockProvider; checker skeleton + tests |
-| 2 | M1 done; M2 segment colors + "why red" panel | M2 METAR/TAF ingest + freshness | M2 `rules.py` + `thresholds.py` + property tests (pair with DATA) | M4 fact builder + number checker |
-| 3 | M3 flight queue; M4 briefing panel, Approve/Hold, log | M3 SIM generator + `timing.py`; Cloud SQL | M5 feature pipeline + baseline (persistence) | M4 briefing prompt + 30 briefing cases |
-| **Gate** | **End of day 3: weather go/no-go works end to end on GCP in replay mode. This is the fallback demo.** | | | |
-| 4 | M5 time slider + % chance | M6 OpenSky ingest; airspace/T-routes layers | M5 XGBoost model, eval, artifact to GCS | M8 PIREP reader + 50 labeled PIREPs |
-| 5 | M6/M7 traffic layer, predicted paths, alerts + Seen | M7 straight-line conflict check + entry/exit points | M7 learned trajectory model | M8 injection set (10) + guard |
-| 6 | M9 Replay, Accuracy tab, Export, Alternatives, Q&A | M9 replay recordings in GCS; feed-disable switch | M9 traffic eval on 3–5 days; Accuracy JSON | M9 Q&A grounding; report PDF text |
-| 7 | M10 polish | M10 deploy hardening | M10 final numbers | M10 pitch + rehearsal ×3 |
+| **M0** Foundations | contracts/clock/source; corridor GeoJSON; **live recorder**; GCP bootstrap + deploy scripts | web scaffold | IEM METAR history; pick the **demo day** | `gemini.py` + MockProvider |
+| **M1** Skeleton | `GET /api/corridor`, 5-min cycle | map, banner, feed ages | – | – |
+| **M2** Weather colors | METAR/TAF ingest, `freshness.py` (NO_DATA), M0/M1 review items | segment colors, Segment detail panel | `rules.py`, `thresholds.py`, TS-within-20 in `geo.py`, Hypothesis tests | *ahead:* M4 `facts.py` + `checker.py` on the mock |
+| **M3** Flight queue | `sim/schedule.py`, `timing.py`, status at ETAs | flight queue with SIM tags | *ahead:* M5 features + persistence baseline | *ahead:* briefing prompt + 30 cases |
+| **M4** Briefing + decisions | decision store + snapshot hash, 409, supervisor roster, hold/weather alerts, **Cloud Run deploy** | briefing panel, Approve/Hold/override, decision log | *ahead:* M5 | `briefing.py`, checker fallback, evals pass |
+| **Gate** | **After M4: weather go/no-go works end to end on GCP in replay mode. This is the fallback demo.** | | | |
+| **M5** Weather model | wire `p_below_limits` into the cycle | time slider, % chance | XGBoost model, eval JSON, artifact to GCS, `weather_model.py` | *ahead:* M8 PIREP reader + 50 labeled |
+| **M6** Traffic | `opensky.py`, airspace/T-route layers, traffic ADR | layer toggles, traffic + SIM icons | trajectory data prep from recordings | *ahead:* M8 injection set + guard |
+| **M7** Conflicts | `conflict.py` straight-line + CPA | predicted paths, alerts + Seen | `trajectory_model.py`, traffic eval | finish M8 |
+| **M8** PIREP + injection | – | PIREP flags in the UI | – | owns M8 |
+| **M9** Replay, Accuracy, Export, Alternatives, Q&A | `alternatives.py`, feed/station disable switches, replay from GCS | Replay badge, Accuracy tab, PDF export, alternatives UI | Accuracy JSON | `qa.py` |
+| **M10** Hardening | offline fallback, deploy hardening | polish | final numbers | safety audit, rehearsal ×3 |
+
+**Order rules:**
+- `main` moves one milestone at a time. Nothing from M(N+1) merges while M(N)'s demo path is broken.
+- A lane may work *ahead* (marked above) on its own branch and merge when that milestone comes up.
+- A lane that finishes its slice helps the current bottleneck (tests, pairing on `core/`). It does not start features outside the spec.
+- One owner each for `contracts.py` and `cycle.py` (DATA lane). Other lanes ask for contract changes; they go in a `contract:` PR.
 
 ---
 
-## M0: Foundations (all lanes, day 1)
+## M0: Foundations (all lanes)
 
 The goal is to let four lanes work in parallel without stepping on each other.
 
@@ -35,7 +47,7 @@ The goal is to let four lanes work in parallel without stepping on each other.
 - [x] `data/corridor/`: `waypoints.json`, `routes.geojson`, `segments.geojson`, `entry_exit.geojson`, `stations.json` (segment → stations, plus a `borrowed` flag).
 - [x] CI runs ruff, mypy, pytest (offline), pnpm lint, typecheck and test on every PR.
 - [x] **GCP:** `infra/bootstrap.sh` enables the APIs and creates the bucket, the secrets (`gemini-api-key`, OpenSky creds), the service accounts and their IAM roles (see `docs/data-sources.md`). `infra/deploy.sh` deploys one image as `skycheck-api` (public) and `skycheck-worker` (private), the web app to Firebase Hosting with the `/api/**` rewrite, and the Scheduler job `skycheck-cycle` (OIDC → worker). `infra/README.md` explains it. *A human approves before any resource is created.*
-- [x] **Recorder (highest priority on day 1):** `ingest/recorder.py` saves raw METAR/TAF/PIREP/CWA/G-AIRMET every 5 min and OpenSky states (bounding box `27.5,-82.8,28.9,-80.4`) every 60 s, within the credit budget. The files go to GCS (or `data/recordings/` locally). **OpenSky keeps only 1 h of history for us**, so every day the recorder is not running is traffic lost for replay and the trajectory model. It runs from day 1 as a **Cloud Run job** that polls every 60 s for 10 min and is started by Scheduler every 10 min. There are no background threads in the services.
+- [x] **Recorder (highest priority in M0):** `ingest/recorder.py` saves raw METAR/TAF/PIREP/CWA/G-AIRMET every 5 min and OpenSky states (bounding box `27.5,-82.8,28.9,-80.4`) every 60 s, within the credit budget. The files go to GCS (or `data/recordings/` locally). **OpenSky keeps only 1 h of history for us**, so every day the recorder is not running is traffic lost for replay and the trajectory model. It runs from M0 as a **Cloud Run job** that polls every 60 s for 10 min and is started by Scheduler every 10 min. There are no background threads in the services.
 - [x] `scripts/fetch_airspace.py` downloads FAA ADDS Class_Airspace and ATS_Route once, clips them to the corridor and commits them to `data/corridor/`.
 - [x] `scripts/fetch_history.py` pulls 2 years of IEM METARs for the 9 stations (one request, 1 req/s) and summer PIREPs, and uploads them to `gs://…/raw/iem/`.
 - [x] **Demo day chosen:** a past afternoon with a thunderstorm crossing I-4, from the METAR history (TS/+TSRA at KLAL with KTPA/KMCO near it, 2–6 p.m. local, summer). Record the reason in ADR `0001-demo-day.md`. See the traffic-history risk below.
@@ -169,11 +181,11 @@ Run it on the recorded stormy afternoon (M0 ADR).
 
 | Risk | Mitigation |
 |---|---|
-| **Historical traffic for the demo day.** OpenSky gives us only 1 h of history. Its Trino archive is for approved researchers only. | Apply for research access on day 0 (a university team member helps). Record live traffic all week (M0 recorder). Check the adsb.lol daily globe_history releases for a summer storm day. If none of that works, pair the summer storm weather with real recorded traffic from another day and **label it "traffic recorded <date>" on screen**. |
+| **Historical traffic for the demo day.** OpenSky gives us only 1 h of history. Its Trino archive is for approved researchers only. | Apply for research access early (a university team member helps). Record live traffic continuously (M0 recorder). Check the adsb.lol daily globe_history releases for a summer storm day. If none of that works, pair the summer storm weather with real recorded traffic from another day and **label it "traffic recorded <date>" on screen**. |
 | A stormy day is unlikely in late November | Use historical summer weather from IEM / aviationweather archives for the demo day. |
 | Gemini rate limits or outage during the demo | Pre-warm the briefing cache for the demo day; only briefings that pass the checker are cached. A cache miss falls back to the fact list. The MockProvider runs offline rehearsals. |
-| Gemini model changes (temperature ignored on 3.6+/4; 2.5 deprecated) | Models are set by env var. No sampling params are sent. Determinism comes from the cache and the checker. Check model ids on day 6. |
+| Gemini model changes (temperature ignored on 3.6+/4; 2.5 deprecated) | Models are set by env var. No sampling params are sent. Determinism comes from the cache and the checker. Check model ids during M10. |
 | Feed blocking (aviationweather 100/min, IEM 1/s, FAA ADDS quota) | Only the worker polls. Pull history once. Airspace is committed. Custom User-Agent. |
-| Feed terms or access differ from the spec's memory | `docs/data-sources.md` is verified on day 1. Ask a human when something is unclear. |
+| Feed terms or access differ from the spec's memory | `docs/data-sources.md` is verified in M0. Ask a human when something is unclear. |
 | Cloud Run cold starts | `min-instances=1` on `skycheck-api` during judging. |
 | Scope creep | Out of scope: real auth, real air-taxi telemetry, IFR procedures, mobile layout. |

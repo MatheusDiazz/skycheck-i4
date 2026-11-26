@@ -1,6 +1,6 @@
 # AGENTS.md: instructions for AI coding agents on SkyCheck I-4
 
-You are building the **first prototype of SkyCheck I-4** for a **hackathon (about 1 week, 4 people, each driving AI agents)**. SkyCheck is a go/no-go weather briefer and corridor conflict monitor for an air-taxi dispatcher on Florida's I-4 corridor. Read this whole file before you change anything.
+You are building the **first prototype of SkyCheck I-4** for a **hackathon (4 people, each driving AI agents; work is planned by milestone, not by day)**. SkyCheck is a go/no-go weather briefer and corridor conflict monitor for an air-taxi dispatcher on Florida's I-4 corridor. Read this whole file before you change anything.
 
 **Sources of truth, in order:**
 1. This file: the rules and contracts.
