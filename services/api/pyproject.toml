@@ -1,0 +1,70 @@
+[project]
+name = "skycheck"
+version = "0.1.0"
+description = "SkyCheck I-4 back end: go/no-go briefer + corridor conflict monitor (prototype)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  "sqlalchemy>=2.0",
+  "google-genai>=1.0",
+  "google-cloud-storage>=2.18",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "hypothesis>=6.115",
+  "ruff>=0.7",
+  "mypy>=1.13",
+  "respx>=0.21",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["skycheck"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "network: calls a real external service (skipped in CI: -m 'not network')",
+]
+addopts = "-ra"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "TID", "DTZ", "S", "SIM"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "DTZ"]
+# The ONLY place allowed to read the wall clock (AGENTS.md §6).
+"skycheck/clock.py" = ["DTZ005", "TID251"]
+"skycheck/llm/gemini.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"datetime.datetime.utcnow".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"time.time".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"google.genai".msg = "Only skycheck/llm/gemini.py may import the Gemini SDK (AGENTS.md §5)."
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+packages = ["skycheck"]
+
+[[tool.mypy.overrides]]
+module = ["google.*"]
+ignore_missing_imports = true
