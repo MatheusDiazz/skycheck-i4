@@ -3,7 +3,8 @@
 #   docker build -f services/api/Dockerfile -t skycheck .
 # Layout inside the image mirrors the repo (config.py derives REPO_ROOT = /app):
 #   /app/services/api/skycheck/...   /app/data/corridor   /app/data/fixtures
-FROM python:3.12-slim
+# python:3.12-slim (multi-arch index digest, resolved 2026-11-26; bump deliberately)
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
 COPY --from=ghcr.io/astral-sh/uv:0.9.27 /uv /uvx /usr/local/bin/
 
