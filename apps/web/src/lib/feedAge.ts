@@ -73,7 +73,7 @@ export function buildChips(input: FreshnessInput, nowMs: number): FeedChip[] {
       text: `${label} ${formatAge(ageS)}${bad ? " (stale)" : ""}`,
       ageMin: Math.floor(ageS / 60),
       lastSuccessAt: s.last_success_at,
-      error: s.error,
+      error: s.error ?? null,
     };
   });
 }
