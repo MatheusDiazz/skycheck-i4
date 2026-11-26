@@ -186,6 +186,7 @@ _REPAIRS = (
     (re.compile(r"(?<=\s)(\d{1,2}) SM(?=\s|$)"), r"\1SM"),  # "7 SM" -> "7SM"
     (re.compile(r"(?<=\s)<(\d+/\d+SM)(?=\s|$)"), r"M\1"),  # "<1/4SM" -> "M1/4SM"
     (re.compile(r"(?<=\s)0VC(\d{3})(?=\s|$)"), r"OVC\1"),  # zero for letter O: "0VC002"
+    (re.compile(r"(?<=\s)(FEW|SCT|BKN|OVC) (\d{3})(?=\s|$)"), r"\1\2"),  # "BKN 005"
 )
 # Malformed weather tokens that still say thunderstorm ("TS-RA", "-RAVCTS", "TSVCSH").
 _TS_LOOSE = re.compile(r"^[-+]?[A-Z+-]*TS[A-Z+-]*$")

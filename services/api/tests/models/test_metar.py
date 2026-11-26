@@ -100,6 +100,11 @@ def test_vv_unknown_height_is_ceiling_unknown() -> None:
     assert m.ceiling_ft is None and m.ceiling_unknown
 
 
+def test_split_sky_group_typo_keeps_low_ceiling() -> None:
+    m = parse_metar("KLAL 181850Z 10009G21KT 10SM BKN 005 OVC060 27/23 A3004", REF)
+    assert m.ceiling_ft == 500 and m.unparsed == ()
+
+
 def test_zero_for_o_typo_keeps_low_ceiling() -> None:
     m = parse_metar("KMCO 141853Z 10005KT 2SM BR 0VC002 22/22 A3000", REF)
     assert m.ceiling_ft == 200
