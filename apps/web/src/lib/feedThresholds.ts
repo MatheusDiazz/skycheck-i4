@@ -5,9 +5,9 @@ import type { FeedName } from "../api";
  * safety net so a hung refetch can never leave a chip looking fresh. The
  * server stays the authority (its `stale` flag still turns a chip red).
  * Keep in sync with services/api/skycheck/core/thresholds.py:
- * TRAFFIC_MAX_AGE (300 s) and FEED_FETCH_MAX_AGE (15 min).
+ * TRAFFIC_MAX_AGE (360 s) and FEED_FETCH_MAX_AGE (15 min).
  */
-export const TRAFFIC_MAX_AGE_S = 300;
+export const TRAFFIC_MAX_AGE_S = 360;
 export const FEED_FETCH_MAX_AGE_S = 15 * 60;
 
 export const maxAgeSeconds = (feed: FeedName): number =>

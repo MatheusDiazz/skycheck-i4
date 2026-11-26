@@ -48,11 +48,13 @@ Closed 2026-11-26. Notes:
 
 ## M1: Skeleton (spec step 1, FE + DATA)
 
-- [ ] A MapLibre map of central Florida. It shows the 4 routes as segments, the airports and the entry/exit points.
-- [ ] A fixed, non-dismissable banner: "Prototype. Not for real flight decisions. Air taxi flights are simulated (SIM)."
-- [ ] A top bar with the app name and the **data age per feed**. It turns red when any feed is stale.
-- [ ] `GET /api/corridor` returns every segment, with one real latest METAR per station.
-- [ ] Playwright: the page loads, shows 4 routes and the banner, and the age label is visible.
+- [x] A MapLibre map of central Florida. It shows the 4 routes as segments, the airports and the entry/exit points.
+- [x] A fixed, non-dismissable banner: "Prototype. Not for real flight decisions. Air taxi flights are simulated (SIM)."
+- [x] A top bar with the app name and the **data age per feed**. It turns red when any feed is stale.
+- [x] `GET /api/corridor` returns every segment, with one real latest METAR per station.
+- [x] Playwright: the page loads, shows 4 routes and the banner, and the age label is visible.
+
+Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). The freshness decisions are in ADR 0002.
 
 ## M2: Weather colors from code (spec step 2)
 
@@ -70,6 +72,8 @@ Closed 2026-11-26. Notes:
   - A test keeps `aviationweather.STATIONS` equal to the stations in `data/corridor/stations.json`.
   - The docstrings say that ingest `missing_stations` means absent or disabled, while freshness (90 min, `M` fields) is decided in `core/freshness.py`.
 - [ ] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
+
+- [ ] From the M1 review: `/api/corridor` re-ages the stored result. When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
 
 ## M3: Flight queue (simulated) (spec step 3)
 

@@ -211,11 +211,11 @@ def _traffic(age_s: float, now: datetime = NOW) -> Any:
     return next(f for f in cycle(src, now).feeds if f.feed == "traffic")
 
 
-def test_traffic_uses_the_300s_limit_other_feeds_15_min() -> None:
-    assert not _traffic(299).stale
-    assert _traffic(301).stale
+def test_traffic_uses_the_360s_limit_other_feeds_15_min() -> None:
+    assert not _traffic(359).stale
+    assert _traffic(361).stale
     src = FakeSource()
-    src.fetched_at = NOW - timedelta(seconds=301)
+    src.fetched_at = NOW - timedelta(seconds=361)
     assert not next(f for f in cycle(src).feeds if f.feed == "metar").stale
 
 
@@ -244,3 +244,13 @@ def test_few_sct_without_base_is_not_a_reported_sky(cover: str) -> None:
     src = FakeSource([])
     src.metar_records = [metar("KLAL", clouds=[{"cover": cover, "base": None}])]
     assert not next(s for s in cycle(src).stations if s.icao == "KLAL").sky_reported
+
+
+def test_reader_clock_behind_writer_cannot_hide_age() -> None:
+    from skycheck.cycle import reage
+
+    res = cycle(FakeSource(), NOW)
+    behind = reage(res, res.written_at - timedelta(seconds=200))
+    assert all(f.stale for f in behind)
+    jitter = reage(res, res.written_at - timedelta(seconds=2))
+    assert not any(f.stale for f in jitter)

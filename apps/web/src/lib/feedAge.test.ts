@@ -33,15 +33,18 @@ describe("time formatting", () => {
 });
 
 describe("client-side age limits (hung refetch safety net)", () => {
-  const at = (nowMs: number) => buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0 }, nowMs);
+  // traffic reported 300 s old by the server; local time adds to it
+  const feeds300 = () =>
+    allFresh().map((f) => (f.feed === "traffic" ? { ...f, age_s: 300 } : f));
+  const at = (nowMs: number) => buildChips({ kind: "data", feeds: feeds300(), fetchedAtMs: 0 }, nowMs);
 
-  it("traffic goes red once its local age passes 300 s, others stay ok", () => {
-    const chips = at(61_000); // 240 s server age + 61 s = 301 s
+  it("traffic goes red once its local age passes 360 s, others stay ok", () => {
+    const chips = at(61_000); // 300 s server age + 61 s = 361 s
     expect(chips.find((c) => c.feed === "traffic")?.red).toBe(true);
     expect(chips.find((c) => c.feed === "metar")?.red).toBe(false);
   });
 
-  it("traffic is still ok at exactly 300 s", () => {
+  it("traffic is still ok at exactly 360 s", () => {
     expect(at(60_000).find((c) => c.feed === "traffic")?.red).toBe(false);
   });
 

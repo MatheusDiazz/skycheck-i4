@@ -129,11 +129,17 @@ def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
     term is replay-time age at the cycle and the second is real time elapsed since.
     """
     since_written = (wall_now - result.written_at).total_seconds()
+    # Reader clock behind the writer: a tiny gap is jitter (0); a larger one must not hide
+    # age, so it makes every feed stale (negative age beyond tolerance -> stale).
+    clock_skewed = since_written < -th.FUTURE_AGE_TOLERANCE_S
+    since_written = max(0.0, since_written)
     out: list[FeedStatus] = []
     for f in result.feeds:
         age = None
         if f.last_success_at is not None:
             age = (result.valid_at - f.last_success_at).total_seconds() + since_written
+            if clock_skewed:
+                age = -(th.FUTURE_AGE_TOLERANCE_S + 1)
         out.append(
             status_from_age(
                 f.feed, ok=f.ok, last_success_at=f.last_success_at, error=f.error, age_s=age

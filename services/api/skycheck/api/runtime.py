@@ -62,17 +62,19 @@ def build_clock(
         return SystemClock()
     replay = ReplaySource(recordings_dir(settings), data_dir=settings.data_dir)
     if settings.skycheck_replay_start:
+        # An explicit start always wins (rehearsals, demo resets).
         start = datetime.fromisoformat(settings.skycheck_replay_start).astimezone(UTC)
-    else:
-        dates = replay.dates()
-        date = settings.skycheck_replay_date or (dates[-1] if dates else None)
-        first = replay.first_snapshot_time(date, ("metar", "traffic")) if date else None
-        if first is None:
-            LOG.warning("no replay recordings found; falling back to the wall clock")
-            return SystemClock()
-        start = first
+        return ReplayClock(start=start, speed=settings.skycheck_replay_speed)
+    dates = replay.dates()
+    date = settings.skycheck_replay_date or (dates[-1] if dates else None)
+    first = replay.first_snapshot_time(date, ("metar", "traffic")) if date else None
+    if first is None:
+        LOG.warning("no replay recordings found; falling back to the wall clock")
+        return SystemClock()
+    start = first
     previous = previous_or_none(store) if store is not None else None
-    if previous is not None:
+    # Resume only a replay of the same day; a live result or another day starts fresh.
+    if previous is not None and previous.source == "replay" and previous.replay_date == date:
         wall = wall_clock or SystemClock()
         elapsed = max(0.0, (wall.now() - previous.written_at).total_seconds())
         resumed = previous.valid_at + timedelta(seconds=elapsed * settings.skycheck_replay_speed)
