@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchFreshness } from "../api";
+import { FRESHNESS_REFETCH_MS } from "../lib/feedThresholds";
 import { buildChips, type FeedChip, type FreshnessInput } from "../lib/feedAge";
 
-export const FRESHNESS_REFETCH_MS = 60_000;
 export const AGE_TICK_MS = 15_000;
 
 export function useFreshness(): { chips: FeedChip[]; nowMs: number } {
