@@ -30,8 +30,24 @@ Cloud SQL Postgres skycheck-pg: optional (--with-sql); without it the app uses S
 
 ```bash
 export PATH=/opt/homebrew/share/google-cloud-sdk/bin:$PATH   # macOS Homebrew SDK
-export GCP_PROJECT=<your-project-id>
+export GCP_PROJECT=skycheck-i4-4311                           # example; use your own project id
 export GCP_REGION=us-east1                                   # default; firebase.json is hard-coded to it
+```
+
+### Link billing and set a budget alert (human, once, before bootstrap)
+
+Cloud Run, Cloud SQL and Cloud Build need billing. Find your billing account id, link the project, then
+create a USD 20 budget with alerts at 50/90/100% (flags checked with `--help` on SDK 594; not run yet).
+A budget only **alerts by email**; it does not stop spending. Check the console now and then.
+
+```bash
+gcloud billing accounts list                                   # note ACCOUNT_ID (0X0X0X-0X0X0X-0X0X0X)
+export BILLING_ACCOUNT=<ACCOUNT_ID>
+gcloud billing projects link "$GCP_PROJECT" --billing-account="$BILLING_ACCOUNT"
+gcloud billing budgets create --billing-account="$BILLING_ACCOUNT" \
+  --display-name="skycheck-hackathon" --budget-amount=20USD \
+  --filter-projects="projects/$GCP_PROJECT" \
+  --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
 ```
 
 ### Log in (human, interactive; agents must not do this)
@@ -67,15 +83,23 @@ prevention), secrets `gemini-api-key`, `opensky-client-id`, `opensky-client-secr
 
 | Service account | Roles |
 |---|---|
-| `skycheck-runtime` | `secretmanager.secretAccessor` (on each secret), `storage.objectUser` (on the bucket), `cloudsql.client` (project) |
+| `skycheck-api` (public API only) | `secretmanager.secretAccessor` on `gemini-api-key` and `database-url` only (Q&A runs in the API); `storage.objectViewer` on the bucket (read-only, so a compromised API cannot rewrite replay evidence); `cloudsql.client` |
+| `skycheck-worker` (worker service and recorder job) | `secretmanager.secretAccessor` on all secrets, `storage.objectUser` on the bucket, `cloudsql.client` |
 | `skycheck-scheduler` | `run.invoker` on the worker service and on the recorder job only (granted by `deploy.sh`, after they exist) |
-| `skycheck-build` (`--with-ci`) | `run.admin`, `artifactregistry.writer`, `logging.logWriter`, `secretmanager.viewer`, `firebasehosting.admin`, `cloudbuild.builds.builder`, `storage.objectViewer`; `iam.serviceAccountUser` on the two SAs above |
+| `skycheck-build` (`--with-ci`) | `run.admin`, `artifactregistry.writer`, `logging.logWriter`, `secretmanager.viewer`, `firebasehosting.admin`, `cloudbuild.builds.builder`, `storage.objectViewer`; `iam.serviceAccountUser` on the three SAs above |
 
 ### Secrets
 
+The api mounts only `GEMINI_API_KEY` and `DATABASE_URL`; the worker and recorder mount all four.
+
+The Cloud SQL password is generated with `openssl rand` and never put on a command line (`gcloud sql users create`
+only takes `--password=` as an argument, and `--prompt-for-password` exists only on `set-password`). `bootstrap.sh`
+creates the user through the Cloud SQL Admin REST API with `curl -K -`: the bearer token and JSON body arrive on
+stdin as a curl config, so neither shows in `ps`. The same value goes into `database-url` through stdin.
+
 Secret values are never printed. They come from env vars (`GEMINI_API_KEY`, `OPENSKY_CLIENT_ID`,
 `OPENSKY_CLIENT_SECRET`, `DATABASE_URL`) or hidden prompts, and are piped in on stdin
-(`printf '%s' "$VALUE" | gcloud secrets versions add NAME --data-file=-`). A secret that already has a version
+inside the script (a shell function, never a process argument; `printf '%s' "$VALUE" | gcloud secrets versions add NAME --data-file=-`). A secret that already has a version
 is left alone. To rotate one by hand:
 
 ```bash
@@ -102,9 +126,9 @@ until `apps/web/package.json` exists.
 
 What gets deployed:
 
-- `skycheck-api`: public, `SKYCHECK_ROLE=api`, 512Mi, timeout 60 s (Firebase's rewrite limit), max 5 instances.
-- `skycheck-worker`: **private**, `SKYCHECK_ROLE=worker`, 1Gi, `--timeout=300`, concurrency 1, max 1 instance (no overlapping cycles).
-- Job `skycheck-recorder`: same image, `python -m skycheck.ingest.recorder --duration 600 --traffic-interval 60 --weather-interval 300 --out gs://$GCP_PROJECT-skycheck/recordings`, task timeout 15 min, no retries.
+- `skycheck-api`: runs as `skycheck-api`, public, `SKYCHECK_ROLE=api`, 512Mi, timeout 60 s (Firebase's rewrite limit), max 5 instances.
+- `skycheck-worker`: runs as `skycheck-worker`, **private**, `SKYCHECK_ROLE=worker`, 1Gi, `--timeout=300`, concurrency 1, max 1 instance (no overlapping cycles).
+- Job `skycheck-recorder`: runs as `skycheck-worker`, same image, `python -m skycheck.ingest.recorder --duration 600 --traffic-interval 60 --weather-interval 300 --out gs://$GCP_PROJECT-skycheck/recordings`, task timeout 15 min, no retries.
 - Scheduler `skycheck-cycle` (`*/5 * * * *`, OIDC, audience = worker URL) and `skycheck-recorder` (`*/10 * * * *`, OAuth token from `skycheck-scheduler` to `https://run.googleapis.com/v2/projects/P/locations/R/jobs/skycheck-recorder:run`).
 - Firebase Hosting from `apps/web/dist`.
 - Env on all three: `GCP_PROJECT`, `GCP_REGION`, `GCS_BUCKET`, `SKYCHECK_SOURCE` (default `live`; override with the env var), `LLM_PROVIDER=gemini`, `DATA_DIR=/app/data`. The wheel is installed into site-packages, so `DATA_DIR` is required; `Settings.data_dir` would otherwise point to the wrong place.
