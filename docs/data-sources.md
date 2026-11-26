@@ -108,3 +108,16 @@ The SunTrax point is the center of the OSM polygon "SunTrax Testing Center". It 
 
 IAM: the runtime SA gets `roles/secretmanager.secretAccessor`, `roles/cloudsql.client` and `roles/storage.objectUser`. The scheduler SA gets `roles/run.invoker` on the worker only.
 **UNVERIFIED:** Cloud Run / Cloud SQL prices and free tiers, the exact `gcloud builds triggers create github` flags, and the default `--attempt-deadline`.
+
+## Hackathon dataset list ("SFO Hackathon Data.xlsx", reviewed 2026-11-26)
+
+The organizers' list has 72 resources. Most are about SFO and the Bay Area, and **none provides weather, traffic or airspace data for I-4**, which is why the feeds above are needed. These are the ones we use:
+
+| Resource | Use in SkyCheck | Status |
+|---|---|---|
+| Trajectory Clustering and Application to Airspace Monitoring (2010) | Method for the trajectory model (#3): clusters of past tracks, nearest-pattern prediction | The list links only to a ResearchGate figure. **A human needs to download the full text** to `docs/references/` |
+| NASA TM-20220009974 "Dynamic Path Planning for AAM" | Method for conflict handling and "Suggest alternative" | Saved: `docs/references/nasa-dynamic-path-planning-aam.pdf` |
+| Environmental Impacts Analysis of AAM, Tampa Bay | Pitch context (the only Florida study in the list) | Optional; the list's link is an expired signed URL |
+| FAA Engineering Brief 105, Vertiport Design | Justifies where the corridor entry/exit points go | Optional |
+
+Not used: the SFO operations, charges, utilities, noise and gate data; Bay Area transit and census data; FTA/BTS statistics; EV-charging and vertiport-spec documents. None of them bear on I-4 weather, traffic or dispatch decisions.
