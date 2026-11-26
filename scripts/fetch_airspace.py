@@ -53,7 +53,12 @@ def download(item: str, dest: Path) -> None:
             ):
                 if r.status_code == 429 or r.status_code >= 500:
                     wait = float(r.headers.get("Retry-After", delay))
-                    LOG.warning("HTTP %s from ADDS (attempt %d); sleeping %.0fs", r.status_code, attempt, wait)
+                    LOG.warning(
+                        "HTTP %s from ADDS (attempt %d); sleeping %.0fs",
+                        r.status_code,
+                        attempt,
+                        wait,
+                    )
                     time.sleep(wait)
                     delay *= 2
                     continue
@@ -119,7 +124,9 @@ def load(item: str, cache: Path) -> list[dict[str, Any]]:
         LOG.info("using cached %s", f)
     data = json.loads(f.read_text())
     feats: list[dict[str, Any]] = data["features"]
-    LOG.info("%s: %d features; property names: %s", item, len(feats), sorted(feats[0]["properties"]))
+    LOG.info(
+        "%s: %d features; property names: %s", item, len(feats), sorted(feats[0]["properties"])
+    )
     return feats
 
 
