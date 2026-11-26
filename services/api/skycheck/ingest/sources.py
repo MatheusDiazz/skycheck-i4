@@ -111,6 +111,15 @@ class _Switches:
             missing_stations=missing,
         )
 
+    def switch_state(self) -> tuple[list[str], list[str]]:
+        """(disabled feeds, disabled stations), sorted."""
+        return sorted(self.disabled_feeds), sorted(self.disabled_stations)
+
+    def apply_switches(self, feeds: list[str], stations: list[str]) -> None:
+        """Make the disabled sets exactly these (state loaded from the shared store)."""
+        self.disabled_feeds = {f.lower() for f in feeds}
+        self.disabled_stations = {s.upper() for s in stations}
+
     def fetch(self, feed: FeedName, at: datetime) -> FeedResult:  # pragma: no cover - overridden
         raise NotImplementedError
 
@@ -149,6 +158,9 @@ def airspace_result(data_dir: Path, at: datetime) -> FeedResult:
         )
     rec = RawRecord("airspace", "airspace:corridor", at, text)
     return FeedResult(feed="airspace", ok=True, fetched_at=at, records=[rec])
+
+
+Switchable = _Switches  # public name for isinstance checks (switch persistence)
 
 
 class LiveSource(_Switches):
@@ -255,6 +267,18 @@ class ReplaySource(_Switches):
         if len(self._decoded) > 64:
             self._decoded.popitem(last=False)
         return raw
+
+    def dates(self) -> list[str]:
+        """Recorded UTC days (YYYY-MM-DD), sorted."""
+        days = {k.split("/", 1)[0] for k in self.storage.list("")}
+        return sorted(d for d in days if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d))
+
+    def first_snapshot_time(self, date: str, feeds: tuple[FeedName, ...]) -> datetime | None:
+        """Earliest moment at which every feed in `feeds` has a recording that day."""
+        firsts = [self._keys(date, f)[:1] for f in feeds]
+        if not all(firsts):
+            return None
+        return max(f[0][0] for f in firsts)
 
     def latest_before(self, feed: FeedName, at: datetime) -> tuple[datetime, str] | None:
         candidates: list[tuple[datetime, str]] = []

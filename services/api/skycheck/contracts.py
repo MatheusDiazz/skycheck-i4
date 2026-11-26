@@ -316,6 +316,25 @@ class CycleResult(Contract):
     )
 
 
+class CycleSummary(Contract):
+    """What `POST /internal/cycle` answers (the full result goes to the CycleStore)."""
+
+    cycle_id: str
+    generated_at: datetime
+    valid_at: datetime
+    source: Literal["live", "replay"]
+    feeds_ok: list[FeedName]
+    feeds_failed: list[FeedName]
+    stations_missing: list[str]
+
+
+class SwitchState(Contract):
+    """Simulated outages (demo step 5). Persisted next to the CycleResult."""
+
+    feeds: list[str] = Field(default_factory=list, description="Disabled feeds")
+    stations: list[str] = Field(default_factory=list, description="Disabled station ICAOs")
+
+
 class Health(Contract):
     status: Literal["ok"]
     role: Literal["api", "worker"]
