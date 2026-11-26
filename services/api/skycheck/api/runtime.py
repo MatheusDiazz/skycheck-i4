@@ -12,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args
 
+from pydantic import ValidationError
+
 from skycheck.clock import Clock, ReplayClock, SystemClock
 from skycheck.config import Settings
 from skycheck.contracts import CycleResult, FeedName, SegmentInfo, SwitchState
@@ -22,6 +24,17 @@ from skycheck.store.cycle_store import CycleStore, make_cycle_store
 
 LOG = logging.getLogger(__name__)
 FEEDS: tuple[str, ...] = get_args(FeedName)
+
+
+def previous_or_none(store: CycleStore) -> CycleResult | None:
+    """The worker's view of the last result. An unreadable one (e.g. written before a
+    contract change) counts as *no previous result*: every feed then has no success
+    time and is stale, so this fails safe instead of wedging the worker forever."""
+    try:
+        return store.latest()
+    except (ValidationError, ValueError) as e:
+        LOG.warning("previous CycleResult unreadable (%s); starting without it", type(e).__name__)
+        return None
 
 
 def recordings_dir(settings: Settings) -> Path:
@@ -58,7 +71,7 @@ def build_clock(
             LOG.warning("no replay recordings found; falling back to the wall clock")
             return SystemClock()
         start = first
-    previous = store.latest() if store is not None else None
+    previous = previous_or_none(store) if store is not None else None
     if previous is not None:
         wall = wall_clock or SystemClock()
         elapsed = max(0.0, (wall.now() - previous.written_at).total_seconds())
@@ -113,7 +126,7 @@ class WorkerRuntime:
             self.source,
             self.clock,
             self.segments,
-            self.store.latest(),
+            previous_or_none(self.store),
             source_kind=self.settings.skycheck_source,
             replay_date=replay_date,
             wall_clock=self.wall_clock,

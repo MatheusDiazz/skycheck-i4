@@ -313,3 +313,12 @@ def test_cold_start_resumes_replay_time_without_going_backwards() -> None:
     r2 = second.run_once()
     assert r2.valid_at >= r1.valid_at
     assert (r2.valid_at - r1.valid_at).total_seconds() >= 300
+
+
+def test_worker_survives_unreadable_previous_result(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from skycheck.api.runtime import previous_or_none
+    from skycheck.store.cycle_store import LocalCycleStore
+
+    store = LocalCycleStore(tmp_path)
+    (tmp_path / "latest.json").write_text('{"cycle_id": "old-format"}')
+    assert previous_or_none(store) is None
