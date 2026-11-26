@@ -1,6 +1,6 @@
 # 0001: Demo day: 18 June 2026 (storm at Lakeland 2:30 p.m., Orlando by evening)
 
-- **Status:** proposed (a human accepts it)
+- **Status:** accepted 2026-11-26 by the project owner (demo day 2026-06-18)
 - **Date:** 2026-11-26
 - **Lane / author:** models (ml-engineer agent)
 
@@ -86,6 +86,11 @@ Why: it is the only top candidate that (a) is fully VFR across the corridor shor
 - Traffic source: "Traffic: adsb.lol globe_history, 18 Jun 2026, © adsb.lol contributors, ODbL".
 - If the traffic comes from another day: **"traffic recorded <date>"** beside the traffic layer and in every traffic alert, and the weather and traffic dates shown separately.
 - SIM air taxis keep `sim: true` and the SIM tag (rule 8).
+
+## Owner decisions (2026-11-26)
+
+- **Demo day: 2026-06-18** is accepted. The demo script in `docs/build-plan.md` must be re-timed to this day's storm (about 50 min earlier than written). The Lakeland red is a single 20-minute report, so rehearse with the slider set to land on it.
+- **Rule 2 stays strict.** If **any** station assigned to a segment, borrowed ones included, is stale or missing visibility or sky fields, the segment is red `NO_DATA`. There is no "use the stations that report" relaxation. The M5 weather-model labels must follow the same rule (`core/thresholds.py` + `core/freshness.py`), never a copy inside the model code.
 
 ## Consequences
 
