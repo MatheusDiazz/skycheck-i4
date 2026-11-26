@@ -1,0 +1,66 @@
+{
+  "segments": {
+    "LAL-TPA": {
+      "stations": [
+        "KLAL",
+        "KTPA"
+      ],
+      "borrowed": false,
+      "borrowed_stations": []
+    },
+    "LAL-STX": {
+      "stations": [
+        "KLAL",
+        "KGIF",
+        "KBOW"
+      ],
+      "borrowed": true,
+      "borrowed_stations": [
+        "KLAL",
+        "KGIF",
+        "KBOW"
+      ]
+    },
+    "ISM-STX": {
+      "stations": [
+        "KISM",
+        "KLAL",
+        "KGIF",
+        "KBOW"
+      ],
+      "borrowed": true,
+      "borrowed_stations": [
+        "KLAL",
+        "KGIF",
+        "KBOW"
+      ]
+    },
+    "ISM-MCO": {
+      "stations": [
+        "KISM",
+        "KMCO",
+        "KORL"
+      ],
+      "borrowed": false,
+      "borrowed_stations": []
+    },
+    "MCO-MLB": {
+      "stations": [
+        "KMCO",
+        "KORL",
+        "KMLB"
+      ],
+      "borrowed": false,
+      "borrowed_stations": []
+    },
+    "MCO-TIX": {
+      "stations": [
+        "KMCO",
+        "KORL",
+        "KTIX"
+      ],
+      "borrowed": false,
+      "borrowed_stations": []
+    }
+  }
+}

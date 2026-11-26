@@ -53,7 +53,13 @@ Download pattern: `https://adds-faa.opendata.arcgis.com/api/download/v1/items/<i
 | National_Defense_Airspace_TFR_Areas | `33b0758a796f45aa9a88e733d686c5c1` | Optional layer |
 | Airports | `e747ab91a11045e8b3f8a3efd093d3b5` | Waypoints |
 
-`scripts/fetch_airspace.py` downloads the data, clips it to the bounding box `27.5,-82.8,28.9,-80.4` and writes `data/corridor/airspace.geojson` and `troutes.geojson`. The Class_Airspace field names are **UNVERIFIED** (the quota blocked the check).
+`scripts/fetch_airspace.py` downloads the data, clips it to the bounding box `27.5,-82.8,28.9,-80.4` and writes `data/corridor/airspace.geojson` and `troutes.geojson`. **Verified 2026-11-26 by running the script.**
+
+- The download URL pattern works: it 302-redirects to `hub.arcgis.com/api/v3/datasets/<id>_0/downloads/data?format=geojson`, and a plain GET (httpx `follow_redirects=True`) returns GeoJSON directly (no async job). Class_Airspace is the national set: **569 MB, 6,041 features, about 35 s**. ATS_Route is 31 MB, 18,445 features.
+- **Class_Airspace fields:** `OBJECTID, GLOBAL_ID, IDENT, ICAO_ID, NAME, CLASS, TYPE_CODE, LOCAL_TYPE, MIL_CODE, LEVEL_, UPPER_VAL/UPPER_UOM/UPPER_CODE/UPPER_DESC, LOWER_VAL/LOWER_UOM/LOWER_CODE/LOWER_DESC, WKHR_CODE/WKHR_RMK, CITY, STATE, COUNTRY, ADHP_ID, SECTOR, COMM_NAME, CONT_AGENT, DST, GMTOFFSET, ONSHORE, EXCLUSION, PACIFIC, US_AREA/US_HIGH/US_LOW/AK_HIGH/AK_LOW, Shape__Area, Shape__Length`. Altitudes are `*_VAL` with `*_UOM` (`FT`) and `*_CODE` (`SFC`, `MSL`, `AGL`).
+- In the corridor bbox it has 71 polygons: `CLASS` B (14), C (4), D (16), E (E2 3, E4 6, E5 25), A (1), plus 2 `TYPE_CODE='MODE-C'` rings, which have **no `CLASS`** (null). Every row has `TYPE_CODE`, and `LOCAL_TYPE` gives the subtype (`CLASS_B`, `MODE C`, ...).
+- **ATS_Route fields:** `IDENT, TYPE_CODE, LEVEL_, STATUS, DIRECTION, STARTPT_ID, ENDPT_ID, MEA_E_VAL/MEA_W_VAL (+UOM), MOCA_VAL, MAA_VAL, TRUETRK, MAGTRK, LENGTH_VAL, ...`. The filter `TYPE_CODE='RNAV' and LEVEL_='L'` leaves 70 segments in the bbox. Their `IDENT` values are exactly T208, T210, T336, T339, T341, T343, T345, T347, T349, T353 and T491–T494.
+- Output after clipping with shapely and rounding to 1e-5 degrees: `airspace.geojson` 2.9 MB, `troutes.geojson` 0.09 MB. Both are committed.
 
 ## Waypoint coordinates (FAA US_Airport, WGS84)
 
