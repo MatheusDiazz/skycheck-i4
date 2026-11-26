@@ -1,0 +1,55 @@
+"""Every cut-off SkyCheck uses, with where it comes from (safety rule 9).
+
+Nothing else may hard-code these numbers. The UI shows `source` wherever a threshold
+is explained. Sources:
+  - "FDOT plan p.N"            from docs/fdot-aam-business-plan.pdf
+  - "SkyCheck spec"            from docs/skycheck-spec.pdf
+  - "FAA VFR/MVFR - CONFIRM"   standard categories, not yet confirmed against FAA text
+  - "TEAM DEMO SETTING"        chosen by the team; not an FAA or FDOT standard
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Threshold:
+    value: float
+    unit: str
+    source: str
+
+
+FDOT_P3 = "FDOT plan p.3"
+FDOT_P26 = "FDOT plan p.26"
+SPEC = "SkyCheck spec"
+FAA_CONFIRM = "FAA VFR/MVFR - CONFIRM"
+TEAM = "TEAM DEMO SETTING"
+
+# --- weather colors (README color table) ---
+VIS_MIN = Threshold(3, "mi", FDOT_P26)  # below -> red
+VIS_GREEN = Threshold(5, "mi", FAA_CONFIRM)  # 3..5 -> yellow
+CEIL_MIN = Threshold(1000, "ft", FAA_CONFIRM)  # below -> red
+CEIL_GREEN = Threshold(3000, "ft", FAA_CONFIRM)  # 1000..3000 -> yellow
+TS_RADIUS = Threshold(20, "mi", SPEC)  # thunderstorm within -> red
+P_BELOW_YELLOW = Threshold(0.30, "probability", SPEC)  # > -> yellow
+P_BELOW_RED = Threshold(0.60, "probability", TEAM)  # > -> red
+
+# --- freshness (safety rule 2) ---
+METAR_MAX_AGE = Threshold(90, "min", SPEC)
+TRAFFIC_MAX_AGE = Threshold(300, "s", TEAM)
+# Replay: a recording older than this before `at` counts as an outage.
+REPLAY_MAX_GAP_WEATHER = Threshold(30, "min", TEAM)
+REPLAY_MAX_GAP_TRAFFIC = TRAFFIC_MAX_AGE
+
+# --- traffic alert zone (shown on screen as a team setting) ---
+ALERT_LATERAL = Threshold(1.0, "mi", TEAM)
+ALERT_VERTICAL = Threshold(500, "ft", TEAM)
+TRAFFIC_LOOKAHEAD_MIN = Threshold(2, "min", SPEC)
+TRAFFIC_LOOKAHEAD_MAX = Threshold(10, "min", SPEC)
+
+# --- aircraft envelope (timing math) ---
+CRUISE_MPH_MIN = Threshold(120, "mph", FDOT_P3)
+CRUISE_MPH_MAX = Threshold(200, "mph", FDOT_P3)
+CRUISE_ALT_MIN = Threshold(1000, "ft", FDOT_P3)
+CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)

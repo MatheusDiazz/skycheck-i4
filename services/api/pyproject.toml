@@ -58,6 +58,10 @@ ignore = ["S101"]  # assert is fine in tests
 "datetime.datetime.now".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
 "datetime.datetime.utcnow".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
 "time.time".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"time.time_ns".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"time.gmtime".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"time.localtime".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
+"datetime.date.today".msg = "Use the injected Clock (skycheck.clock), never the wall clock."
 "google.genai".msg = "Only skycheck/llm/gemini.py may import the Gemini SDK (AGENTS.md §5)."
 
 [tool.mypy]

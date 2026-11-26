@@ -63,6 +63,11 @@ export interface components {
              * @default null
              */
             segment_id: string | null;
+            /**
+             * Sim
+             * @description True when the alert concerns a SIM aircraft or flight
+             */
+            sim: boolean;
         };
         /** AlternativeChoice */
         AlternativeChoice: {
@@ -102,6 +107,13 @@ export interface components {
             model: string;
             /** Sentences */
             sentences: components["schemas"]["BriefingSentence"][];
+            /**
+             * Sim
+             * @description Briefings are only for SIM flights
+             * @default true
+             * @constant
+             */
+            sim: true;
         };
         /** BriefingSentence */
         BriefingSentence: {
@@ -110,8 +122,31 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** Decision */
+        /**
+         * Decision
+         * @description Server-side record. Never accepted from the client as-is.
+         */
         Decision: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Flight Id */
+            flight_id: string;
+            /** Id */
+            id: string;
+            request: components["schemas"]["DecisionRequest"];
+            snapshot: components["schemas"]["DecisionSnapshot"];
+            /** Snapshot Sha256 */
+            snapshot_sha256: string;
+        };
+        /**
+         * DecisionRequest
+         * @description Client input. Identity comes from the demo name+role picker (no real auth, AGENTS.md
+         *     §9): the server re-derives the color, rejects stale snapshots (409) and checks roles.
+         */
+        DecisionRequest: {
             /**
              * Action
              * @enum {string}
@@ -121,7 +156,6 @@ export interface components {
             alternative: components["schemas"]["AlternativeChoice"] | null;
             /**
              * Confirmed By
-             * @description Required for approve on red; must differ from user (server-enforced)
              * @default null
              */
             confirmed_by: string | null;
@@ -131,19 +165,10 @@ export interface components {
              */
             confirmed_by_role: "supervisor" | null;
             /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Flight Id */
-            flight_id: string;
-            /**
              * Hold Reason Code
              * @default null
              */
             hold_reason_code: string | null;
-            /** Id */
-            id: string;
             /**
              * Reason
              * @default null
@@ -154,14 +179,32 @@ export interface components {
              * @enum {string}
              */
             role: "dispatcher" | "supervisor";
-            /** Snapshot */
-            snapshot: {
-                [key: string]: unknown;
-            };
-            /** Snapshot Sha256 */
-            snapshot_sha256: string;
+            /**
+             * Shown Snapshot Sha256
+             * @description Hash of the snapshot the UI displayed
+             */
+            shown_snapshot_sha256: string;
             /** User */
             user: string;
+        };
+        /**
+         * DecisionSnapshot
+         * @description Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing.
+         */
+        DecisionSnapshot: {
+            briefing: components["schemas"]["Briefing"] | null;
+            /** Cycle Id */
+            cycle_id: string;
+            /** Facts */
+            facts: components["schemas"]["Fact"][];
+            flight: components["schemas"]["Flight"];
+            /** Statuses */
+            statuses: components["schemas"]["SegmentStatus"][];
+            /**
+             * Valid At
+             * Format: date-time
+             */
+            valid_at: string;
         };
         /**
          * Fact
@@ -191,7 +234,7 @@ export interface components {
             raw_ref: string | null;
             /**
              * Sim
-             * @default false
+             * @description Required, no default: every fact states if it is simulated
              */
             sim: boolean;
             /**
@@ -336,7 +379,10 @@ export interface components {
             hazard: "turbulence" | "icing" | "wind_shear" | "thunderstorm" | "low_visibility" | "low_ceiling" | "other" | "none";
             /** Injection Suspected */
             injection_suspected: boolean;
-            /** Lat */
+            /**
+             * Lat
+             * @description Florida bounds; outside -> dropped
+             */
             lat: number | null;
             /** Location Ident */
             location_ident: string | null;
@@ -417,6 +463,11 @@ export interface components {
             color: "green" | "yellow" | "red";
             /** Hits */
             hits?: components["schemas"]["RuleHit"][];
+            /**
+             * Missing Stations
+             * @description Assigned stations stale/missing -> NO_DATA (red)
+             */
+            missing_stations?: string[];
             /**
              * P Below Limits
              * @description Model #1. None -> NO_PREDICTION (at best yellow)

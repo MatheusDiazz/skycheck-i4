@@ -82,13 +82,19 @@
             ],
             "default": null,
             "title": "Segment Id"
+          },
+          "sim": {
+            "description": "True when the alert concerns a SIM aircraft or flight",
+            "title": "Sim",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "kind",
           "message",
-          "created_at"
+          "created_at",
+          "sim"
         ],
         "title": "Alert",
         "type": "object"
@@ -160,6 +166,13 @@
             },
             "title": "Sentences",
             "type": "array"
+          },
+          "sim": {
+            "const": true,
+            "default": true,
+            "description": "Briefings are only for SIM flights",
+            "title": "Sim",
+            "type": "boolean"
           }
         },
         "required": [
@@ -198,6 +211,47 @@
       },
       "Decision": {
         "additionalProperties": false,
+        "description": "Server-side record. Never accepted from the client as-is.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "flight_id": {
+            "title": "Flight Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/DecisionRequest"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/DecisionSnapshot"
+          },
+          "snapshot_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "flight_id",
+          "request",
+          "created_at",
+          "snapshot",
+          "snapshot_sha256"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
+      "DecisionRequest": {
+        "additionalProperties": false,
+        "description": "Client input. Identity comes from the demo name+role picker (no real auth, AGENTS.md\n\u00a79): the server re-derives the color, rejects stale snapshots (409) and checks roles.",
         "properties": {
           "action": {
             "enum": [
@@ -229,7 +283,6 @@
               }
             ],
             "default": null,
-            "description": "Required for approve on red; must differ from user (server-enforced)",
             "title": "Confirmed By"
           },
           "confirmed_by_role": {
@@ -245,15 +298,6 @@
             "default": null,
             "title": "Confirmed By Role"
           },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "flight_id": {
-            "title": "Flight Id",
-            "type": "string"
-          },
           "hold_reason_code": {
             "anyOf": [
               {
@@ -265,10 +309,6 @@
             ],
             "default": null,
             "title": "Hold Reason Code"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
           },
           "reason": {
             "anyOf": [
@@ -290,31 +330,77 @@
             "title": "Role",
             "type": "string"
           },
-          "snapshot": {
-            "additionalProperties": true,
-            "title": "Snapshot",
-            "type": "object"
-          },
-          "snapshot_sha256": {
-            "title": "Snapshot Sha256",
+          "shown_snapshot_sha256": {
+            "description": "Hash of the snapshot the UI displayed",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Shown Snapshot Sha256",
             "type": "string"
           },
           "user": {
+            "minLength": 1,
             "title": "User",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "flight_id",
           "action",
           "user",
           "role",
-          "created_at",
-          "snapshot",
-          "snapshot_sha256"
+          "shown_snapshot_sha256"
         ],
-        "title": "Decision",
+        "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DecisionSnapshot": {
+        "additionalProperties": false,
+        "description": "Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing.",
+        "properties": {
+          "briefing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Briefing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cycle_id": {
+            "title": "Cycle Id",
+            "type": "string"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "flight": {
+            "$ref": "#/components/schemas/Flight"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentStatus"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "valid_at": {
+            "format": "date-time",
+            "title": "Valid At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle_id",
+          "valid_at",
+          "flight",
+          "statuses",
+          "facts",
+          "briefing"
+        ],
+        "title": "DecisionSnapshot",
         "type": "object"
       },
       "Fact": {
@@ -361,7 +447,7 @@
             "title": "Raw Ref"
           },
           "sim": {
-            "default": false,
+            "description": "Required, no default: every fact states if it is simulated",
             "title": "Sim",
             "type": "boolean"
           },
@@ -397,7 +483,8 @@
           "text",
           "values",
           "source",
-          "observed_at"
+          "observed_at",
+          "sim"
         ],
         "title": "Fact",
         "type": "object"
@@ -629,6 +716,8 @@
           "altitude_ft": {
             "anyOf": [
               {
+                "maximum": 45000,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -664,12 +753,15 @@
           "lat": {
             "anyOf": [
               {
+                "maximum": 31.5,
+                "minimum": 24.0,
                 "type": "number"
               },
               {
                 "type": "null"
               }
             ],
+            "description": "Florida bounds; outside -> dropped",
             "title": "Lat"
           },
           "location_ident": {
@@ -686,6 +778,8 @@
           "lon": {
             "anyOf": [
               {
+                "maximum": -79.5,
+                "minimum": -88.0,
                 "type": "number"
               },
               {
@@ -876,6 +970,14 @@
             "title": "Hits",
             "type": "array"
           },
+          "missing_stations": {
+            "description": "Assigned stations stale/missing -> NO_DATA (red)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Stations",
+            "type": "array"
+          },
           "p_below_limits": {
             "anyOf": [
               {
@@ -900,6 +1002,7 @@
             "items": {
               "type": "string"
             },
+            "minItems": 1,
             "title": "Stations",
             "type": "array"
           },

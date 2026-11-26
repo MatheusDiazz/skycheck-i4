@@ -32,17 +32,18 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from models.common.metar import Metar, MetarParseError, parse_metar
+from skycheck.core import thresholds
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RAW = REPO_ROOT / "data" / "raw" / "iem" / "asos_metar_20241101_20261101.csv"
 FIXTURE = REPO_ROOT / "data" / "fixtures" / "demo-day" / "metar.csv"
 LOCAL = ZoneInfo("America/New_York")
 
-# SCREENING ONLY. The product's thresholds belong in skycheck/core/thresholds.py
-# (with their `source` field); that module does not exist yet at M0. These are the
-# VFR minimums from the build plan ("FDOT plan p.26"), used here only to rank days.
-SCREEN_MIN_VIS_SM = 3.0
-SCREEN_MIN_CEIL_FT = 1000
+# SCREENING ONLY: values come from the single source of truth (safety rule 9).
+# NOTE: `below` below treats a missing value as "not below". That is acceptable for
+# ranking days, and must NEVER be copied into core/ (rule 2: unknown means red).
+SCREEN_MIN_VIS_SM = float(thresholds.VIS_MIN.value)
+SCREEN_MIN_CEIL_FT = float(thresholds.CEIL_MIN.value)
 
 STATIONS = ["TPA", "LAL", "GIF", "BOW", "ISM", "MCO", "ORL", "TIX", "MLB"]
 # West -> east order along I-4 (longitude from docs/data-sources.md).
@@ -68,7 +69,7 @@ KEY_STATIONS = ("TPA", "LAL", "MCO")
 # Safety rule 2 (AGENTS.md): a station whose latest METAR is > 90 min old, or lacks
 # visibility or sky condition, makes its segments red NO_DATA. A demo day where that
 # happens all afternoon cannot show "mostly green", so the screen measures it.
-STALE_AFTER = timedelta(minutes=90)
+STALE_AFTER = timedelta(minutes=thresholds.METAR_MAX_AGE.value)
 NODATA_STEP = timedelta(minutes=5)
 # Stations along I-4 itself (the coast stations MLB/TIX get sea-breeze storms of their own).
 I4_INLAND = ("TPA", "LAL", "BOW", "GIF", "ISM", "ORL", "MCO")
