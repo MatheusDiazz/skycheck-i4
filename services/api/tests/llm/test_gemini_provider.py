@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
+import sys
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -13,10 +15,13 @@ from pydantic import BaseModel, Field, SecretStr
 
 from skycheck.config import Settings
 from skycheck.contracts import Briefing, PirepExtraction
+from skycheck.llm import gemini
 from skycheck.llm.gemini import (
     FORBIDDEN_SAMPLING_PARAMS,
+    MAX_SENDS_PER_CALL,
     GeminiProvider,
     LLMConfigError,
+    LLMError,
     LLMOutputInvalid,
     LLMUnavailable,
     MockProvider,
@@ -258,6 +263,148 @@ def test_thinking_level_rejection_resends_without_it() -> None:
     assert call(p).api == "interactions"
     assert "generation_config" in client.calls[0][1]
     assert "generation_config" not in client.calls[1][1]
+
+
+# ------------------------------------------------------------------ attempt budget
+
+THINKING_400 = "thinking_level is not supported"
+
+
+def test_worst_case_failure_sequence_sends_at_most_twice() -> None:
+    """Reviewer probe: 503, 400-thinking, 503, 404, 503, 400 used to make 6 sends."""
+    seq: list[BaseException] = [
+        StatusError(503),
+        StatusError(400, THINKING_400),
+        StatusError(503),
+        StatusError(404, "not found"),
+        StatusError(503),
+        StatusError(400, "bad request"),
+    ]
+    client = FakeClient([raises(e) for e in seq], generate=[raises(e) for e in seq])
+    p, sleeps = provider(client)
+    with pytest.raises(LLMError) as ei:
+        call(p)
+    assert len(client.calls) <= 2
+    assert len(client.calls) == MAX_SENDS_PER_CALL == 2
+    assert isinstance(ei.value, LLMUnavailable)
+    assert ei.value.status_code == 400 and ei.value.error_type == "StatusError"
+    assert len(sleeps) == 1
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (StatusError(503), StatusError(503)),
+        (StatusError(503), StatusError(400, THINKING_400)),
+        (StatusError(503), StatusError(404, "not found")),
+        (StatusError(400, THINKING_400), StatusError(503)),
+        (StatusError(400, THINKING_400), StatusError(404, "not found")),
+        (StatusError(400, THINKING_400), StatusError(400, THINKING_400)),
+        (StatusError(404, "not found"), StatusError(503)),
+        (StatusError(404, "not found"), StatusError(400, THINKING_400)),
+        (NotImplementedError(), TimeoutError()),
+    ],
+)
+def test_every_pair_of_recoverable_failures_stops_after_two_sends(
+    first: BaseException, second: BaseException
+) -> None:
+    more = [raises(StatusError(503))] * 4
+    client = FakeClient([raises(first), raises(second), *more], generate=[raises(second), *more])
+    p, _ = provider(client)
+    with pytest.raises(LLMUnavailable):
+        call(p)
+    assert len(client.calls) == 2
+
+
+def test_budget_exhaustion_still_records_thinking_rejection_for_next_call() -> None:
+    client = FakeClient(
+        [raises(StatusError(503)), raises(StatusError(400, THINKING_400)), interaction_ok()]
+    )
+    p, _ = provider(client)
+    with pytest.raises(LLMUnavailable):
+        call(p)
+    assert call(p).api == "interactions"
+    assert "generation_config" not in client.calls[2][1]
+
+
+def test_sdk_exception_is_not_chained_and_its_text_is_not_kept() -> None:
+    leaky = StatusError(400, "bad request near: PIREP UA /OV LAL unique-prompt-marker")
+    p, _ = provider(FakeClient([raises(leaky)]))
+    with pytest.raises(LLMUnavailable) as ei:
+        call(p)
+    e = ei.value
+    assert e.__cause__ is None and e.__suppress_context__ is True
+    assert e.error_type == "StatusError" and e.status_code == 400
+    assert "unique-prompt-marker" not in str(e) and "PIREP" not in str(e)
+
+
+# ------------------------------------------------------------------ private SDK module
+
+
+class APIConnectionError(Exception):
+    """Same name as the SDK's private class: matched by duck typing."""
+
+
+@pytest.fixture
+def no_private_interactions_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate an SDK upgrade that removed the private module (SDK only via gemini.py)."""
+    private = "google.genai._interactions"
+    monkeypatch.setitem(sys.modules, private, None)  # type: ignore[arg-type]
+    parent = sys.modules.get("google.genai")
+    if parent is not None:
+        monkeypatch.delattr(parent, "_interactions", raising=False)
+    with pytest.raises(ImportError):
+        importlib.import_module(private)
+    assert gemini._interactions_transport_errors() == ()
+
+
+@pytest.mark.usefixtures("no_private_interactions_module")
+@pytest.mark.parametrize(
+    "exc",
+    [StatusError(503), APIConnectionError("reset"), TimeoutError(), StatusError(400, "bad")],
+)
+def test_missing_private_sdk_module_still_raises_llm_error(exc: BaseException) -> None:
+    client = FakeClient([raises(exc), raises(exc)])
+    p, _ = provider(client)
+    with pytest.raises(LLMUnavailable):
+        call(p)
+    transient = not (isinstance(exc, StatusError) and exc.status_code == 400)
+    assert len(client.calls) == (2 if transient else 1)
+
+
+@pytest.mark.usefixtures("no_private_interactions_module")
+def test_missing_private_sdk_module_transient_then_success() -> None:
+    client = FakeClient([raises(APIConnectionError("reset")), interaction_ok()])
+    p, _ = provider(client)
+    assert call(p).parsed.city == "Tampa"
+
+
+def test_broken_classifier_still_raises_llm_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(exc: BaseException) -> bool:
+        raise ImportError("google.genai._interactions moved")
+
+    monkeypatch.setattr(gemini, "_is_transient", boom)
+    client = FakeClient([raises(StatusError(503))])
+    p, _ = provider(client)
+    with pytest.raises(LLMUnavailable):
+        call(p)
+    assert len(client.calls) == 1
+
+
+# ------------------------------------------------------------------ interaction status
+
+
+@pytest.mark.parametrize("status", ["failed", "incomplete", "budget_exceeded", "in_progress", None])
+def test_non_completed_interaction_status_is_invalid_output(status: str | None) -> None:
+    usage = SimpleNamespace(
+        total_input_tokens=1, total_output_tokens=1, total_thought_tokens=0, total_tokens=2
+    )
+    client = FakeClient([lambda kw: SimpleNamespace(status=status, output_text=GOOD, usage=usage)])
+    p, _ = provider(client)
+    with pytest.raises(LLMOutputInvalid) as ei:
+        call(p)
+    assert ei.value.schema_name == "Pair"
+    assert len(client.calls) == 1  # not retried, not parsed
 
 
 # ------------------------------------------------------------------ logging

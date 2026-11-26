@@ -15,8 +15,17 @@ here:
 Safety properties enforced here (the checker re-checks content later):
 
 * ``temperature``, ``top_p``, ``top_k`` (and ``seed``) are never sent.
-* One client-side timeout, SDK retries disabled, and **exactly one** retry of our own on
-  transient errors (timeouts, connection errors, 408/429/5xx).
+* One client-side timeout, SDK retries disabled, and **exactly one** retry of our own:
+  every ``generate_structured`` call has a single budget of at most
+  :data:`MAX_SENDS_PER_CALL` (2) sends shared by all recovery paths (transient retry on
+  timeouts / connection errors / 408/429/5xx, re-send without a rejected thinking level,
+  and the Interactions -> generate_content fallback). The first recovery uses the second
+  send; nothing ever sends a third.
+* Every failure leaves as an :class:`LLMError` subclass. SDK exceptions are not chained
+  (``from None``) because their text can quote request fragments; only the type name and
+  status code are kept, as attributes.
+* An interaction whose status is not ``completed`` raises :class:`LLMOutputInvalid`; its
+  text is never parsed.
 * Output is parsed with ``schema.model_validate_json``. A parse failure raises
   :class:`LLMOutputInvalid`; text is never repaired.
 * Logs carry model id, API, latency and token counts, never the prompt text or the key.
@@ -29,6 +38,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib
 import json
 import logging
 import re
@@ -77,6 +87,9 @@ FORBIDDEN_SAMPLING_PARAMS: frozenset[str] = frozenset({"temperature", "top_p", "
 TRANSIENT_STATUS: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
 DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_THINKING_LEVEL = "low"
+#: Hard cap on requests one ``generate_structured`` call may send, across every path: the
+#: first send plus exactly one more (transient retry, thinking-level re-send, or fallback).
+MAX_SENDS_PER_CALL = 2
 
 
 # --------------------------------------------------------------------------- errors
@@ -91,11 +104,22 @@ class LLMConfigError(LLMError):
 
 
 class LLMUnavailable(LLMError):
-    """The API failed after the single retry, or answered with a non-transient error."""
+    """The API failed after the single retry, or answered with a non-transient error.
+
+    Never chained to the SDK exception (its text may quote the request). ``error_type`` is
+    the SDK exception's class name and ``status_code`` its HTTP status, if any.
+    """
+
+    def __init__(
+        self, message: str, *, error_type: str | None = None, status_code: int | None = None
+    ) -> None:
+        super().__init__(message)
+        self.error_type = error_type
+        self.status_code = status_code
 
 
 class MockNotConfigured(LLMError):
-    """MockProvider has no canned answer and cannot synthesize a valid one."""
+    """MockProvider has no canned answer for the request (and synthesis is off or failed)."""
 
 
 class LLMOutputInvalid(LLMError):
@@ -214,19 +238,40 @@ def build_generate_content_request(
 def _status_of(exc: BaseException) -> int | None:
     for attr in ("status_code", "code"):
         v = getattr(exc, attr, None)
-        if isinstance(v, int):
+        if isinstance(v, int) and not isinstance(v, bool):
             return v
     return None
 
 
+#: Class names of the Interactions SDK's transport errors. Matched by name as well as by
+#: class, so the check keeps working if the private ``google.genai._interactions`` module
+#: is moved or removed by an SDK upgrade.
+_TRANSPORT_ERROR_NAMES: frozenset[str] = frozenset({"APIConnectionError", "APITimeoutError"})
+
+
+def _interactions_transport_errors() -> tuple[type[BaseException], ...]:
+    """``APIConnectionError`` from the private SDK module, or ``()`` if it is gone."""
+    try:
+        gi = importlib.import_module("google.genai._interactions")
+    except ImportError:
+        return ()
+    cls = getattr(gi, "APIConnectionError", None)
+    if isinstance(cls, type) and issubclass(cls, BaseException):
+        return (cls,)
+    return ()
+
+
 def _is_transient(exc: BaseException) -> bool:
     import httpx
-    from google.genai import _interactions as gi
 
-    if isinstance(exc, gi.APIConnectionError | httpx.TransportError | TimeoutError):
-        return True  # includes APITimeoutError and httpx timeouts
-    status = _status_of(exc)
-    return status in TRANSIENT_STATUS
+    if isinstance(exc, httpx.TransportError | TimeoutError | ConnectionError):
+        return True
+    sdk_errors = _interactions_transport_errors()
+    if sdk_errors and isinstance(exc, sdk_errors):
+        return True  # includes APITimeoutError
+    if any(c.__name__ in _TRANSPORT_ERROR_NAMES for c in type(exc).__mro__):
+        return True
+    return _status_of(exc) in TRANSIENT_STATUS
 
 
 def _interactions_not_supported(exc: BaseException) -> bool:
@@ -260,8 +305,20 @@ def _no_forbidden_params(req: Mapping[str, Any]) -> None:
     walk(req)
 
 
+GeminiApi = Literal["interactions", "generate_content"]
+#: What to do after a failed send. ``None`` means give up.
+NextStep = Literal["retry", "drop_thinking", "fallback"]
+
+
 class GeminiProvider:
-    """Real Gemini calls. Build through :func:`get_provider` in app code."""
+    """Real Gemini calls. Build through :func:`get_provider` in app code.
+
+    Each :meth:`generate_structured` call has one attempt budget of
+    :data:`MAX_SENDS_PER_CALL` (2) sends, shared by every recovery path: a transient retry,
+    a re-send without the thinking level, and the Interactions -> generate_content
+    fallback. Whichever recovery happens first uses the one extra send; a second failure
+    raises :class:`LLMUnavailable`.
+    """
 
     def __init__(
         self,
@@ -302,43 +359,73 @@ class GeminiProvider:
         self, *, prompt: str, schema: type[T], model: str, prompt_version: str
     ) -> LLMResult[T]:
         start = self._timer()
-        api: Api = "generate_content"
-        if self._use_interactions:
+        api: GeminiApi = "interactions" if self._interactions_available() else "generate_content"
+        thinking = self._thinking_for(model)
+        sends = 0
+        while True:
+            req = self._build(api, prompt=prompt, schema=schema, model=model, thinking=thinking)
+            _no_forbidden_params(req)
+            sends += 1
             try:
-                text, usage = self._call_interactions(prompt, schema, model)
-                api = "interactions"
-            except LLMUnavailable as e:
-                cause = e.__cause__
-                if cause is None or not _interactions_not_supported(cause):
-                    raise
+                response = self._send(api, req)
+                break
+            except Exception as e:  # noqa: BLE001 - classified below, re-raised as LLMError
+                step = self._next_step(e, api=api, thinking=thinking, model=model)
+                if step is None or sends >= MAX_SENDS_PER_CALL:
+                    log.warning(
+                        "llm.error model=%s api=%s error=%s status=%s sends=%s next=%s",
+                        model,
+                        api,
+                        type(e).__name__,
+                        _status_of(e),
+                        sends,
+                        step or "none",
+                    )
+                    reason = "attempt budget used" if step is not None else "not retryable"
+                    # ``from None``: SDK exception text can quote request fragments.
+                    raise LLMUnavailable(
+                        f"{api} call failed ({reason}): {type(e).__name__}",
+                        error_type=type(e).__name__,
+                        status_code=_status_of(e),
+                    ) from None
                 log.warning(
-                    "llm.interactions_unsupported model=%s error=%s status=%s; "
-                    "using generate_content",
+                    "llm.%s model=%s api=%s error=%s status=%s",
+                    step,
                     model,
-                    type(cause).__name__,
-                    _status_of(cause),
+                    api,
+                    type(e).__name__,
+                    _status_of(e),
                 )
-                if isinstance(cause, AttributeError | NotImplementedError) or (
-                    _status_of(cause) == 501
-                ):
-                    self._use_interactions = False  # the SDK/endpoint lacks it: stop trying
-                text, usage = self._call_generate_content(prompt, schema, model)
-        else:
-            text, usage = self._call_generate_content(prompt, schema, model)
+                if step == "retry":
+                    self._sleep(self._retry_delay_s)
+                elif step == "drop_thinking":
+                    thinking = None
+                else:  # fallback
+                    api = "generate_content"
+
+        text, usage, status = self._extract(api, response)
         latency_ms = round((self._timer() - start) * 1000, 1)
         log.info(
-            "llm.call model=%s api=%s prompt_version=%s schema=%s latency_ms=%s "
+            "llm.call model=%s api=%s prompt_version=%s schema=%s latency_ms=%s sends=%s "
             "in_tokens=%s out_tokens=%s thought_tokens=%s total_tokens=%s",
             model,
             api,
             prompt_version,
             schema.__name__,
             latency_ms,
+            sends,
             usage.get("input"),
             usage.get("output"),
             usage.get("thought"),
             usage.get("total"),
         )
+        if api == "interactions" and status != "completed":
+            # failed / incomplete / budget_exceeded / ...: the text may be partial. Never parse.
+            raise LLMOutputInvalid(
+                f"interaction status is {str(status)[:32]!r}, not 'completed'",
+                schema_name=schema.__name__,
+                raw_text=text,
+            )
         parsed = _parse(schema, text)
         return LLMResult(
             parsed=parsed,
@@ -355,100 +442,72 @@ class GeminiProvider:
 
     # -- internals
 
-    def _with_retry(self, fn: Callable[[], Any], *, model: str, api: str) -> Any:
-        """Run ``fn``; on a transient error wait and run it exactly once more."""
-        for attempt in (1, 2):
-            try:
-                return fn()
-            except Exception as e:  # noqa: BLE001 - classified below
-                if attempt == 1 and _is_transient(e):
-                    log.warning(
-                        "llm.retry model=%s api=%s error=%s status=%s",
-                        model,
-                        api,
-                        type(e).__name__,
-                        _status_of(e),
-                    )
-                    self._sleep(self._retry_delay_s)
-                    continue
-                log.warning(
-                    "llm.error model=%s api=%s error=%s status=%s",
-                    model,
-                    api,
-                    type(e).__name__,
-                    _status_of(e),
-                )
-                raise LLMUnavailable(f"{api} call failed: {type(e).__name__}") from e
-        raise AssertionError("unreachable")  # pragma: no cover
+    def _interactions_available(self) -> bool:
+        if self._use_interactions:
+            create = getattr(getattr(self._client, "interactions", None), "create", None)
+            if callable(create):
+                return True
+            log.warning("llm.interactions_missing; using generate_content")
+            self._use_interactions = False  # the SDK lacks it: stop trying
+        return False
 
     def _thinking_for(self, model: str) -> str | None:
         return self._thinking_level if self._thinking_ok.get(model, True) else None
 
-    def _call_with_thinking_fallback(
-        self,
-        build: Callable[[str | None], dict[str, Any]],
-        send: Callable[..., Any],
-        *,
-        model: str,
-        api: str,
-    ) -> Any:
-        thinking = self._thinking_for(model)
-        req = build(thinking)
-        _no_forbidden_params(req)
+    def _next_step(
+        self, exc: BaseException, *, api: GeminiApi, thinking: str | None, model: str
+    ) -> NextStep | None:
+        """Classify a failed send and record what was learned. Never raises.
+
+        Learned state (a model rejects thinking levels, the SDK lacks Interactions) is kept
+        for later calls even when this call has no send left to use it.
+        """
         try:
-            return self._with_retry(lambda: send(**req), model=model, api=api)
-        except LLMUnavailable as e:
-            if thinking is None or e.__cause__ is None or not _mentions_thinking(e.__cause__):
-                raise
-            # Some models reject a thinking level; send once more without it.
-            log.warning("llm.thinking_level_rejected model=%s api=%s", model, api)
-            self._thinking_ok[model] = False
-            req = build(None)
-            _no_forbidden_params(req)
-            return self._with_retry(lambda: send(**req), model=model, api=api)
+            if _is_transient(exc):
+                return "retry"
+            if thinking is not None and _mentions_thinking(exc):
+                self._thinking_ok[model] = False
+                return "drop_thinking"
+            if api == "interactions" and _interactions_not_supported(exc):
+                if isinstance(exc, AttributeError | NotImplementedError) or (
+                    _status_of(exc) == 501
+                ):
+                    self._use_interactions = False  # the SDK/endpoint lacks it
+                return "fallback"
+        except Exception:  # noqa: BLE001 - a broken classifier must not escape as non-LLMError
+            log.warning("llm.classify_failed error=%s", type(exc).__name__)
+        return None
 
-    def _call_interactions(
-        self, prompt: str, schema: type[BaseModel], model: str
-    ) -> tuple[str | None, dict[str, int | None]]:
-        try:
-            create = self._client.interactions.create
-        except AttributeError as e:
-            raise LLMUnavailable("interactions API not available in this SDK") from e
-
-        def send(**req: Any) -> Any:
-            return create(**req, timeout=self._timeout_s)
-
-        interaction = self._call_with_thinking_fallback(
-            lambda tl: build_interactions_request(
-                prompt=prompt, schema=schema, model=model, thinking_level=tl
-            ),
-            send,
-            model=model,
-            api="interactions",
+    @staticmethod
+    def _build(
+        api: GeminiApi, *, prompt: str, schema: type[BaseModel], model: str, thinking: str | None
+    ) -> dict[str, Any]:
+        build = (
+            build_interactions_request if api == "interactions" else build_generate_content_request
         )
-        status = getattr(interaction, "status", None)
-        if status not in (None, "completed"):
-            log.warning("llm.interaction_status model=%s status=%s", model, status)
-        u = getattr(interaction, "usage", None)
-        usage = {
-            "input": getattr(u, "total_input_tokens", None),
-            "output": getattr(u, "total_output_tokens", None),
-            "thought": getattr(u, "total_thought_tokens", None),
-            "total": getattr(u, "total_tokens", None),
-        }
-        return getattr(interaction, "output_text", None), usage
+        return build(prompt=prompt, schema=schema, model=model, thinking_level=thinking)
 
-    def _call_generate_content(
-        self, prompt: str, schema: type[BaseModel], model: str
-    ) -> tuple[str | None, dict[str, int | None]]:
-        response = self._call_with_thinking_fallback(
-            lambda tl: build_generate_content_request(
-                prompt=prompt, schema=schema, model=model, thinking_level=tl
-            ),
-            self._client.models.generate_content,
-            model=model,
-            api="generate_content",
-        )
+    def _send(self, api: GeminiApi, req: dict[str, Any]) -> Any:
+        if api == "interactions":
+            return self._client.interactions.create(**req, timeout=self._timeout_s)
+        return self._client.models.generate_content(**req)
+
+    @staticmethod
+    def _extract(api: GeminiApi, response: Any) -> tuple[str | None, dict[str, int | None], Any]:
+        """(text, token usage, interaction status) from either API's response object."""
+        if api == "interactions":
+            u = getattr(response, "usage", None)
+            usage = {
+                "input": getattr(u, "total_input_tokens", None),
+                "output": getattr(u, "total_output_tokens", None),
+                "thought": getattr(u, "total_thought_tokens", None),
+                "total": getattr(u, "total_tokens", None),
+            }
+            return (
+                getattr(response, "output_text", None),
+                usage,
+                getattr(response, "status", None),
+            )
         u = getattr(response, "usage_metadata", None)
         usage = {
             "input": getattr(u, "prompt_token_count", None),
@@ -456,7 +515,7 @@ class GeminiProvider:
             "thought": getattr(u, "thoughts_token_count", None),
             "total": getattr(u, "total_token_count", None),
         }
-        return getattr(response, "text", None), usage
+        return getattr(response, "text", None), usage, None
 
 
 # --------------------------------------------------------------------------- Mock
@@ -575,9 +634,12 @@ class MockProvider:
     """Deterministic, offline provider for tests and demos.
 
     Lookup order: ``responses[(schema.__name__, prompt_version)]`` (a model instance, a dict,
-    a JSON string, or a callable taking :class:`MockRequest`), then ``responder``, then a
-    minimal synthesized instance. Every answer goes through JSON text and
-    ``schema.model_validate_json``, the same parse path as the real provider.
+    a JSON string, or a callable taking :class:`MockRequest`), then ``responder``. With
+    nothing canned it raises :class:`MockNotConfigured`, unless ``synthesize=True``, which
+    builds a minimal schema-valid instance. Synthesis is **opt-in and for tests only**: for
+    a PIREP schema it would invent a hazard that no report contains. Every answer goes
+    through JSON text and ``schema.model_validate_json``, the same parse path as the real
+    provider.
 
     ``bad_mode`` corrupts the answer (see :data:`BadMode`) so the checker and validators can
     be tested against wrong numbers, missing or unknown fact ids, go-wording, and broken
@@ -590,12 +652,14 @@ class MockProvider:
         *,
         responder: Responder | None = None,
         bad_mode: BadMode | None = None,
+        synthesize: bool = False,
     ) -> None:
         if bad_mode is not None and bad_mode not in BAD_MODES:
             raise ValueError(f"unknown bad_mode {bad_mode!r}")
         self._responses = dict(responses or {})
         self._responder = responder
         self.bad_mode = bad_mode
+        self.synthesize = synthesize
         self.calls: list[MockRequest] = []
 
     def _answer(self, req: MockRequest) -> Any:
@@ -605,6 +669,11 @@ class MockProvider:
         if callable(canned) and not isinstance(canned, BaseModel):
             canned = canned(req)
         if canned is None:
+            if not self.synthesize:
+                raise MockNotConfigured(
+                    f"no canned response for ({req.schema.__name__}, {req.prompt_version}); "
+                    "register one (synthesis is off by default)"
+                )
             synthesized = _synthesize_model(req.schema)
             if not _valid(req.schema, synthesized):
                 raise MockNotConfigured(
@@ -732,8 +801,20 @@ class CachedLLM:
         schema: type[T],
         model: str,
         prompt_version: str,
-        cache_input: Any,
+        cache_input: BaseModel,
     ) -> LLMResult[T]:
+        """Serve a checker-passed hit for this key, else call the provider.
+
+        ``cache_input`` **must be a Pydantic model** holding *everything* the prompt is built
+        from (for the briefing: the full fact list with values, sources and ages, plus every
+        segment color). The key hashes all of its fields, so a typed model makes it
+        impossible to forget one and serve a briefing written for a different situation.
+        Anything else raises :class:`TypeError`.
+        """
+        if not isinstance(cache_input, BaseModel):
+            raise TypeError(
+                f"cache_input must be a pydantic model, got {type(cache_input).__name__}"
+            )
         key = cache_key(prompt_version=prompt_version, model=model, cache_input=cache_input)
         hit = self.cache.get(key)
         if hit is not None and hit.schema_name == schema.__name__:

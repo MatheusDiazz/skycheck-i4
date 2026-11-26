@@ -97,19 +97,34 @@ def test_dict_and_json_string_canned_values() -> None:
     assert _call(MockProvider({("Sentences", "briefing.v1"): json.dumps(raw)})) == GOOD
 
 
-def test_synthesizes_a_valid_instance_when_nothing_is_canned() -> None:
-    r = MockProvider().generate_structured(prompt="x", schema=Tiny, model=MODEL, prompt_version="v")
+@pytest.mark.parametrize("schema", [Tiny, PirepExtraction, Sentences])
+def test_default_mock_refuses_to_invent_an_answer(schema: type[BaseModel]) -> None:
+    """Outside tests, a made-up PIREP would be a fake hazard: no canned answer -> error."""
+    p = MockProvider()
+    assert p.synthesize is False
+    with pytest.raises(MockNotConfigured):
+        p.generate_structured(prompt="x", schema=schema, model=MODEL, prompt_version="v")
+
+
+def test_synthesizes_a_valid_instance_only_when_opted_in() -> None:
+    p = MockProvider(synthesize=True)
+    r = p.generate_structured(prompt="x", schema=Tiny, model=MODEL, prompt_version="v")
     assert r.parsed == Tiny(label="mock", count=3, kind="a", ratio=None)
-    pirep = MockProvider().generate_structured(
+    pirep = p.generate_structured(
         prompt="x", schema=PirepExtraction, model=MODEL, prompt_version="pirep.v1"
     )
     assert pirep.parsed.injection_suspected is False
     assert pirep.parsed.hazard == "turbulence"
 
 
+def test_canned_answer_wins_over_synthesis() -> None:
+    p = MockProvider({("Sentences", "briefing.v1"): GOOD}, synthesize=True)
+    assert _call(p) == GOOD
+
+
 def test_unsynthesizable_schema_asks_for_a_canned_response() -> None:
     with pytest.raises(MockNotConfigured):
-        MockProvider().generate_structured(
+        MockProvider(synthesize=True).generate_structured(
             prompt="x", schema=BriefingSentence, model=MODEL, prompt_version="v"
         )
 
