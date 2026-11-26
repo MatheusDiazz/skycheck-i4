@@ -28,6 +28,13 @@ The spec says its source details were written "from memory and must be confirmed
   `https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=TPA&station=LAL&station=ISM&station=MCO&station=ORL&station=MLB&station=TIX&station=GIF&station=BOW&data=metar&sts=2024-11-01T00:00Z&ets=2026-11-01T00:00Z&tz=Etc/UTC&format=onlycomma&report_type=3&report_type=4&latlon=yes`
 - **Rate limit: 1 request/second per IP.** Pull the data once, then store it in GCS (`gs://$BUCKET/raw/iem/`).
 - PIREP archive (from Dec 2000, incomplete, rough geolocation): `https://mesonet.agron.iastate.edu/cgi-bin/request/gis/pireps.py?sts=2025-06-01T00:00Z&ets=2025-09-30T00:00Z&artcc=_ALL&filter=1&lat=28.2&lon=-81.6&degrees=1.5&fmt=csv`. The 50 labeled PIREPs for the eval come from here. The Florida ARTCC is ZJX.
+- **Verified on 2026-11-26** by `scripts/fetch_history.py` (run it from `services/api`: `uv run python ../../scripts/fetch_history.py [--upload gs://BUCKET/raw/iem/]`):
+  - The single 18-station-year METAR request returned 214,186 rows (24 MB) covering 2024-11-01 to 2026-10-31. The columns are `station,valid,lon,lat,metar`, with `valid` in UTC and `station` as the 3-letter id.
+  - KBOW is an AWOS that reports every 20 min. **Its visibility (and often sky) was missing in 74-93% of reports from July to September 2025** (`... AUTO 13017KT TS 26/25 A2997 RMK AO2 PWINO`). In every other month it is under 1.5%. Under safety rule 2 that turns the STX segments `NO_DATA`; see ADR 0001.
+  - KLAL's archived METARs have **no remarks section**, so there are no `AO2`, `TSB/TSE` or `CB DSNT` groups.
+  - The archive contains human typos such as `7 SM`, `10SMSM`, `<1/4SM`, `0VC002`, `BKN 005` and `TS-RA`. `models/common/metar.py` repairs them.
+  - **The PIREP CSV is not RFC 4180.** REPORT text contains bare `"`, so read it with `csv.QUOTE_NONE`. The same report often appears twice under different PRODUCT_IDs, so de-duplicate it. Reports in this circle come from both ZJX and **ZMA** (the Melbourne area). Summer 2025 had 6,972 rows (June-July) and 8,012 rows (August-September). The example URL above ends on 09-30 00Z; the script uses `ets=2025-10-01`.
+- **adsb.lol globe_history (verified 2026-11-26):** the repos are `adsblol/globe_history_2025` and `adsblol/globe_history_2026`. There is one release per UTC day per source: `vYYYY.MM.DD-planes-readsb-prod-0`, plus `-staging-0` and `-mlatonly-0`. Each release is a tar split into 2 GB parts (`.tar.aa`, `.tar.ab`, ...), 3-4.2 GB per summer day, and it begins with `./acas/` and `LICENSE-ODbL.txt`. The assets accept HTTP range requests. The per-aircraft trace layout inside the tar is **UNVERIFIED** (nothing has been fully downloaded yet).
 
 ## Traffic
 

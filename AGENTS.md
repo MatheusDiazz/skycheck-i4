@@ -74,6 +74,10 @@ pnpm gen:api                       # regenerate src/api/types.ts from the API's 
 
 # evals (from repo root)
 uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
+
+# history + demo day (models lane)
+uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
+uv run --project services/api python -m models.demo_day.screen [--fixture YYYY-MM-DD]   # from repo root
 ```
 
 If a command here does not exist yet, creating it is part of your task. Update this section when you create it.
