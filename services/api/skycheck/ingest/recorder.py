@@ -119,6 +119,24 @@ def run(
     return outcomes
 
 
+def feeds_without_success(outcomes: Sequence[Outcome]) -> list[FeedName]:
+    """Feeds with zero recorded successful fetches over the run (a full-run outage)."""
+    return [
+        f
+        for f in RECORDED_FEEDS
+        if not any(o.feed == f and o.ok and o.where is not None for o in outcomes)
+    ]
+
+
+def exit_code(outcomes: Sequence[Outcome]) -> int:
+    """Non-zero when any feed never succeeded, so the Cloud Run job shows as failed."""
+    dead = feeds_without_success(outcomes)
+    if dead:
+        LOG.error("recording run FAILED: no successful fetch for feed(s): %s", ", ".join(dead))
+        return 1
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m skycheck.ingest.recorder", description=__doc__)
     ap.add_argument("--once", action="store_true", help="fetch every feed once and exit")
@@ -164,7 +182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     wrote = sum(1 for o in outcomes if o.where is not None)
     good = sum(1 for o in outcomes if o.ok and o.where is not None)
     LOG.info("done: %d fetches, %d written, %d ok", len(outcomes), wrote, good)
-    return 0 if good else 1
+    return exit_code(outcomes)
 
 
 if __name__ == "__main__":

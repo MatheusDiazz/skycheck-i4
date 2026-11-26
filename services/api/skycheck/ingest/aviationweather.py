@@ -4,12 +4,14 @@ Limits: custom User-Agent, at most 100 requests/min (we cap at 90). Only the wor
 recorder job) calls this. Parsers are pure functions of a `RawFetch`, so replay uses them too.
 
 Failure semantics (AGENTS.md §1 rule 2): an unparseable body, a non-200, a 429, or an EMPTY
-METAR/TAF answer is `ok=False`. Empty is only a valid answer for PIREP/CWA/G-AIRMET, where
+METAR/TAF/G-AIRMET answer is `ok=False` (G-AIRMET is CONUS-wide and always has freezing-level
+entries, so empty means outage). Empty is only a valid answer for PIREP/CWA, where
 "nothing issued" is real information.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -137,6 +139,15 @@ def _entries(
     )
 
 
+def _with_missing(res: FeedResult) -> FeedResult:
+    """Record which assigned stations the answer did not contain (shown as MISSING)."""
+    if not res.ok:
+        return res
+    present = {r.ref.split(":")[1] for r in res.records}
+    missing = tuple(s for s in STATIONS if s not in present)
+    return dataclasses.replace(res, missing_stations=missing)
+
+
 # ------------------------------------------------------------------ METAR / TAF (JSON lists)
 def parse_metar(raw: RawFetch) -> FeedResult:
     data, err = _load(raw)
@@ -151,7 +162,7 @@ def parse_metar(raw: RawFetch) -> FeedResult:
         # Fields like visib/clouds stay exactly as received; freshness decides what missing means.
         return RawRecord("metar", f"metar:{icao}:{obs:%Y%m%d%H%M}Z", obs, _compact(e))
 
-    return _entries(raw, data, make, empty_is_failure=True)
+    return _with_missing(_entries(raw, data, make, empty_is_failure=True))
 
 
 def parse_taf(raw: RawFetch) -> FeedResult:
@@ -166,17 +177,22 @@ def parse_taf(raw: RawFetch) -> FeedResult:
             return None
         return RawRecord("taf", f"taf:{icao}:{issued:%Y%m%d%H%M}Z", issued, _compact(e))
 
-    return _entries(raw, data, make, empty_is_failure=True)
+    return _with_missing(_entries(raw, data, make, empty_is_failure=True))
 
 
 # ------------------------------------------------------------------ GeoJSON feeds
-def _features(raw: RawFetch, make: Callable[[dict[str, Any]], RawRecord | None]) -> FeedResult:
+def _features(
+    raw: RawFetch,
+    make: Callable[[dict[str, Any]], RawRecord | None],
+    *,
+    empty_is_failure: bool = False,
+) -> FeedResult:
     data, err = _load(raw)
     if err:
         return err
     if not isinstance(data, dict) or not isinstance(data.get("features"), list):
         return _fail(raw, f"{raw.feed}: not a GeoJSON FeatureCollection")
-    return _entries(raw, data["features"], make, empty_is_failure=False)
+    return _entries(raw, data["features"], make, empty_is_failure=empty_is_failure)
 
 
 def parse_pirep(raw: RawFetch) -> FeedResult:
@@ -214,7 +230,10 @@ def parse_gairmet(raw: RawFetch) -> FeedResult:
             return None
         return RawRecord("gairmet", f"gairmet:{props['hazard']}:{_digest(f)}", issued, _compact(f))
 
-    return _features(raw, make)
+    # Unlike PIREP/CWA, an empty G-AIRMET answer is NOT "nothing issued": the product is
+    # CONUS-wide and freezing-level G-AIRMETs are always issued, so HTTP 200 with zero
+    # features means an upstream outage. Fail (safety rule 2), never "no hazards".
+    return _features(raw, make, empty_is_failure=True)
 
 
 PARSERS: dict[str, Callable[[RawFetch], FeedResult]] = {

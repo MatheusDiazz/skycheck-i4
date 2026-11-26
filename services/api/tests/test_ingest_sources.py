@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,7 @@ import respx
 
 from skycheck.clock import FixedClock
 from skycheck.config import REPO_ROOT
+from skycheck.ingest.aviationweather import STATIONS
 from skycheck.ingest.opensky import AUTH_URL, CREDIT_RESERVE, STATES_URL
 from skycheck.ingest.raw import RawFetch, failed
 from skycheck.ingest.source import Source
@@ -330,3 +331,110 @@ def test_live_metar_smoke() -> None:
 
     res = LiveSource(SystemClock(), data_dir=REPO_ROOT / "data").fetch("metar", AT)
     assert res.ok and res.records
+
+
+# --------------------------------------------------------------------------- M0 review fixes
+def test_all_stations_disabled_is_not_ok_and_lists_every_station() -> None:
+    src = ReplaySource(FIX)
+    for s in STATIONS:
+        src.disable(s)
+    for feed in ("metar", "taf"):
+        res = src.fetch(feed, AT)  # type: ignore[arg-type]
+        assert not res.ok and not res.records
+        assert res.error == "all stations disabled or missing"
+        assert set(res.missing_stations) == set(STATIONS)
+
+
+def test_some_stations_disabled_are_listed_as_missing() -> None:
+    src = ReplaySource(FIX)
+    src.disable("KLAL")
+    res = src.fetch("metar", AT)
+    assert res.ok and "KLAL" in res.missing_stations
+
+
+@respx.mock
+def test_aviationweather_response_missing_stations_are_listed() -> None:
+    respx.get(METAR_URL).mock(return_value=httpx.Response(200, text=metars("KLAL", "KTPA")))
+    res = live().fetch("metar", AT)
+    assert res.ok
+    assert res.missing_stations == tuple(s for s in STATIONS if s not in ("KLAL", "KTPA"))
+
+
+def test_disabled_feed_is_built_as_failed() -> None:
+    src = live()
+    src.disable("metar")
+    res = src.fetch("metar", AT)
+    assert not res.ok and res.missing_stations == ()
+
+
+@respx.mock
+def test_empty_gairmet_is_a_failure_but_empty_cwa_and_pirep_are_not() -> None:
+    empty = httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+    respx.get("https://aviationweather.gov/api/data/gairmet").mock(return_value=empty)
+    respx.get("https://aviationweather.gov/api/data/cwa").mock(return_value=empty)
+    respx.get("https://aviationweather.gov/api/data/pirep").mock(return_value=empty)
+    src = live()
+    assert not src.fetch("gairmet", AT).ok
+    assert src.fetch("cwa", AT).ok
+    assert src.fetch("pirep", AT).ok
+
+
+def _write_traffic(root: Path, when: datetime) -> None:
+    raw = RawFetch("traffic", STATES_URL, when, ok=True, http_status=200, payload=snapshot_body())
+    LocalStorage(root).write(key_for("traffic", when), encode(raw))
+
+
+def test_replayed_traffic_older_than_five_minutes_is_not_ok(tmp_path: Path) -> None:
+    _write_traffic(tmp_path, AT)
+    src = ReplaySource(tmp_path)
+    assert src.fetch("traffic", AT + timedelta(minutes=4)).ok
+    stale = src.fetch("traffic", AT + timedelta(minutes=6))
+    assert not stale.ok and "gap" in (stale.error or "")
+
+
+def test_replayed_weather_gap_uses_the_weather_threshold(tmp_path: Path) -> None:
+    raw = RawFetch("metar", METAR_URL, AT, ok=True, payload=metars("KLAL"))
+    LocalStorage(tmp_path).write(key_for("metar", AT), encode(raw))
+    src = ReplaySource(tmp_path)
+    assert src.fetch("metar", AT + timedelta(minutes=29)).ok
+    assert not src.fetch("metar", AT + timedelta(minutes=31)).ok
+
+
+def test_replay_non_utc_at_near_midnight_finds_the_utc_day_folder(tmp_path: Path) -> None:
+    t = datetime(2026, 11, 26, 0, 2, tzinfo=UTC)  # folder 2026-11-26
+    raw = RawFetch("metar", METAR_URL, t, ok=True, payload=metars("KLAL"))
+    LocalStorage(tmp_path).write(key_for("metar", t), encode(raw))
+    est = timezone(timedelta(hours=-5))
+    at = datetime(2026, 11, 25, 19, 5, tzinfo=est)  # = 00:05Z on the 26th
+    assert ReplaySource(tmp_path).fetch("metar", at).ok
+
+
+@respx.mock
+def test_opensky_credit_block_expires_after_retry_after_or_one_hour() -> None:
+    low = {"X-Rate-Limit-Remaining": str(CREDIT_RESERVE)}
+    route = respx.get(STATES_URL).mock(
+        return_value=httpx.Response(
+            200, text=snapshot_body(), headers={**low, "Retry-After": "120"}
+        )
+    )
+    clock = FixedClock(AT)
+    src = live(clock)
+    assert src.opensky.fetch().ok and route.call_count == 1
+    clock.advance(seconds=119)
+    assert not src.opensky.fetch().ok and route.call_count == 1
+    clock.advance(seconds=2)
+    route.mock(
+        return_value=httpx.Response(
+            200, text=snapshot_body(), headers={"X-Rate-Limit-Remaining": "300"}
+        )
+    )
+    assert src.opensky.fetch().ok and route.call_count == 2
+    assert src.opensky.credits_remaining == 300
+
+    # no Retry-After header: one hour
+    route.mock(return_value=httpx.Response(200, text=snapshot_body(), headers=low))
+    assert src.opensky.fetch().ok and route.call_count == 3
+    clock.advance(minutes=59)
+    assert not src.opensky.fetch().ok and route.call_count == 3
+    clock.advance(minutes=2)
+    assert src.opensky.fetch().ok and route.call_count == 4
