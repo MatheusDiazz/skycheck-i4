@@ -38,6 +38,8 @@ P_BELOW_RED = Threshold(0.60, "probability", TEAM)  # > -> red
 # --- freshness (safety rule 2) ---
 METAR_MAX_AGE = Threshold(90, "min", SPEC)
 TRAFFIC_MAX_AGE = Threshold(300, "s", TEAM)
+# A feed whose last successful fetch is older than this is stale (top bar turns red).
+FEED_FETCH_MAX_AGE = Threshold(15, "min", TEAM)  # = 3 missed 5-min cycles
 # Replay: a recording older than this before `at` counts as an outage.
 REPLAY_MAX_GAP_WEATHER = Threshold(30, "min", TEAM)
 REPLAY_MAX_GAP_TRAFFIC = TRAFFIC_MAX_AGE

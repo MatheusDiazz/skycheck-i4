@@ -123,6 +123,46 @@ export interface components {
             text: string;
         };
         /**
+         * CycleResult
+         * @description What one worker cycle produced; the public API only ever serves this.
+         */
+        CycleResult: {
+            /** Cycle Id */
+            cycle_id: string;
+            /** Feeds */
+            feeds: components["schemas"]["FeedStatus"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Replay Date
+             * @default null
+             */
+            replay_date: string | null;
+            /** Segments */
+            segments: components["schemas"]["SegmentInfo"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "replay";
+            /** Stations */
+            stations: components["schemas"]["StationObs"][];
+            /**
+             * Statuses
+             * @description Empty until M2 (rules); never assume green
+             */
+            statuses?: components["schemas"]["SegmentStatus"][];
+            /**
+             * Valid At
+             * Format: date-time
+             * @description The (replay) time the data describes
+             */
+            valid_at: string;
+        };
+        /**
          * Decision
          * @description Server-side record. Never accepted from the client as-is.
          */
@@ -448,6 +488,18 @@ export interface components {
              */
             threshold_source: string;
         };
+        /** SegmentInfo */
+        SegmentInfo: {
+            /**
+             * Borrowed Station
+             * @default false
+             */
+            borrowed_station: boolean;
+            /** Segment Id */
+            segment_id: string;
+            /** Stations */
+            stations: string[];
+        };
         /** SegmentStatus */
         SegmentStatus: {
             /**
@@ -496,6 +548,61 @@ export interface components {
              * @enum {string}
              */
             weather_color: "green" | "yellow" | "red";
+        };
+        /**
+         * StationObs
+         * @description Latest observation per station, straight from the feed (no color logic).
+         */
+        StationObs: {
+            /**
+             * Age S
+             * @default null
+             */
+            age_s: number | null;
+            /**
+             * Ceiling Ft
+             * @description Lowest BKN/OVC/VV; None = none
+             * @default null
+             */
+            ceiling_ft: number | null;
+            /** Icao */
+            icao: string;
+            /**
+             * Missing
+             * @description No usable METAR in the feed -> NO_DATA downstream
+             */
+            missing: boolean;
+            /**
+             * Observed At
+             * @default null
+             */
+            observed_at: string | null;
+            /**
+             * Present Weather
+             * @description e.g. ["+TSRA"]
+             */
+            present_weather?: string[];
+            /**
+             * Raw Ref
+             * @default null
+             */
+            raw_ref: string | null;
+            /**
+             * Raw Text
+             * @default null
+             */
+            raw_text: string | null;
+            /**
+             * Sky Reported
+             * @description False -> sky condition missing
+             * @default false
+             */
+            sky_reported: boolean;
+            /**
+             * Visibility Mi
+             * @default null
+             */
+            visibility_mi: number | null;
         };
         /** TrackPoint */
         TrackPoint: {

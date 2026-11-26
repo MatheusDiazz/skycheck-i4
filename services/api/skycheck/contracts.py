@@ -279,6 +279,43 @@ class FeedStatus(Contract):
     error: str | None = None
 
 
+class StationObs(Contract):
+    """Latest observation per station, straight from the feed (no color logic)."""
+
+    icao: str
+    missing: bool = Field(description="No usable METAR in the feed -> NO_DATA downstream")
+    observed_at: datetime | None = None
+    age_s: float | None = None
+    visibility_mi: float | None = None
+    ceiling_ft: int | None = Field(default=None, description="Lowest BKN/OVC/VV; None = none")
+    sky_reported: bool = Field(default=False, description="False -> sky condition missing")
+    present_weather: list[str] = Field(default_factory=list, description='e.g. ["+TSRA"]')
+    raw_text: str | None = None
+    raw_ref: str | None = None
+
+
+class SegmentInfo(Contract):
+    segment_id: str
+    stations: list[str] = Field(min_length=1)
+    borrowed_station: bool = False
+
+
+class CycleResult(Contract):
+    """What one worker cycle produced; the public API only ever serves this."""
+
+    cycle_id: str
+    generated_at: datetime
+    valid_at: datetime = Field(description="The (replay) time the data describes")
+    source: Literal["live", "replay"]
+    replay_date: str | None = None
+    feeds: list[FeedStatus]
+    stations: list[StationObs]
+    segments: list[SegmentInfo]
+    statuses: list[SegmentStatus] = Field(
+        default_factory=list, description="Empty until M2 (rules); never assume green"
+    )
+
+
 class Health(Contract):
     status: Literal["ok"]
     role: Literal["api", "worker"]
