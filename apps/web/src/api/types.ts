@@ -209,6 +209,12 @@ export interface components {
              * @description The (replay) time the data describes
              */
             valid_at: string;
+            /**
+             * Written At
+             * Format: date-time
+             * @description WALL-clock time the worker wrote this result (differs from valid_at in replay). Consumers age data as (valid_at - t) + (wall_now - written_at).
+             */
+            written_at: string;
         };
         /**
          * CycleSummary
