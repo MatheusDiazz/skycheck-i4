@@ -195,6 +195,10 @@ acceptance, valid acceptance and confidence intervals. These are synthetic
 checker tests, not live Gemini or weather-model accuracy. Details and metric
 definitions are in [`evals/briefing_README.md`](evals/briefing_README.md).
 
+The M4 summary service returns the checked summary alongside the code-owned
+green/yellow/red status. The [frontend handoff](docs/llm-frontend-handoff.md)
+describes its internal result, proposed response fields and remaining API wiring.
+
 The headline metric is the **missed-danger rate**: how often SkyCheck said green when the weather or traffic was actually unsafe.
 
 | Part | Test set | Pass mark (team target) |

@@ -38,8 +38,8 @@ must be formatted by application code. Numeric text preserves source precision.
 `finalize_briefing` reparses the output, runs the checker, verifies the flight
 context, and produces the existing `Briefing` contract. Any failure removes the
 candidate sentences, preserves facts, and records a visible fallback reason.
-It makes no network calls and performs no retries. Future provider orchestration
-may re-ask once and must apply this same guard to every response and cache hit.
+It makes no network calls and performs no retries. The briefing service may
+re-ask once and applies this same guard to every response and cache hit.
 
 ## Consequences
 
@@ -48,7 +48,11 @@ must select/group code-generated clauses or use the fact-list fallback; this is
 not a general natural-language truth detector. The current `CycleResult` cannot
 supply validated PIREP content, traffic tracks or raw TAF/CWA/G-AIRMET evidence,
 so only feed availability is represented for those until upstream contracts grow.
-The briefing writer, API/UI integration and decision flow remain M4 work.
+The briefing writer now uses that bounded flow and a versioned fact-only prompt.
+An internal presentation adapter adds the code-owned green/yellow/red `status`
+and displayed `summary`; no model field can set the status. Shared API/UI
+integration and the decision flow remain M4 work, with contract promotion owned
+by DATA. See `docs/llm-frontend-handoff.md`.
 
 The offline checker evaluation reports confusion counts, unsafe recall,
 precision/F1, unsafe acceptance, valid acceptance and Wilson intervals. Cases

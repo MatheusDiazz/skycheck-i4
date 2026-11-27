@@ -42,6 +42,10 @@ The fields:
 - Prompts never ask the model to choose a color, a number or an action. The code decides those (safety rule 1).
 - Do not put sampling settings (temperature, top_p, top_k) in prompts or requests.
 
-## Not yet written
+## Available
 
-The briefing prompt comes in M4 and the PIREP reader prompt in M8 (see `docs/build-plan.md`).
+`briefing.v1.md` selects and groups the controlled fact clauses for the M4
+briefing service. The checker revalidates each output and cache hit. The code
+attaches the green/yellow/red status outside the model schema.
+
+The PIREP reader prompt comes in M8 (see `docs/build-plan.md`).
