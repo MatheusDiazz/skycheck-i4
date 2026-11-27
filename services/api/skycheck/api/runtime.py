@@ -18,10 +18,11 @@ from pydantic import ValidationError
 from skycheck.alerts import compute_alerts
 from skycheck.clock import Clock, ReplayClock, SystemClock
 from skycheck.config import Settings
-from skycheck.contracts import CycleResult, FeedName, SegmentInfo, SwitchState
+from skycheck.contracts import CycleResult, FeedName, ReplayRequest, SegmentInfo, SwitchState
 from skycheck.cycle import assigned_stations, load_segments, run_cycle
 from skycheck.ingest.source import Source
 from skycheck.ingest.sources import ICAO_RE, LiveSource, ReplaySource, Switchable
+from skycheck.replay_control import apply_selection, load_selection
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 from skycheck.store.repo import Repository
 
@@ -115,6 +116,10 @@ class WorkerRuntime:
     segments: list[SegmentInfo] = field(default_factory=list)
     wall_clock: Clock = field(default_factory=SystemClock)
     repo_factory: Callable[[], Repository] | None = None
+    # What the worker actually runs with: `settings` overridden by the stored replay selection
+    # (POST /api/replay, ADR 0010). `applied` is the selection the source/clock were built from.
+    active: Settings | None = None
+    applied: ReplayRequest | None = None
 
     @classmethod
     def from_settings(
@@ -130,16 +135,38 @@ class WorkerRuntime:
             repo_factory = lambda: Repository.from_settings(settings)  # noqa: E731
         store = store or make_cycle_store(settings)
         wall_clock = wall_clock or SystemClock()
-        clock = clock or build_clock(settings, store, wall_clock)
+        selection = load_selection(store)
+        active = apply_selection(settings, selection)
+        if selection is not None and selection.start_at is not None:
+            # A cold instance resumes a replay of the same day instead of jumping back to start_at.
+            previous = previous_or_none(store)
+            if previous is not None and previous.replay_date == selection.date:
+                active = active.model_copy(update={"skycheck_replay_start": None})
+        clock = clock or build_clock(active, store, wall_clock)
         return cls(
             settings=settings,
-            source=source or build_source(settings, clock),
+            source=source or build_source(active, clock),
             clock=clock,
             store=store,
             segments=load_segments(settings.data_dir),
             wall_clock=wall_clock,
             repo_factory=repo_factory,
+            active=active,
+            applied=selection,
         )
+
+    def _refresh_selection(self) -> None:
+        """Pick up a replay day chosen through POST /api/replay since the last cycle. A chosen
+        day restarts at its beginning (or `start_at`), never resumes the old clock."""
+        selection = load_selection(self.store)
+        if selection is None or selection == self.applied:
+            return
+        active = apply_selection(self.settings, selection)
+        self.clock = build_clock(active, None, self.wall_clock)
+        self.source = build_source(active, self.clock)
+        self.active = active
+        self.applied = selection
+        LOG.info("replay selection applied: date=%s speed=%s", selection.date, selection.speed)
 
     def _sync_source(self, state: SwitchState) -> None:
         if isinstance(self.source, Switchable):
@@ -149,9 +176,11 @@ class WorkerRuntime:
         return set(assigned_stations(self.segments))
 
     def run_once(self) -> CycleResult:
+        self._refresh_selection()
         self._sync_source(self.store.load_switches())
+        source_kind = (self.active or self.settings).skycheck_source
         replay_date = None
-        if self.settings.skycheck_source == "replay":
+        if source_kind == "replay":
             replay_date = f"{self.clock.now():%Y-%m-%d}"
         previous = previous_or_none(self.store)
         result = run_cycle(
@@ -159,7 +188,7 @@ class WorkerRuntime:
             self.clock,
             self.segments,
             previous,
-            source_kind=self.settings.skycheck_source,
+            source_kind=source_kind,
             replay_date=replay_date,
             data_dir=self.settings.data_dir,
             wall_clock=self.wall_clock,

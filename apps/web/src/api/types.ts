@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accuracy */
+        get: operations["accuracy_api_accuracy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/alerts": {
         parameters: {
             query?: never;
@@ -112,6 +129,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/{flight_id}/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Alternatives
+         * @description Proposals only (rule 6): no decision is written, no flight changes.
+         */
+        post: operations["alternatives_api_flights__flight_id__alternatives_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flights/{flight_id}/briefing": {
         parameters: {
             query?: never;
@@ -140,6 +177,23 @@ export interface paths {
         put?: never;
         /** Decide */
         post: operations["decide_api_flights__flight_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flights/{flight_id}/report.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report Pdf */
+        get: operations["report_pdf_api_flights__flight_id__report_pdf_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -217,6 +271,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Replay Get */
+        get: operations["replay_get_api_replay_get"];
+        put?: never;
+        /**
+         * Replay Set
+         * @description Choose the replay day/speed (or live). Stored for the worker, which applies it at
+         *     the start of its next cycle (pinged now when WORKER_URL is set). ADR 0010.
+         */
+        post: operations["replay_set_api_replay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/roster": {
         parameters: {
             query?: never;
@@ -261,11 +337,8 @@ export interface components {
             model: string | null;
             /** Notes */
             notes?: string[];
-            /**
-             * Provider
-             * @default null
-             */
-            provider: string | null;
+            /** Provider */
+            provider?: string | null;
             /** Set Size */
             set_size: number | null;
             /** Targets Met */
@@ -280,16 +353,10 @@ export interface components {
         };
         /** AccuracyMetric */
         AccuracyMetric: {
-            /**
-             * Baseline
-             * @default null
-             */
-            baseline: number | null;
-            /**
-             * Baseline Label
-             * @default null
-             */
-            baseline_label: string | null;
+            /** Baseline */
+            baseline?: number | null;
+            /** Baseline Label */
+            baseline_label?: string | null;
             /**
              * Better
              * @enum {string}
@@ -300,26 +367,20 @@ export interface components {
              * @description Plain words: "Missed danger (said OK, was below limits)"
              */
             label: string;
-            /**
-             * Met
-             * @default null
-             */
-            met: boolean | null;
+            /** Met */
+            met?: boolean | null;
             /**
              * Name
              * @description e.g. "missed_danger_rate"; the UI lists it first
              */
             name: string;
-            /**
-             * Target
-             * @default null
-             */
-            target: number | null;
+            /** Target */
+            target?: number | null;
             /**
              * Unit
              * @enum {string}
              */
-            unit: "ratio" | "pct" | "mi" | "ft" | "s" | "count";
+            unit: "ratio" | "pct" | "mi" | "ft" | "s" | "min" | "count";
             /** Value */
             value: number | null;
         };
@@ -411,9 +472,8 @@ export interface components {
             /**
              * Note
              * @description "no option passes every check"
-             * @default null
              */
-            note: string | null;
+            note?: string | null;
             /** Options */
             options: components["schemas"]["AlternativeOption"][];
             /**
@@ -1034,9 +1094,8 @@ export interface components {
             /**
              * Date
              * @description YYYY-MM-DD recorded day; null = live
-             * @default null
              */
-            date: string | null;
+            date?: string | null;
             /**
              * Speed
              * @default 1
@@ -1045,9 +1104,8 @@ export interface components {
             /**
              * Start At
              * @description UTC; default the day's first record
-             * @default null
              */
-            start_at: string | null;
+            start_at?: string | null;
         };
         /** ReplayState */
         ReplayState: {
@@ -1322,6 +1380,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    accuracy_api_accuracy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccuracyReport"];
+                };
+            };
+        };
+    };
     alerts_api_alerts_get: {
         parameters: {
             query?: never;
@@ -1479,6 +1557,37 @@ export interface operations {
             };
         };
     };
+    alternatives_api_flights__flight_id__alternatives_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlternativesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     briefing_api_flights__flight_id__briefing_get: {
         parameters: {
             query?: never;
@@ -1532,6 +1641,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Decision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_pdf_api_flights__flight_id__report_pdf_get: {
+        parameters: {
+            query: {
+                decision_id: string;
+            };
+            header?: never;
+            path: {
+                flight_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
                 };
             };
             /** @description Validation Error */
@@ -1636,6 +1778,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RawRecordOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_get_api_replay_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayState"];
+                };
+            };
+        };
+    };
+    replay_set_api_replay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayState"];
                 };
             };
             /** @description Validation Error */

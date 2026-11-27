@@ -173,8 +173,8 @@ def test_pirep_injection_and_traffic_shapes(tmp_path: Path) -> None:
     assert i.test_period == "run 2026-11-28"
     t = evals["traffic"]
     assert t.test_period == "2026-06-18 to 2026-06-21"
-    warn = next(m for m in t.metrics if m.name == "median_warning_s")
-    assert warn.value == pytest.approx(270) and warn.unit == "s"
+    warn = next(m for m in t.metrics if m.name == "median_warning_min")
+    assert warn.value == pytest.approx(4.5) and warn.unit == "min"
     new = next(m for m in t.metrics if m.name == "new_metric_ratio")
     assert new.unit == "ratio" and new.label
 

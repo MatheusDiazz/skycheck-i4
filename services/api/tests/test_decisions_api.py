@@ -495,11 +495,11 @@ def test_weather_change_only_for_approved_airborne_flights() -> None:
     assert {a.kind for a in got} == {"weather_change"}
 
 
-def test_alternative_is_rejected_until_the_server_proposes_them() -> None:
+def test_alternative_the_server_does_not_suggest_is_rejected() -> None:
     c, _, repo, _ = world()
     alt = {"departure_at": "2026-06-18T18:30:00Z", "destination": "TPA"}
     r = post(c, brief(c), "approve", alternative=alt)
-    assert r.status_code == 422 and "proposed by the server" in r.json()["detail"]
+    assert r.status_code == 422 and "not one of the options" in r.json()["detail"]
     assert repo.list_decisions() == []
 
 

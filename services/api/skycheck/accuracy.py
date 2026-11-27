@@ -22,7 +22,7 @@ from skycheck.contracts import AccuracyEval, AccuracyMetric, AccuracyReport
 
 LOG = logging.getLogger(__name__)
 
-Unit = Literal["ratio", "pct", "mi", "ft", "s", "count"]
+Unit = Literal["ratio", "pct", "mi", "ft", "s", "min", "count"]
 Better = Literal["lower", "higher"]
 
 UNREADABLE = "result file unreadable"
@@ -341,6 +341,8 @@ LABELS: Mapping[str, tuple[str, Unit, Better]] = {
     "pct_close_calls_caught": ("Staged close calls caught", "pct", "higher"),
     "median_warning_s": ("Typical warning before a close call", "s", "higher"),
     "min_warning_s": ("Shortest warning before a close call", "s", "higher"),
+    "median_warning_min": ("Typical warning before a close call", "min", "higher"),
+    "min_warning_min": ("Shortest warning before a close call", "min", "higher"),
     "false_alarms_per_hour": ("False traffic alerts per hour", "count", "lower"),
 }
 
@@ -371,6 +373,8 @@ def _guess(name: str) -> tuple[str, Unit, Better]:
     unit: Unit = "pct" if name.startswith("pct_") or name.endswith("_pct") else "count"
     if name.endswith("_s"):
         unit = "s"
+    elif name.endswith("_min"):
+        unit = "min"
     elif name.endswith("_rate") or name.endswith("_ratio"):
         unit = "ratio"
     better: Better = "lower" if any(h in name for h in _LOWER_HINTS) else "higher"
@@ -395,9 +399,7 @@ def _generic(d: Mapping[str, Any], file: str, stem: str) -> AccuracyEval:
     targets: Mapping[str, Any] = raw_targets if isinstance(raw_targets, dict) else {}
     values: dict[str, Any] = {}
     for k, v in raw.items():
-        if k.endswith("_min") and _num(v) is not None:  # minutes of warning -> seconds
-            values[k.removesuffix("_min") + "_s"] = float(v) * 60
-        elif _num(v) is not None:
+        if _num(v) is not None:  # *_min values stay in minutes (unit "min")
             values[k] = v
     first = [k for k in ORDER.get(fam, ()) if k in values]
     names = first + [k for k in values if k not in first]

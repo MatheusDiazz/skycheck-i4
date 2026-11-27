@@ -490,7 +490,7 @@ class AccuracyMetric(Contract):
     name: str = Field(description='e.g. "missed_danger_rate"; the UI lists it first')
     label: str = Field(description='Plain words: "Missed danger (said OK, was below limits)"')
     value: float | None
-    unit: Literal["ratio", "pct", "mi", "ft", "s", "count"]
+    unit: Literal["ratio", "pct", "mi", "ft", "s", "min", "count"]
     better: Literal["lower", "higher"]
     target: float | None = None
     baseline: float | None = None

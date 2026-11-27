@@ -21,7 +21,8 @@
 .claude
 apps
 docs
-evals
+evals/*
+!evals/results
 models/*
 !models/artifacts
 models/artifacts/*

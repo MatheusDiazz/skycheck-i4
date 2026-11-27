@@ -8,20 +8,24 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 
+from skycheck.accuracy import load_report
 from skycheck.api.decisions import BriefingWriter, DecisionService, _make_briefing
 from skycheck.api.roster import DEMO_ROSTER, Roster
+from skycheck.api.runtime import replay_roots
 from skycheck.clock import Clock, SystemClock
 from skycheck.config import Settings, get_settings
 from skycheck.contracts import (
+    AccuracyReport,
     Alert,
+    AlternativesResponse,
     BriefingView,
     CycleResult,
     CycleSummary,
@@ -32,6 +36,8 @@ from skycheck.contracts import (
     FlightDetail,
     Health,
     RawRecordOut,
+    ReplayRequest,
+    ReplayState,
     RosterUser,
     SeenRequest,
     SwitchState,
@@ -39,6 +45,7 @@ from skycheck.contracts import (
 from skycheck.cycle import reage, reage_result, select_horizon, summarize
 from skycheck.ingest.source import Source
 from skycheck.llm.gemini import LLMProvider, get_provider
+from skycheck.replay_control import available_dates, current_state, ping_worker, validate
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 from skycheck.store.repo import Repository
 
@@ -85,6 +92,7 @@ def create_app(
     provider: LLMProvider | None = None,
     briefing_writer: BriefingWriter = _make_briefing,
     roster: Roster | None = None,
+    worker_ping: Callable[[], bool] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     worker = settings.skycheck_role == "worker"
@@ -139,7 +147,7 @@ def create_app(
             status="ok",
             role=settings.skycheck_role,
             source=settings.skycheck_source,
-            now=clock.now(),
+            now=(runtime.clock if runtime is not None else clock).now(),
             prototype_notice=PROTOTYPE_NOTICE,
         )
 
@@ -218,6 +226,40 @@ def create_app(
             # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).
             return reage(latest_or_503(), clock.now())
 
+        def alternatives(flight_id: str) -> AlternativesResponse:
+            """Proposals only (rule 6): no decision is written, no flight changes."""
+            return service.alternatives(flight_id)
+
+        def report_pdf(flight_id: str, decision_id: str) -> Response:
+            pdf = service.report_pdf(flight_id, decision_id)
+            return Response(
+                pdf,
+                media_type="application/pdf",
+                headers={"Content-Disposition": f'inline; filename="{decision_id}.pdf"'},
+            )
+
+        def accuracy() -> AccuracyReport:
+            return load_report(settings.evals_dir)
+
+        roots = replay_roots(settings)
+
+        def replay_get() -> ReplayState:
+            return current_state(settings, store, clock.now(), roots)
+
+        def replay_set(body: ReplayRequest) -> ReplayState:
+            """Choose the replay day/speed (or live). Stored for the worker, which applies it at
+            the start of its next cycle (pinged now when WORKER_URL is set). ADR 0010."""
+            problem = validate(body, settings, available_dates(roots))
+            if problem is not None:
+                raise HTTPException(problem[0], detail=problem[1])
+            try:
+                store.save_replay(body)
+            except Exception as exc:  # not stored = not selected: never claim success
+                LOG.exception("replay selection not stored")
+                raise HTTPException(503, detail="replay selection could not be stored") from exc
+            (worker_ping or (lambda: ping_worker(settings)))()
+            return current_state(settings, store, clock.now(), roots)
+
         layer_cache: dict[str, dict[str, Any]] = {}
 
         def layer(name: str) -> dict[str, Any]:
@@ -249,6 +291,22 @@ def create_app(
         public.add_api_route(
             "/flights/{flight_id}/decisions", decide, methods=["POST"], response_model=Decision
         )
+        public.add_api_route(
+            "/flights/{flight_id}/alternatives",
+            alternatives,
+            methods=["POST"],
+            response_model=AlternativesResponse,
+        )
+        public.add_api_route(
+            "/flights/{flight_id}/report.pdf",
+            report_pdf,
+            methods=["GET"],
+            response_class=Response,
+            responses={200: {"content": {"application/pdf": {}}}},
+        )
+        public.add_api_route("/accuracy", accuracy, methods=["GET"], response_model=AccuracyReport)
+        public.add_api_route("/replay", replay_get, methods=["GET"], response_model=ReplayState)
+        public.add_api_route("/replay", replay_set, methods=["POST"], response_model=ReplayState)
         public.add_api_route(
             "/decisions", decisions, methods=["GET"], response_model=list[Decision]
         )
