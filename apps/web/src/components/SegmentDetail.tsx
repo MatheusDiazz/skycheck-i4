@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { CycleResult, Fact, SegmentStatus } from "../api";
 import { useRaw } from "../hooks/useCycle";
 import { formatLocalTime } from "../lib/feedAge";
+import { predictionText } from "../lib/horizon";
 import {
   COLOR_ICON,
   borrowedLabel,
@@ -61,11 +62,14 @@ export function SegmentDetail({
   cycle,
   fetchedAtMs,
   onClose,
+  atLabel,
 }: {
   segmentId: string;
   cycle: CycleResult | undefined;
   fetchedAtMs: number;
   onClose: () => void;
+  /** e.g. "+1 h · 2:30 PM EDT": the slider time these colors describe. */
+  atLabel?: string;
 }) {
   const [nowMs, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -87,6 +91,11 @@ export function SegmentDetail({
           <span aria-hidden="true">{COLOR_ICON[v.color]} </span>
           {v.label}
         </span>
+        {atLabel && (
+          <span className="muted" data-testid="segment-at">
+            at {atLabel}
+          </span>
+        )}
         <button type="button" onClick={onClose} aria-label="Close segment detail">
           ×
         </button>
@@ -109,13 +118,11 @@ export function SegmentDetail({
       <h3>Rules that fired</h3>
       <HitList status={v.status} facts={facts} />
 
-      {v.status && noForecast(v.status) && (
-        <p className="muted" data-testid="no-forecast">
-          No forecast model yet: this segment cannot be green.
+      {v.status && (
+        <p className="muted" data-testid={noForecast(v.status) ? "no-forecast" : "prediction"}>
+          {predictionText(v.status, facts)}
+          {noForecast(v.status) && !facts.some((f) => f.kind === "prediction") && ": this segment cannot be green."}
         </p>
-      )}
-      {v.status && !noForecast(v.status) && (
-        <p className="muted">Chance of falling below limits: {Math.round((v.status.p_below_limits ?? 0) * 100)}%</p>
       )}
 
       <h3>Stations</h3>

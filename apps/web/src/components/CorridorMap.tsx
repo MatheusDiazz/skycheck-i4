@@ -8,6 +8,8 @@ import { flightSegmentIds } from "../lib/flightView";
 import { COLOR_DASH, COLOR_HEX, COLOR_LABEL, colorFeatures } from "../lib/segmentView";
 import { useUi } from "../store/ui";
 import { SegmentList } from "./SegmentList";
+import { TimeSlider } from "./TimeSlider";
+import { cycleAtHorizon, horizonLabel, replayLabel } from "../lib/horizon";
 import { SegmentDetail } from "./SegmentDetail";
 import type { Color } from "../api";
 
@@ -34,7 +36,12 @@ export function CorridorMap() {
   const entryExit = useLayer("entry_exit");
   const { segments, airports } = useMemo(() => splitCorridor(corridor.data), [corridor.data]);
   const ids = segmentIds(corridor.data);
-  const cycle = useCycle();
+  const cycleNow = useCycle();
+  const horizon = useUi((s) => s.horizonMin);
+  const shown = useMemo(() => cycleAtHorizon(cycleNow.data, horizon), [cycleNow.data, horizon]);
+  const cycle = { ...cycleNow, data: shown };
+  const atLabel = horizonLabel(cycleNow.data, horizon);
+  const replay = replayLabel(cycleNow.data);
   const selected = useUi((s) => s.selectedSegment);
   const select = useUi((s) => s.selectSegment);
   const flights = useFlights();
@@ -186,8 +193,15 @@ export function CorridorMap() {
           cycle={cycle.data}
           fetchedAtMs={cycle.dataUpdatedAt}
           onClose={() => select(null)}
+          atLabel={atLabel}
         />
       )}
+      {replay && (
+        <div className="replay-badge" data-testid="replay-badge">
+          {replay}
+        </div>
+      )}
+      <TimeSlider cycle={cycleNow.data} />
       <div className="legend" data-testid="legend" aria-label="Routes">
         <strong>Routes</strong>
         <ul>
