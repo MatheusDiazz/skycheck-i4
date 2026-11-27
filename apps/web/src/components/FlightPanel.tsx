@@ -39,7 +39,14 @@ export function FlightPanel({
           NO DATA: connection lost, treated as red.
         </p>
       )}
-      <p className="muted">Status at this flight&apos;s ETAs (not now).</p>
+      <BriefingPanel
+        view={briefing.data}
+        pending={briefing.isPending}
+        error={briefing.isError}
+        extraFacts={allFacts}
+      />
+      <h3>Status at this flight&apos;s ETAs</h3>
+      <p className="muted">Not the status now.</p>
       <ol data-testid="eta-list">
         {etaRows(detail).map((r) => (
           <li key={r.segmentId} data-testid="eta-row">
@@ -56,12 +63,6 @@ export function FlightPanel({
           </li>
         ))}
       </ol>
-      <BriefingPanel
-        view={briefing.data}
-        pending={briefing.isPending}
-        error={briefing.isError}
-        extraFacts={allFacts}
-      />
       <QuestionBox key={`q-${f.id}`} flightId={f.id} extraFacts={allFacts} />
       {f.state === "scheduled" && f.status !== "green" && <AlternativesPanel key={`a-${f.id}`} flightId={f.id} />}
       <DecisionControls flightId={f.id} view={briefing.data} />

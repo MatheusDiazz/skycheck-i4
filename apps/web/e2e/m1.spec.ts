@@ -32,6 +32,9 @@ async function mockBackend(page: Page, freshness: { status: number; body?: unkno
   );
   await page.route("**/api/layers/corridor", (r) => r.fulfill({ json: corridorLayer }));
   await page.route("**/api/layers/entry_exit", (r) => r.fulfill({ json: entryExit }));
+  await page.route("**/api/replay", (r) =>
+    r.fulfill({ json: { mode: "live", date: null, now: new Date().toISOString(), speed: 1, available_dates: [] } }),
+  );
   await page.route("**/api/freshness", (r) =>
     r.fulfill({ status: freshness.status, json: freshness.body ?? { detail: "no cycle yet" } }),
   );

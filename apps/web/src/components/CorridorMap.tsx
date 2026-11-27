@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LngLatBounds, Map, NavigationControl, type GeoJSONSource } from "maplibre-gl";
+import { LngLatBounds, Map, NavigationControl, type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
 import { useLayer } from "../hooks/useLayer";
 import { allCoords, segmentIds, splitCorridor, ROUTES } from "../lib/corridorGeo";
 import { useCycle } from "../hooks/useCycle";
@@ -22,6 +22,11 @@ import { stormGeoJson, trafficGeoJson, visibleAircraft } from "../lib/traffic";
  * contributors (ODbL), schema by OpenMapTiles. Attribution comes in the style.
  */
 export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+/** Give the remote style this long before falling back to the local one (docs/decisions/0013). */
+export const STYLE_TIMEOUT_MS = 3000;
+/** VITE_OFFLINE=1 at build time, or ?offline=1 at runtime: never contact a tile server. */
+export const isOffline = (): boolean =>
+  import.meta.env.VITE_OFFLINE === "1" || new URLSearchParams(window.location.search).get("offline") === "1";
 /** [lng, lat]: central Florida, about 28.2 N, 81.6 W. */
 export const MAP_CENTER: [number, number] = [-81.6, 28.2];
 export const MAP_ZOOM = 8;
@@ -31,6 +36,19 @@ const COLORS: Color[] = ["green", "yellow", "red"];
 const WIDTH: Record<Color, number> = { green: 4, yellow: 5, red: 7 };
 const FONT = ["Noto Sans Regular"];
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+
+/**
+ * Fully local basemap: a flat background plus bundled glyphs (public/fonts), so every label
+ * and overlay renders with no network. Corridor, airspace and traffic come from our own API.
+ */
+export function localStyle(): StyleSpecification {
+  return {
+    version: 8,
+    glyphs: `${window.location.origin}/fonts/{fontstack}/{range}.pbf`,
+    sources: {},
+    layers: [{ id: "local-background", type: "background", paint: { "background-color": "#e9eef1" } }],
+  };
+}
 
 /** A heading-up arrow (points north before icon-rotate), drawn on a canvas. */
 function planeImage(fill: string): ImageData {
@@ -55,6 +73,7 @@ export function CorridorMap() {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
   const [ready, setReady] = useState(false);
+  const [styleGen, setStyleGen] = useState(0); // bumps when a new style re-installs the overlays
   const corridor = useLayer("corridor");
   const entryExit = useLayer("entry_exit");
   const layers = useUi((s) => s.layers);
@@ -80,16 +99,34 @@ export function CorridorMap() {
 
   useEffect(() => {
     if (!container.current) return;
+    const offline = isOffline();
     const map = new Map({
       container: container.current,
-      style: MAP_STYLE_URL,
+      style: offline ? localStyle() : MAP_STYLE_URL,
       center: MAP_CENTER,
       zoom: MAP_ZOOM,
       attributionControl: { compact: false },
     });
     mapRef.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    map.on("load", () => {
+    // The browser must work with no internet: if the remote style does not load in time
+    // (or errors), swap in a local style. Overlays are re-installed on every style.load.
+    let styleLoaded = false;
+    let usingLocal = offline;
+    const fallBackToLocal = () => {
+      if (usingLocal || mapRef.current !== map) return;
+      usingLocal = true;
+      map.setStyle(localStyle());
+    };
+    const timer = setTimeout(() => {
+      if (!styleLoaded) fallBackToLocal();
+    }, STYLE_TIMEOUT_MS);
+    map.on("error", () => {
+      if (!styleLoaded) fallBackToLocal();
+    });
+    map.on("style.load", () => {
+      styleLoaded = true;
+      if (map.getSource("segments")) return;
       map.addSource("segments", { type: "geojson", data: EMPTY });
       map.addSource("airports", { type: "geojson", data: EMPTY });
       map.addSource("entry_exit", { type: "geojson", data: EMPTY });
@@ -196,8 +233,10 @@ export function CorridorMap() {
         paint: { "text-color": "#1a202c", "text-halo-color": "#fff", "text-halo-width": 2 },
       });
       setReady(true);
+      setStyleGen((g) => g + 1);
     });
     return () => {
+      clearTimeout(timer);
       mapRef.current = null;
       map.remove();
     };
@@ -219,7 +258,7 @@ export function CorridorMap() {
       coords.forEach((c) => b.extend(c));
       map.fitBounds(b, { padding: 60, duration: 0 });
     }
-  }, [ready, colored, segments, airports, entryExit.data]);
+  }, [ready, styleGen, colored, segments, airports, entryExit.data]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -236,7 +275,7 @@ export function CorridorMap() {
     const b = new LngLatBounds(coords[0], coords[0]);
     coords.forEach((c) => b.extend(c));
     map.fitBounds(b, { padding: 80, duration: 600 });
-  }, [ready, flightSegs, segments]);
+  }, [ready, styleGen, flightSegs, segments]);
 
   const nowMs = cycleNow.dataUpdatedAt || 0;
   const aircraft = useMemo(
@@ -271,7 +310,7 @@ export function CorridorMap() {
     vis(["troutes-line"], layers.troutes);
     vis(["entry-exit-circle"], layers.entry_exit);
     vis(["segments-line-green", "segments-line-yellow", "segments-line-red", "segments-label", "airports-circle", "airports-label"], layers.corridor);
-  }, [ready, storm, traffic, airspace.data, troutes.data, layers]);
+  }, [ready, styleGen, storm, traffic, airspace.data, troutes.data, layers]);
 
   const failed = corridor.isError || entryExit.isError;
   return (

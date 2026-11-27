@@ -1,13 +1,13 @@
 :root { font-family: system-ui, sans-serif; color: #111; }
 html, body, #root { height: 100%; margin: 0; }
 .app { display: flex; flex-direction: column; height: 100%; }
-.banner { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; background: #1a1a1a; color: #ffd24d; text-align: center; padding: 6px 12px; font-weight: 600; font-size: 14px; }
+.banner { position: fixed; top: 0; left: 0; right: 0; z-index: 3000; background: #1a1a1a; color: #ffd24d; text-align: center; padding: 6px 12px; font-weight: 600; font-size: 14px; }
 .topbar { display: flex; align-items: center; gap: 16px; margin-top: 32px; padding: 8px 16px; border-bottom: 1px solid #ccc; }
 .topbar h1 { font-size: 18px; margin: 0; }
-.feeds { flex: 1; }
-@media (max-width: 1100px) { .topbar { flex-wrap: wrap; } }
-.feeds { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid; white-space: nowrap; }
+.topbar { flex-wrap: wrap; gap: 4px 16px; padding: 4px 16px; }
+/* chips take their own full-width row so they never squeeze the other controls into a tall column */
+.feeds { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 100%; order: 5; }
+.chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid; white-space: nowrap; }
 .chip-ok { color: #0b4f6c; border-color: #0b4f6c; background: #e6f3f8; }
 .chip-red { color: #fff; border-color: #a50026; background: #a50026; font-weight: 700; }
 .chip-time { font-weight: 400; }
@@ -21,7 +21,12 @@ html, body, #root { height: 100%; margin: 0; }
 .main { flex: 1; display: flex; min-height: 0; }
 .map-pane { flex: 1 1 0; min-width: 0; position: relative; }
 .map { position: absolute; inset: 0; }
-.side-pane { flex: 0 0 min(35%, 460px); min-width: 320px; overflow-y: auto; border-left: 1px solid #ccc; padding: 8px; box-sizing: border-box; }
+.side-pane { flex: 0 0 min(35%, 460px); min-width: 320px; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid #ccc; padding: 8px; box-sizing: border-box; }
+/* The queue and the flight panel scroll independently so the panel is never pushed off screen. */
+.side-queue { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+.side-queue.compact { flex: 0 0 auto; max-height: 30%; min-height: 96px; border-bottom: 1px solid #ccc; }
+.side-main { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+
 .color-chip { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 12px; font-weight: 600; border: 2px solid; background: #fff; }
 .color-green { border-color: #009e73; color: #00513c; }
 .color-yellow { border-color: #f0b400; color: #6b4e00; border-style: dashed; }
@@ -92,7 +97,7 @@ html, body, #root { height: 100%; margin: 0; }
 .time-slider [role="radio"] { padding: 4px 10px; border: 1px solid #555; background: #fff; cursor: pointer; }
 .time-slider [role="radio"][aria-checked="true"] { background: #0b5cad; color: #fff; font-weight: 700; }
 .time-slider [role="radio"]:focus-visible { outline: 3px solid #f0b400; outline-offset: 1px; }
-.replay-mode-badge { position: fixed; top: 0; right: 8px; z-index: 1001; background: #6a1b9a; color: #fff; padding: 6px 12px; font-weight: 700; font-size: 14px; border-radius: 0 0 4px 4px; }
+.replay-mode-badge { position: fixed; top: 0; right: 8px; z-index: 3001; background: #6a1b9a; color: #fff; padding: 6px 12px; font-weight: 700; font-size: 14px; border-radius: 0 0 4px 4px; }
 .replay-picker { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .view-tabs { display: flex; gap: 4px; padding: 4px 16px; border-bottom: 1px solid #ccc; }
 .view-tabs button[aria-selected="true"] { font-weight: 700; border-bottom: 3px solid #1a1a1a; }
