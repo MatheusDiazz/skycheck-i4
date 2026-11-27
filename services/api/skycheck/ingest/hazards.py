@@ -141,7 +141,7 @@ def _parse_one(rec: RawRecord) -> tuple[HazardArea | None, str | None]:
         return None, f"{rec.ref}: geometry is not a valid polygon"
     area = HazardArea(
         id=_area_id(rec),
-        feed=rec.feed,  # type: ignore[arg-type]  # cwa | gairmet only (caller filters)
+        feed=rec.feed,
         hazard=hazard,
         geometry=geometry,
         valid_from=start,

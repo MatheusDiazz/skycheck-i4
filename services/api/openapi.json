@@ -1763,6 +1763,49 @@
           "public"
         ]
       }
+    },
+    "/api/raw/{ref}": {
+      "get": {
+        "description": "The original record behind a fact (evidence), from the latest cycle.",
+        "operationId": "raw_record_api_raw__ref__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RawRecordOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Raw Record",
+        "tags": [
+          "public"
+        ]
+      }
     }
   }
 }

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,6 +14,7 @@ from skycheck.api.main import create_app
 from skycheck.clock import FixedClock
 from skycheck.config import REPO_ROOT, Settings
 from skycheck.contracts import CycleResult, FeedName, SegmentStatus
+from skycheck.core import fact_ids
 from skycheck.cycle import (
     WEATHER_FEEDS,
     load_segment_lines,
@@ -22,21 +22,18 @@ from skycheck.cycle import (
     reage_result,
     run_cycle,
 )
-from skycheck.core import fact_ids
 from skycheck.ingest import aviationweather
 from skycheck.ingest.hazards import normalize_hazard, parse_hazards
 from skycheck.ingest.raw import RawFetch
 from skycheck.ingest.source import RawRecord
 from skycheck.ingest.sources import ReplaySource
 from skycheck.store.cycle_store import MemoryCycleStore
-from tests.fake_rules import rules_module  # noqa: F401  (fixture)
 from tests.test_cycle import NOW, SEGMENTS, STATIONS, FakeSource, metar
 
 DATA = REPO_ROOT / "data"
 FIX = DATA / "fixtures" / "recordings"
 AT = datetime(2026, 11, 26, 8, 0, tzinfo=UTC)
 ALL_SEGMENTS = {s.segment_id for s in SEGMENTS}
-pytestmark = pytest.mark.usefixtures("rules_module")
 
 
 # ------------------------------------------------------------------ hazards
@@ -116,8 +113,8 @@ def test_gairmet_snapshot_window_is_half_open_three_hours() -> None:
     r = rec("gairmet", "gairmet:IFR:d1", f)
     assert parse_hazards([r], datetime(2026, 11, 26, 8, 59, tzinfo=UTC)).areas == []
     (a,) = parse_hazards([r], datetime(2026, 11, 26, 9, 0, tzinfo=UTC)).areas
-    assert a.hazard == "ifr" and a.id == "IFR-d1" and a.valid_to == a.valid_from + timedelta(
-        hours=3
+    assert (
+        a.hazard == "ifr" and a.id == "IFR-d1" and a.valid_to == a.valid_from + timedelta(hours=3)
     )
     assert parse_hazards([r], datetime(2026, 11, 26, 11, 59, tzinfo=UTC)).areas
     assert parse_hazards([r], datetime(2026, 11, 26, 12, 0, tzinfo=UTC)).areas == []
@@ -344,7 +341,7 @@ def test_rules_module_missing_means_red_everywhere(monkeypatch: pytest.MonkeyPat
 def test_a_segment_whose_evaluation_raises_is_red_and_the_rest_survive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import skycheck.core.rules as rules  # the real module or the stand-in
+    import skycheck.core.rules as rules
 
     real = rules.evaluate_segment
 
@@ -397,7 +394,16 @@ def assert_fact_integrity(res: CycleResult) -> None:
 
 @pytest.mark.parametrize(
     "disable",
-    [(), ("metar",), ("cwa",), ("gairmet",), ("taf",), ("pirep",), ("KLAL", "KGIF", "KBOW"), ("KMCO",)],
+    [
+        (),
+        ("metar",),
+        ("cwa",),
+        ("gairmet",),
+        ("taf",),
+        ("pirep",),
+        ("KLAL", "KGIF", "KBOW"),
+        ("KMCO",),
+    ],
 )
 def test_every_fact_id_in_every_hit_exists(disable: tuple[str, ...]) -> None:
     res = replay_cycle(disable=disable)
@@ -477,7 +483,9 @@ def test_corridor_reader_clock_behind_the_writer_is_red() -> None:
 
 def test_segment_without_a_status_is_served_red_no_data() -> None:
     res = replay_cycle().model_copy(update={"written_at": NOW})
-    res = res.model_copy(update={"statuses": [s for s in res.statuses if s.segment_id != "LAL-TPA"]})
+    res = res.model_copy(
+        update={"statuses": [s for s in res.statuses if s.segment_id != "LAL-TPA"]}
+    )
     body = CycleResult.model_validate(make_api(res, NOW).get("/api/corridor").json())
     statuses = by_id(body)
     assert set(statuses) == ALL_SEGMENTS
@@ -490,7 +498,6 @@ def test_reage_result_is_pure() -> None:
     res = replay_cycle().model_copy(update={"written_at": NOW})
     assert reage_result(res, NOW) is res
     assert reage_result(res, NOW + timedelta(hours=1)) is not res
-    assert all(s.color != "red" or True for s in res.statuses)  # original untouched
 
 
 def test_raw_endpoint_returns_the_original_record() -> None:
@@ -518,7 +525,3 @@ def test_every_raw_ref_of_a_fact_is_fetchable() -> None:
     assert refs
     for ref in refs:
         assert client.get(f"/api/raw/{ref}").status_code == 200
-
-
-def test_helpers_are_importable() -> None:
-    _: Callable[..., Any] = run_cycle

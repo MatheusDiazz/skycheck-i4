@@ -20,7 +20,8 @@ from skycheck.contracts import Fact, HazardArea, RawRecordOut, SegmentStatus, St
 from skycheck.core import fact_ids
 from skycheck.ingest.source import RawRecord
 
-_FRESH_ID = re.compile(r"^F-FRESH-(?P<subject>[A-Z0-9_]+)-\d{12}$")
+_FRESH_ID = re.compile(r"^F-FRESH-(?P<subject>[A-Z0-9_-]+)-\d{12}$")
+_PRED_ID = re.compile(r"^F-PRED-[A-Z0-9_-]+-\d{12}$")
 
 
 def _hhmm(t: datetime) -> str:
@@ -116,6 +117,28 @@ def freshness_fact(
     )
 
 
+def prediction_fact(fact_id: str, st: SegmentStatus) -> Fact:
+    """What the forecast model said (or that there is none yet) for one segment."""
+    values: dict[str, float | str] = {}
+    if st.p_below_limits is None:
+        text = f"no forecast model result for {st.segment_id} at {_hhmm(st.valid_at)}"
+    else:
+        values["p_below_limits"] = st.p_below_limits
+        text = (
+            f"forecast chance of below-limits weather on {st.segment_id}: {st.p_below_limits:.0%}"
+        )
+    return Fact(
+        id=fact_id,
+        kind="prediction",
+        text=text,
+        values=values,
+        source="SkyCheck weather model" if values else "SkyCheck (no model loaded)",
+        observed_at=st.valid_at,
+        raw_ref=None,
+        sim=False,
+    )
+
+
 def freshness_subjects(
     valid_at: datetime,
     stations: Iterable[StationObs],
@@ -171,6 +194,11 @@ def build_facts(
                 by_icao.get(subject),
                 failed_feeds.get(subject.lower()),
             )
+    for st in statuses:
+        for hit in st.hits:
+            for fid in hit.fact_ids:
+                if _PRED_ID.match(fid) and fid not in facts:
+                    facts[fid] = prediction_fact(fid, st)
     raw: dict[str, RawRecordOut] = {}
     for f in facts.values():
         rec = records.get(f.raw_ref) if f.raw_ref else None
@@ -181,7 +209,9 @@ def build_facts(
     return [facts[k] for k in sorted(facts)], [raw[k] for k in sorted(raw)]
 
 
-def dangling_fact_ids(statuses: Iterable[SegmentStatus], facts: Iterable[Fact]) -> dict[str, set[str]]:
+def dangling_fact_ids(
+    statuses: Iterable[SegmentStatus], facts: Iterable[Fact]
+) -> dict[str, set[str]]:
     """segment_id -> ids its hits cite that are not in `facts` (must be empty)."""
     known = {f.id for f in facts}
     bad: dict[str, set[str]] = {}

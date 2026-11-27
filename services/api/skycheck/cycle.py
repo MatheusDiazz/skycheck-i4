@@ -367,10 +367,10 @@ def run_cycle(
     hazards, results = _hazards(results, now)
     feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
-    failed = {f: (results[f].error or "feed failed") for f in WEATHER_FEEDS if not results[f].ok}
-    statuses = _evaluate_segments(
-        segments, stations, hazards, frozenset(failed), now, corridor_dir
-    )
+    failed: dict[str, str] = {
+        f: (results[f].error or "feed failed") for f in WEATHER_FEEDS if not results[f].ok
+    }
+    statuses = _evaluate_segments(segments, stations, hazards, frozenset(failed), now, corridor_dir)
     records: dict[str, RawRecord] = {
         r.ref: r for feed in ("metar", "cwa", "gairmet") for r in results[feed].records
     }

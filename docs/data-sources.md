@@ -150,3 +150,14 @@ Not used: the SFO operations, charges, utilities, noise and gate data; Bay Area 
 - **OpenSky anonymous:** `states/all` for the bbox returns HTTP 200 with `X-Rate-Limit-Remaining` (398 on the first call). An OAuth2 call was not made (no credentials in this session). The 429 header `X-Rate-Limit-Retry-After-Seconds` comes from OpenSky's docs and is **UNVERIFIED** here; the client also honors the standard `Retry-After`. A 3 a.m. snapshot had only 2-3 aircraft, so "no aircraft" (`states: null`) is treated as a feed failure.
 - **Recording layout:** `<out>/YYYY-MM-DD/<feed>/<HHMMSS>Z.json.gz`, gzip'd JSON `{feed,url,fetched_at,ok,http_status,error,content_type,payload}`. A full weather+traffic round is about 32 KB gzipped at night. Weather every 5 min costs 5 requests per cycle (limit 100/min).
 - **OpenSky budget in the recorder:** the traffic interval is raised to `86400 / daily_credits` seconds (216 s anonymous, 21.6 s registered), so `--traffic-interval 60` is only honored with credentials.
+
+## CWA, G-AIRMET and TAF parsing (M2)
+
+Code: `services/api/skycheck/ingest/hazards.py` (areas) and `aviationweather.parse_taf` (records).
+
+- **G-AIRMET** (verified on the recorded 2026-11-26 payload): GeoJSON features with `properties.hazard` (IFR, MT_OBSC, TURB-HI, TURB-LO, ICE, LLWS, SFC_WND, FZLVL, M_FZLVL), `issueTime`, `validTime`, `forecast`. Each feature is a snapshot valid **at** `validTime`. Snapshots are 3 h apart, so SkyCheck treats one as in force on `[validTime, validTime + 3 h)`. FZLVL/M_FZLVL are LineStrings (level lines) and are skipped on purpose. Hazards normalize to `ifr` (IFR, MT_OBSC), `turb` (TURB-*), `ice`, and others lowercase. There is no thunderstorm G-AIRMET.
+- **CWA**: property names are **still UNVERIFIED** (no active CWA in any recording). The parser accepts `hazard`, `validTimeFrom`, `validTimeTo` (epoch seconds or ISO). A CWA without a hazard name counts as `ts` (we query `hazard=ts`). One without times counts as in force. Both choices are the cautious ones. Verify against a live CWA when one is issued.
+- **Fail-safe:** a CWA/G-AIRMET record whose geometry is not a valid Polygon/MultiPolygon (other than the FZLVL lines) marks that **feed** failed, so every segment is red `NO_DATA`. A dropped storm polygon would look like "no storm".
+- Only areas in force at the cycle time whose bounding box overlaps the corridor box (27.5,-82.8,28.9,-80.4) plus 0.5 degrees are kept (`CycleResult.hazards`).
+- **TAF**: `taf:ICAO:YYYYmmddHHMMZ` records keep the whole JSON (`rawTAF`, `fcsts[]`). M2 colors do not use TAF, but a failed TAF feed is red `NO_DATA` (rule 2: a feed fails).
+- Raw evidence: every METAR/CWA/G-AIRMET record a fact cites is copied into `CycleResult.raw` and served by `GET /api/raw/{ref}`.
