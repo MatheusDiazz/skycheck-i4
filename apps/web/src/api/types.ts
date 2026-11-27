@@ -45,7 +45,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Corridor */
+        /**
+         * Corridor
+         * @description `at`: minutes 0..180 or an ISO time: the slider horizon (statuses replaced).
+         */
         get: operations["corridor_api_corridor_get"];
         put?: never;
         post?: never;
