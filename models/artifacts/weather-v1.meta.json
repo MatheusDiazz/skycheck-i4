@@ -1,0 +1,306 @@
+{
+  "best_iteration": {
+    "ceiling": 118,
+    "main": 155,
+    "ts": 72,
+    "vis": 233
+  },
+  "cause": "argmax of three auxiliary classifiers (ts, vis, ceiling)",
+  "data": {
+    "file": "asos_metar_20241101_20261101.csv",
+    "first": "2024-11-01T00:15:00+00:00",
+    "gcs": "gs://skycheck-i4-4311-skycheck/raw/iem/asos_metar_20241101_20261101.csv",
+    "last": "2026-10-31T23:56:00+00:00",
+    "manifest_sha256": "cb97d89a0c060004aa1ec36380cd9aea6febaa6d0f468c4245a3e6d54663b844",
+    "parse_errors": 1,
+    "rows": 214186,
+    "sha256": "cb97d89a0c060004aa1ec36380cd9aea6febaa6d0f468c4245a3e6d54663b844"
+  },
+  "feature_set_version": 1,
+  "features": [
+    "obs_age_min",
+    "n_obs_1h",
+    "n_obs_3h",
+    "vis_now",
+    "ceil_now",
+    "vis_min_1h",
+    "vis_min_3h",
+    "ceil_min_1h",
+    "ceil_min_3h",
+    "vis_d1h",
+    "vis_d2h",
+    "vis_d3h",
+    "ceil_d1h",
+    "ceil_d2h",
+    "ceil_d3h",
+    "temp_now",
+    "dew_now",
+    "spread_now",
+    "spread_d1h",
+    "spread_d3h",
+    "temp_d1h",
+    "wind_spd",
+    "wind_gust",
+    "wind_sin",
+    "wind_cos",
+    "gust_max_1h",
+    "alt_now",
+    "alt_d1h",
+    "alt_d3h",
+    "ts_now",
+    "vcts_now",
+    "ts_1h",
+    "ts_3h",
+    "vcts_1h",
+    "vcts_3h",
+    "cbtcu_1h",
+    "cbtcu_3h",
+    "precip_1h",
+    "showers_3h",
+    "obscur_now",
+    "min_since_ts",
+    "nbr_ts_w1h",
+    "nbr_ts_w3h",
+    "nbr_ts_any_1h",
+    "nbr_ts_any_3h",
+    "nbr_ts_nearest_km",
+    "nbr_cbtcu_any_1h",
+    "nbr_vis_min_1h",
+    "nbr_vis_w1h",
+    "nbr_ceil_min_1h",
+    "lead_h",
+    "hour_sin",
+    "hour_cos",
+    "target_hour_sin",
+    "target_hour_cos",
+    "doy_sin",
+    "doy_cos",
+    "month",
+    "st_KBOW",
+    "st_KGIF",
+    "st_KISM",
+    "st_KLAL",
+    "st_KMCO",
+    "st_KMLB",
+    "st_KORL",
+    "st_KTIX",
+    "st_KTPA"
+  ],
+  "files": {
+    "cause_ceiling": {
+      "bytes": 195474,
+      "name": "weather-v1.cause-ceiling.ubj",
+      "sha256": "4af9f6e34e6ac5e401ec8d3f57934236d9450c95099c26658c7b61c83d1a401c"
+    },
+    "cause_ts": {
+      "bytes": 116654,
+      "name": "weather-v1.cause-ts.ubj",
+      "sha256": "db81daa91b617272a9c5b114dc67d0d3f5aa95cceac6ae6f7dae34effe0e9fe8"
+    },
+    "cause_vis": {
+      "bytes": 367611,
+      "name": "weather-v1.cause-vis.ubj",
+      "sha256": "9ca1e7d1591972bbb28030e03ec9c8c6f116cf7d8dca618a0a464eb712b33df8"
+    },
+    "main": {
+      "bytes": 619909,
+      "name": "weather-v1.ubj",
+      "sha256": "2ea6417886fe1ba3c61e71872fd473ea05779ad9241e6ea6f9dac2e987a1af00"
+    }
+  },
+  "gcs_path": "gs://skycheck-i4-4311-skycheck/models/weather-v1/",
+  "grid_min": 30.0,
+  "kind": "xgboost binary:logistic, one pooled model with lead_h as a feature",
+  "label": "below limits at t+lead: vis < VIS_MIN or ceiling < CEIL_MIN or TS/VCTS (skycheck.core.thresholds); state = newest report <= t+lead within METAR_MAX_AGE; rows whose state is missing vis/sky are excluded",
+  "lead_interpolation": "between trained leads: max of the two bracketing leads",
+  "leads_h": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "lookback_h": 6.0,
+  "model": "weather-v1",
+  "neighbor_radius_km": 150.0,
+  "operating_threshold": {
+    "name": "P_BELOW_YELLOW",
+    "source": "SkyCheck spec",
+    "value": 0.3
+  },
+  "params": {
+    "cause": {
+      "colsample_bytree": 0.8,
+      "eta": 0.1,
+      "eval_metric": [
+        "aucpr",
+        "logloss"
+      ],
+      "lambda": 1.0,
+      "max_depth": 4,
+      "min_child_weight": 5,
+      "nthread": 4,
+      "objective": "binary:logistic",
+      "seed": 42,
+      "subsample": 0.8,
+      "tree_method": "hist"
+    },
+    "main": {
+      "colsample_bytree": 0.8,
+      "eta": 0.05,
+      "eval_metric": [
+        "aucpr",
+        "logloss"
+      ],
+      "lambda": 1.0,
+      "max_depth": 6,
+      "min_child_weight": 5,
+      "nthread": 4,
+      "objective": "binary:logistic",
+      "seed": 42,
+      "subsample": 0.8,
+      "tree_method": "hist"
+    }
+  },
+  "red_threshold": {
+    "source": "TEAM DEMO SETTING",
+    "value": 0.6
+  },
+  "seed": 42,
+  "set_sizes": {
+    "train": 823130,
+    "val": 100065
+  },
+  "source_label": "SkyCheck weather model v1",
+  "split_rule": "by target time, [start, end); test never used for any choice",
+  "splits": {
+    "test": [
+      "2026-06-01",
+      "2026-11-01"
+    ],
+    "train": [
+      "2024-11-01",
+      "2026-04-01"
+    ],
+    "val": [
+      "2026-04-01",
+      "2026-06-01"
+    ]
+  },
+  "station_coords": {
+    "KBOW": [
+      27.9434,
+      -81.7834
+    ],
+    "KGIF": [
+      28.0629,
+      -81.7533
+    ],
+    "KISM": [
+      28.29,
+      -81.44
+    ],
+    "KLAL": [
+      27.9889,
+      -82.0186
+    ],
+    "KMCO": [
+      28.4294,
+      -81.309
+    ],
+    "KMLB": [
+      28.1028,
+      -80.6453
+    ],
+    "KORL": [
+      28.5455,
+      -81.3329
+    ],
+    "KTIX": [
+      28.5148,
+      -80.7992
+    ],
+    "KTPA": [
+      27.9619,
+      -82.5403
+    ]
+  },
+  "stations": [
+    "KBOW",
+    "KGIF",
+    "KISM",
+    "KLAL",
+    "KMCO",
+    "KMLB",
+    "KORL",
+    "KTIX",
+    "KTPA"
+  ],
+  "top_features_total_gain": [
+    [
+      "ceil_now",
+      641222.5
+    ],
+    [
+      "ceil_min_1h",
+      164407.2
+    ],
+    [
+      "nbr_ceil_min_1h",
+      147287.7
+    ],
+    [
+      "min_since_ts",
+      143393.8
+    ],
+    [
+      "lead_h",
+      138014.7
+    ],
+    [
+      "vis_now",
+      45861.7
+    ],
+    [
+      "spread_now",
+      44261.1
+    ],
+    [
+      "target_hour_cos",
+      40437.8
+    ],
+    [
+      "temp_now",
+      37780.4
+    ],
+    [
+      "nbr_cbtcu_any_1h",
+      34775.5
+    ],
+    [
+      "dew_now",
+      34642.0
+    ],
+    [
+      "doy_cos",
+      30781.9
+    ],
+    [
+      "nbr_vis_w1h",
+      25646.2
+    ],
+    [
+      "hour_cos",
+      23188.4
+    ],
+    [
+      "nbr_ts_nearest_km",
+      22240.2
+    ]
+  ],
+  "version": 1,
+  "versions": {
+    "numpy": "2.5.5",
+    "python": "3.12.12",
+    "xgboost": "3.4.1"
+  }
+}
