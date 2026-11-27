@@ -29,7 +29,7 @@ from skycheck.ingest.aviationweather import STATIONS, AviationWeatherClient
 from skycheck.ingest.opensky import OpenSkyClient
 from skycheck.ingest.parse import parse_raw
 from skycheck.ingest.raw import RawFetch
-from skycheck.ingest.source import FeedResult, RawRecord
+from skycheck.ingest.source import FeedResult, RawRecord, TrafficHistory
 from skycheck.ingest.storage import Storage, decode, open_storage, parse_key
 
 LOG = logging.getLogger(__name__)
@@ -224,6 +224,13 @@ class LiveSource(_Switches):
         self._cache[feed] = (now, result)
         return self._apply(result)
 
+    def traffic_history(self, at: datetime, span_s: float) -> TrafficHistory:
+        """Live: the worker is stateless, so history is just the current snapshot (the cycle adds
+        the previous CycleResult's positions). `at` and `span_s` are ignored."""
+        del span_s
+        res = self.fetch("traffic", at)
+        return TrafficHistory(snapshots=[res] if res.ok else [])
+
 
 class ReplaySource(_Switches):
     """Reads recordings written by `ingest/recorder.py` (local directory or gs:// URI)."""
@@ -322,6 +329,32 @@ class ReplaySource(_Switches):
                 error=f"{feed}: unreadable recording {key}: {type(exc).__name__}",
             )
         return self._apply(result)
+
+    def traffic_history(self, at: datetime, span_s: float) -> TrafficHistory:
+        """Recorded traffic snapshots in [at - span_s, at], oldest first. Unreadable ones are
+        skipped (the newest snapshot's own health is judged by `fetch`, not here)."""
+        if at.tzinfo is None:
+            raise ValueError("`at` must be timezone-aware")
+        if "traffic" in self.disabled_feeds:
+            return TrafficHistory(snapshots=[])
+        at = at.astimezone(UTC)
+        lo = at - timedelta(seconds=span_s)
+        keys: list[tuple[datetime, str]] = []
+        for day in {at, lo}:
+            keys += [k for k in self._keys(f"{day:%Y-%m-%d}", "traffic") if lo <= k[0] <= at]
+        out: list[FeedResult] = []
+        origin: str | None = None
+        for _, key in sorted(set(keys)):
+            try:
+                raw = self._load(key)
+                res = parse_raw(raw)
+            except Exception:
+                LOG.exception("replay of traffic history %s failed", key)
+                continue
+            if res.ok:
+                out.append(res)
+                origin = raw.url
+        return TrafficHistory(snapshots=out, origin_url=origin)
 
 
 def make_client(user_agent: str) -> httpx.Client:

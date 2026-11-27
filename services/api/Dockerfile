@@ -3,7 +3,7 @@
 #   docker build -f services/api/Dockerfile -t skycheck .
 # Layout inside the image mirrors the repo (config.py derives REPO_ROOT = /app):
 #   /app/services/api/skycheck/...   /app/data/corridor   /app/data/fixtures (incl. demo-day)
-#   /app/models/artifacts/weather-v1* (only the weather-v1 files pass the .dockerignore)
+#   /app/models/artifacts/{weather,trajectory}-v1* (only these pass the .dockerignore)
 # python:3.12-slim (multi-arch index digest, resolved 2026-11-26; bump deliberately)
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
@@ -26,7 +26,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY services/api/skycheck ./skycheck
 COPY data/corridor /app/data/corridor
 COPY data/fixtures /app/data/fixtures
-# The committed weather model (ml/weather_model.py loads /app/models/artifacts/weather-v1*).
+# The committed models: weather-v1* (ml/weather_model.py) and trajectory-v1* (ingest/traffic.py).
 COPY models/artifacts /app/models/artifacts
 RUN uv sync --frozen --no-dev
 

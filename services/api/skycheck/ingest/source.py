@@ -42,6 +42,18 @@ class FeedResult:
             raise ValueError("a failed FeedResult must say why (error)")
 
 
+@dataclass(frozen=True)
+class TrafficHistory:
+    """The traffic snapshots a track is built from (oldest first, newest <= `at`).
+
+    `origin_url` is the URL the newest snapshot was fetched from (replay: the recording's
+    own marker, e.g. `archive:adsb.lol/...`); None when the source cannot tell (live).
+    """
+
+    snapshots: list[FeedResult]
+    origin_url: str | None = None
+
+
 class Source(Protocol):
     def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
         """Latest records for `feed` as of `at` (from the injected Clock)."""

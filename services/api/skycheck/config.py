@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     # Weather model #1 artifact stem (`.../weather-v1`); None = models/artifacts/weather-v1.
     weather_model_path: Path | None = None
+    # Trajectory model #3 artifact stem; None = models/artifacts/trajectory-v1.
+    trajectory_model_path: Path | None = None
 
     # Gemini (hackathon requirement)
     llm_provider: Literal["gemini", "mock"] = "mock"

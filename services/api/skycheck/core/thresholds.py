@@ -64,6 +64,9 @@ FEED_FETCH_MAX_AGE = Threshold(15, "min", TEAM)  # = 3 missed 5-min cycles
 # the tolerance clamp to 0, anything beyond counts as stale.
 FUTURE_AGE_TOLERANCE = Threshold(5, "s", TEAM)  # clock jitter; beyond this, future = stale
 FUTURE_AGE_TOLERANCE_S = float(FUTURE_AGE_TOLERANCE.value)
+# A traffic snapshot older than this (but within TRAFFIC_MAX_AGE) is a coverage gap: yellow
+# TRAFFIC_COVERAGE_GAP, not red (AGENTS.md rule 2: "a partial coverage gap is yellow").
+TRAFFIC_GAP_AGE = Threshold(120, "s", TEAM)
 # Replay: a recording older than this before `at` counts as an outage.
 REPLAY_MAX_GAP_WEATHER = Threshold(30, "min", TEAM)
 REPLAY_MAX_GAP_TRAFFIC = Threshold(300, "s", TEAM)  # recorder polls traffic every 60 s
@@ -73,6 +76,11 @@ ALERT_LATERAL = Threshold(1.0, "mi", TEAM)
 ALERT_VERTICAL = Threshold(500, "ft", TEAM)
 TRAFFIC_LOOKAHEAD_MIN = Threshold(2, "min", SPEC)
 TRAFFIC_LOOKAHEAD_MAX = Threshold(10, "min", SPEC)
+
+# --- traffic layer (M6): which aircraft are drawn and how much history a track keeps ---
+TRAFFIC_MAX_ALT_FT = Threshold(10000, "ft", TEAM)  # above this: not air-taxi relevant, dropped
+TRAFFIC_MAX_TRACKS = Threshold(300, "tracks", TEAM)  # payload bound (nearest the corridor first)
+TRAFFIC_HISTORY_S = Threshold(360, "s", TEAM)  # fixes kept per track (6 min, model lookback)
 
 # --- aircraft envelope (timing math) ---
 CRUISE_MPH_MIN = Threshold(120, "mph", FDOT_P3)

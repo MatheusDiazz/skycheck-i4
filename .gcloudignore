@@ -20,6 +20,7 @@ data/cache
 data/recordings
 models/artifacts/*
 !models/artifacts/weather-v1*
+!models/artifacts/trajectory-v1*
 **/*.pem
 **/*service-account*.json
 **/credentials.json

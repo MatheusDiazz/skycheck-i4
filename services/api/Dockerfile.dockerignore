@@ -26,6 +26,7 @@ models/*
 !models/artifacts
 models/artifacts/*
 !models/artifacts/weather-v1*
+!models/artifacts/trajectory-v1*
 infra
 .github
 data/raw

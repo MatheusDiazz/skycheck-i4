@@ -9,6 +9,8 @@ Retry-After has passed.
 
 Never returns an empty success: `states: null` (no aircraft at all in a busy Florida bbox) is
 treated as a feed failure so traffic goes red NO_DATA instead of looking like "empty sky".
+HTTP 429 gives `rate limited, retry after N s` (N from Retry-After or
+X-Rate-Limit-Retry-After-Seconds); calls stay paused until then.
 """
 
 from __future__ import annotations
@@ -105,6 +107,17 @@ class OpenSkyClient:
             return None, "opensky: token response malformed"
         return self._token, None
 
+    def _rate_limited(self, raw: RawFetch, now: datetime) -> RawFetch:
+        """A 429 (or the gate after one) is reported as "rate limited, retry after N s": never a
+        crash, never an empty success (traffic then goes red NO_DATA downstream)."""
+        until = self._http.blocked_until
+        if raw.ok or until is None or until <= now:
+            return raw
+        if raw.http_status != 429 and "backing off after 429" not in (raw.error or ""):
+            return raw
+        wait = round((until - now).total_seconds())
+        return failed("traffic", raw.url, now, f"rate limited, retry after {wait} s", 429)
+
     def fetch(self) -> RawFetch:
         now = self._clock.now()
         south, west, north, east = BBOX
@@ -139,6 +152,7 @@ class OpenSkyClient:
             raw = self._http.get(
                 "traffic", STATES_URL, params, {"Authorization": f"Bearer {token}"}
             )
+        raw = self._rate_limited(raw, now)
         remaining = self._http.last_headers.get("x-rate-limit-remaining")
         if remaining is not None:
             try:

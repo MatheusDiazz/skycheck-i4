@@ -46,6 +46,7 @@ from skycheck.contracts import (
     SegmentInfo,
     SegmentStatus,
     StationObs,
+    TrafficTrack,
     worst,
 )
 from skycheck.core import fact_ids
@@ -60,7 +61,9 @@ from skycheck.forecast import (
 from skycheck.ingest.facts_basic import build_facts, dangling_fact_ids
 from skycheck.ingest.hazards import in_force, parse_hazards
 from skycheck.ingest.obs import latest_obs, missing_obs
-from skycheck.ingest.source import FeedResult, RawRecord, Source
+from skycheck.ingest.source import FeedResult, RawRecord, Source, TrafficHistory
+from skycheck.ingest.traffic import build_tracks, traffic_label, trajectory_predictor
+from skycheck.sim.positions import sim_tracks
 from skycheck.sim.schedule import PlannedFlight, build_schedule, load_corridor, sim_day
 
 LOG = logging.getLogger(__name__)
@@ -157,19 +160,36 @@ def no_data_status(
 
 
 def traffic_down_hits(feeds: list[FeedStatus], now: datetime) -> tuple[list[RuleHit], str | None]:
-    """Red NO_DATA for traffic when the feed is down or older than TRAFFIC_MAX_AGE (rule 2).
+    """Traffic hits that come from the FEED itself (the same on every segment).
 
-    Until M6 produces real traffic hits nothing else goes in `traffic_hits`: a healthy feed
-    adds no hit. Returns (hits, error text for the freshness fact).
+    - down or older than TRAFFIC_MAX_AGE: red NO_DATA (rule 2);
+    - healthy but older than TRAFFIC_GAP_AGE: yellow TRAFFIC_COVERAGE_GAP ("gap in traffic
+      coverage", AGENTS.md rule 2: a partial coverage gap is yellow);
+    - otherwise none. Hits from aircraft near a segment come from `traffic_hits_for`.
+
+    Returns (hits, error text for the freshness fact).
     """
     fs = next((f for f in feeds if f.feed == "traffic"), None)
     if fs is not None and fs.ok and not fs.stale:
-        return [], None
+        age = fs.age_s or 0.0
+        if age <= th.TRAFFIC_GAP_AGE.value:
+            return [], None
+        err = f"gap in traffic coverage: newest snapshot {round(age)} s old"
+        gap = RuleHit(
+            rule_id="TRAFFIC_COVERAGE_GAP",
+            color="yellow",
+            message=err,
+            observed=round(age),
+            threshold=th.TRAFFIC_GAP_AGE.value,
+            threshold_source=th.TRAFFIC_GAP_AGE.source,
+            fact_ids=[fact_ids.freshness("traffic", now)],
+        )
+        return [gap], err
     if fs is None or not fs.ok:
         msg, err = "traffic feed down", (fs.error if fs else None) or "traffic feed down"
     else:
-        age = f"{round((fs.age_s or 0) / 60)} min old"
-        msg, err = f"traffic data too old ({age})", f"traffic data {age}"
+        age_txt = f"{round((fs.age_s or 0) / 60)} min old"
+        msg, err = f"traffic data too old ({age_txt})", f"traffic data {age_txt}"
     hit = RuleHit(
         rule_id="NO_DATA",
         color="red",
@@ -182,6 +202,28 @@ def traffic_down_hits(feeds: list[FeedStatus], now: datetime) -> tuple[list[Rule
     return [hit], err
 
 
+def traffic_hits_for(
+    segment_id: str,
+    tracks: list[TrafficTrack],
+    flights: list[PlannedFlight],
+    now: datetime,
+) -> list[RuleHit]:
+    """HOOK for core/conflict.py: hits from aircraft near this segment (TRAFFIC_NEAR /
+    TRAFFIC_IN_ZONE). Returns [] until the conflict lane wires it; feed-level hits (down,
+    stale, coverage gap) are `traffic_down_hits` and always apply."""
+    del segment_id, tracks, flights, now
+    return []
+
+
+def compute_conflicts(
+    tracks: list[TrafficTrack], flights: list[PlannedFlight], now: datetime
+) -> list[Any]:
+    """HOOK for core/conflict.py: conflicts between `tracks` and SIM `flights` at `now`.
+    Returns [] until the conflict lane wires it (no contract field carries them yet)."""
+    del tracks, flights, now
+    return []
+
+
 def _evaluate_segments(
     segments: list[SegmentInfo],
     stations: list[StationObs],
@@ -191,6 +233,7 @@ def _evaluate_segments(
     data_dir: Path,
     traffic_hits: list[RuleHit] | None = None,
     predict: Callable[[str, datetime], Forecast] | None = None,
+    segment_traffic_hits: Callable[[str], list[RuleHit]] | None = None,
 ) -> list[SegmentStatus]:
     """Code-decided colors. Anything that goes wrong is red NO_DATA for that segment."""
     rules: Any = None
@@ -227,7 +270,10 @@ def _evaluate_segments(
                     failed_feeds=failed_feeds,
                     p_below_limits=fc.p_below_limits,  # None -> NO_PREDICTION (at best yellow)
                     prediction_cause=fc.cause,
-                    traffic_hits=traffic_hits or [],
+                    traffic_hits=[
+                        *(traffic_hits or []),
+                        *(segment_traffic_hits(info.segment_id) if segment_traffic_hits else []),
+                    ],
                 )
             )
             if status.segment_id != info.segment_id:
@@ -849,6 +895,72 @@ def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
     return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
 
 
+def _with_coords(stations: list[StationObs], data_dir: Path) -> list[StationObs]:
+    """Station positions for the map markers. Unreadable corridor data leaves them None."""
+    try:
+        coords = load_station_coords(data_dir)
+    except Exception:
+        LOG.exception("station coordinates unavailable")
+        return stations
+    return [
+        s.model_copy(update={"lat": coords[s.icao][0], "lon": coords[s.icao][1]})
+        if s.icao in coords
+        else s
+        for s in stations
+    ]
+
+
+def _traffic_layer(
+    source: Source,
+    result: FeedResult,
+    previous: CycleResult | None,
+    now: datetime,
+    source_kind: Literal["live", "replay"],
+    data_dir: Path,
+) -> tuple[list[TrafficTrack], str | None, list[PlannedFlight]]:
+    """(tracks, label, SIM schedule). Observed tracks only when the traffic feed is ok (a failed
+    feed is red NO_DATA elsewhere, never an empty layer that looks like "no traffic"). SIM taxis
+    airborne now are always added (sim=True, scheduled positions). Any failure here costs the
+    layer, not the cycle: the colors never depend on it being drawn."""
+    tracks: list[TrafficTrack] = []
+    label: str | None = None
+    sim_flights: list[PlannedFlight] = []
+    lines: dict[str, list[tuple[float, float]]] = {}
+    try:
+        lines = load_segment_lines(data_dir)
+    except Exception:
+        LOG.exception("segment lines unavailable for the traffic layer")
+    if result.ok:
+        try:
+            hist_fn = getattr(source, "traffic_history", None)
+            hist: TrafficHistory = (
+                hist_fn(now, th.TRAFFIC_HISTORY_S.value)
+                if hist_fn
+                else TrafficHistory(snapshots=[])
+            )
+            # live is stateless: earlier positions come from the previous result. Replay does
+            # not use it, so the same replay time always gives the same tracks.
+            earlier = previous.traffic if previous is not None and source_kind == "live" else []
+            tracks = build_tracks(
+                [*hist.snapshots, result],
+                now,
+                origin_url=hist.origin_url,
+                previous=earlier,
+                predictor=trajectory_predictor(get_settings().trajectory_model_path),
+                lines=lines,
+            )
+            label = traffic_label(source_kind, hist.origin_url, result.fetched_at)
+        except Exception:
+            LOG.exception("traffic tracks failed")
+    try:
+        corridor = load_corridor(data_dir)
+        sim_flights = build_schedule(sim_day(now).isoformat(), corridor)
+        tracks = [*tracks, *sim_tracks(sim_flights, corridor, lines, now)]
+    except Exception:
+        LOG.exception("SIM taxi positions unavailable")
+    return tracks, label, sim_flights
+
+
 def _forecaster(
     results: dict[FeedName, FeedResult], now: datetime, segments: list[SegmentInfo]
 ) -> Forecaster:
@@ -917,7 +1029,13 @@ def run_cycle(
     failed: dict[str, str] = {
         f: (results[f].error or "feed failed") for f in WEATHER_FEEDS if not results[f].ok
     }
+    stations = _with_coords(stations, corridor_dir)
     traffic_hits, traffic_err = traffic_down_hits(feeds, now)
+    tracks, label, sim_flights = _traffic_layer(
+        source, results["traffic"], previous, now, source_kind, corridor_dir
+    )
+    conflicts = compute_conflicts(tracks, sim_flights, now)  # conflict lane: hook, [] for now
+    del conflicts
     forecaster = _forecaster(results, now, segments)
     statuses = _evaluate_segments(
         segments,
@@ -928,6 +1046,7 @@ def run_cycle(
         corridor_dir,
         traffic_hits,
         predict=forecaster,
+        segment_traffic_hits=lambda sid: traffic_hits_for(sid, tracks, sim_flights, now),
     )
     fact_failed = {**failed, **({"traffic": traffic_err} if traffic_err else {})}
     records: dict[str, RawRecord] = {
@@ -1040,6 +1159,8 @@ def run_cycle(
         raw=raw,
         flights=attach_flight_facts(flights, facts),
         horizons=horizons,
+        traffic=tracks,
+        traffic_label=label,
     )
 
 
