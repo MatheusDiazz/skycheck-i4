@@ -1,4 +1,5 @@
 import type { Decision } from "../api";
+import { reportUrl } from "../api/m9";
 import { useDecisions } from "../hooks/useM4";
 import { shortSha } from "../lib/decisionView";
 import { HOLD_LABELS } from "../lib/decisionView";
@@ -40,6 +41,11 @@ export function DecisionRow({ d }: { d: Decision }) {
         >
           copy
         </button>
+      </div>
+      <div>
+        <a href={reportUrl(d.flight_id, d.id)} target="_blank" rel="noreferrer" data-testid="report-link">
+          Download report (PDF)
+        </a>
       </div>
     </li>
   );

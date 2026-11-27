@@ -13,6 +13,9 @@ import { useRoster } from "../hooks/useM4";
 import { HOLD_CODES, HOLD_LABELS, actionButtons, canSubmit, supervisorChoices } from "../lib/decisionView";
 import { useDecisionModal } from "../store/decisionModal";
 import { useUser } from "../store/user";
+import { useAlternative } from "../store/alternative";
+import { reportUrl } from "../api/m9";
+import { formatLocalTime } from "../lib/feedAge";
 
 export { COLOR_CHANGED_MESSAGE };
 
@@ -47,6 +50,9 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
   const [holdCode, setHoldCode] = useState<HoldReasonCode | "">("");
   const [confirmer, setConfirmer] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [lastDecisionId, setLastDecisionId] = useState<string | null>(null);
+  const chosen = useAlternative((s) => (s.flightId === flightId ? s.choice : null));
+  const clearAlt = useAlternative((s) => s.clear);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,6 +83,8 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
     onSuccess: async (d) => {
       close();
       setConflict(false);
+      setLastDecisionId(d.id);
+      clearAlt();
       setNotice(`Recorded: ${d.request.action} by ${d.request.user}.`);
       await refresh();
     },
@@ -109,7 +117,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
       role: user.role,
       confirmed_by: action === "override_approve" ? (sup?.name ?? null) : null,
       confirmed_by_role: action === "override_approve" && sup ? "supervisor" : null,
-      alternative: null,
+      alternative: chosen,
       shown_snapshot_sha256: view.snapshot_sha256,
     });
   };
@@ -121,6 +129,21 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
       {notice && (
         <p className={conflict ? "err" : "muted"} role="status" data-testid="decision-notice">
           {notice}
+        </p>
+      )}
+      {lastDecisionId && !conflict && (
+        <p>
+          <a href={reportUrl(flightId, lastDecisionId)} target="_blank" rel="noreferrer" data-testid="report-link-new">
+            Download report (PDF)
+          </a>
+        </p>
+      )}
+      {chosen && (
+        <p data-testid="chosen-alternative">
+          Alternative chosen: depart {formatLocalTime(chosen.departure_at)} to {chosen.destination} (travels with your decision){" "}
+          <button type="button" className="link" onClick={clearAlt}>
+            clear
+          </button>
         </p>
       )}
       {!user && <p className="muted">Pick who you are (top bar) to make a decision.</p>}
