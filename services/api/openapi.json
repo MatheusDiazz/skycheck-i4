@@ -25,7 +25,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Flight Id"
           },
           "id": {
@@ -56,7 +55,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Seen At"
           },
           "seen_by": {
@@ -68,7 +66,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Seen By"
           },
           "segment_id": {
@@ -80,7 +77,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Segment Id"
           },
           "sim": {
@@ -143,7 +139,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Fallback Reason"
           },
           "flight_id": {
@@ -507,8 +502,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "confirmed_by": {
             "anyOf": [
@@ -519,7 +513,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Confirmed By"
           },
           "confirmed_by_role": {
@@ -532,7 +525,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Confirmed By Role"
           },
           "hold_reason_code": {
@@ -552,7 +544,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Hold Reason Code"
           },
           "reason": {
@@ -564,7 +555,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Reason"
           },
           "role": {
@@ -1801,6 +1791,83 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/alerts": {
+      "get": {
+        "operationId": "alerts_api_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Alert"
+                  },
+                  "title": "Response Alerts Api Alerts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Alerts",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/alerts/{alert_id}/seen": {
+      "post": {
+        "operationId": "alert_seen_api_alerts__alert_id__seen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alert"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alert Seen",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/corridor": {
       "get": {
         "operationId": "corridor_api_corridor_get",
@@ -1822,9 +1889,34 @@
         ]
       }
     },
+    "/api/decisions": {
+      "get": {
+        "operationId": "decisions_api_decisions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Decision"
+                  },
+                  "title": "Response Decisions Api Decisions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Decisions",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/flights": {
       "get": {
-        "description": "The SIM day's flights in departure order (landed ones flagged), re-aged.",
+        "description": "The SIM day's flights in departure order, re-aged, with decisions overlaid.",
         "operationId": "flights_api_flights_get",
         "responses": {
           "200": {
@@ -1885,6 +1977,100 @@
           }
         },
         "summary": "Flight",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/flights/{flight_id}/briefing": {
+      "get": {
+        "operationId": "briefing_api_flights__flight_id__briefing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_id",
+            "required": true,
+            "schema": {
+              "title": "Flight Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Briefing",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/flights/{flight_id}/decisions": {
+      "post": {
+        "operationId": "decide_api_flights__flight_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_id",
+            "required": true,
+            "schema": {
+              "title": "Flight Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide",
         "tags": [
           "public"
         ]
@@ -2018,6 +2204,31 @@
           }
         },
         "summary": "Raw Record",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/roster": {
+      "get": {
+        "operationId": "roster_list_api_roster_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RosterUser"
+                  },
+                  "title": "Response Roster List Api Roster Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Roster List",
         "tags": [
           "public"
         ]

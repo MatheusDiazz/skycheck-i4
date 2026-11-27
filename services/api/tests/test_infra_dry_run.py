@@ -73,3 +73,28 @@ def test_scheduler_calls_worker_cycle_with_oidc_and_only_it_is_invokable() -> No
     assert flag(job, "--oidc-service-account-email").startswith("skycheck-scheduler@")
     bindings = [c for c in p if "add-iam-policy-binding" in c and "--role=roles/run.invoker" in c]
     assert [b[b.index("add-iam-policy-binding") + 1] for b in bindings] == ["skycheck-worker"]
+
+
+def test_bootstrap_writes_database_url_secret_with_the_sql_user() -> None:
+    out = subprocess.run(  # noqa: S603
+        ["bash", str(REPO_ROOT / "infra" / "bootstrap.sh"), "--dry-run", "--with-sql"],
+        env={"GCP_PROJECT": "demo-proj", "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    lines = [ln for ln in out.splitlines() if ln.startswith("+ ")]
+    user = next(i for i, ln in enumerate(lines) if "sqladmin v1" in ln and "/users" in ln)
+    version = max(i for i, ln in enumerate(lines) if "versions add database-url" in ln)
+    assert user < version  # the secret version is written after the user's password is set
+    assert "postgresql" not in out  # the URL (with the password) is never printed
+
+
+def test_image_ships_weather_model_and_demo_day_pack() -> None:
+    api = REPO_ROOT / "services" / "api"
+    dockerfile = (api / "Dockerfile").read_text()
+    assert "COPY models/artifacts /app/models/artifacts" in dockerfile
+    assert "COPY data/fixtures /app/data/fixtures" in dockerfile  # includes demo-day
+    for name in (".dockerignore", "Dockerfile.dockerignore"):
+        assert "!models/artifacts/weather-v1*" in (api / name).read_text()
+    assert "!models/artifacts/weather-v1*" in (REPO_ROOT / ".gcloudignore").read_text()
