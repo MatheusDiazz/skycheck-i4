@@ -51,5 +51,7 @@ def rule(segment_id: str, rule_id: str, valid_at: datetime, subject: str | None 
     return f"F-RULE-{segment_id}-{rule_id}-{_stamp(valid_at)}"
 
 
-def traffic(icao24: str, observed_at: datetime) -> str:
-    return f"F-TRAFFIC-{icao24}-{_stamp(observed_at)}"
+def traffic(icao24: str, observed_at: datetime, flight_id: str | None = None) -> str:
+    """A traffic fact; with `flight_id` it is the conflict between that aircraft and flight."""
+    base = f"F-TRAFFIC-{icao24}-{_stamp(observed_at)}"
+    return f"{base}-{flight_id}" if flight_id else base

@@ -76,6 +76,27 @@ ALERT_LATERAL = Threshold(1.0, "mi", TEAM)
 ALERT_VERTICAL = Threshold(500, "ft", TEAM)
 TRAFFIC_LOOKAHEAD_MIN = Threshold(2, "min", SPEC)
 TRAFFIC_LOOKAHEAD_MAX = Threshold(10, "min", SPEC)
+TRAFFIC_LOOKAHEAD_STEP = Threshold(1, "min", TEAM)  # CPA is exact between these steps
+# "near" (yellow, advisory) = within this many times the alert zone, laterally and vertically.
+ALERT_NEAR_FACTOR = Threshold(3, "x", TEAM)
+# Entry/exit points get extra weight: a CPA within this radius of one widens the lateral zone.
+ENTRY_EXIT_WEIGHT_RADIUS = Threshold(2, "mi", TEAM)
+ENTRY_EXIT_ZONE_FACTOR = Threshold(1.5, "x", TEAM)
+# Dead-reckoning uncertainty radius = BASE + PER_MIN x horizon (0.55 mi @2 min, 1.75 mi @10 min).
+# NOT the 90 %-coverage radii in evals/results/traffic_model.json (5.6 mi @2 .. 24 mi @10 min):
+# those would put every aircraft within ~25 mi "in zone" and drown the dispatcher in alerts. This
+# is an alerting setting, not a calibrated confidence interval (ADR to follow with the eval).
+DR_RADIUS_BASE = Threshold(0.25, "mi", TEAM)
+DR_RADIUS_PER_MIN = Threshold(0.15, "mi/min", TEAM)
+# Dead reckoning needs >= 2 fixes this far apart, both within the lookback of the newest fix.
+DR_MIN_SPAN = Threshold(20, "s", TEAM)
+DR_TARGET_SPAN = Threshold(60, "s", TEAM)  # velocity from the fix closest to 60 s before newest
+DR_LOOKBACK = Threshold(300, "s", TEAM)
+# Learned-model radii (up to ~17 mi @10 min) are capped at these when testing in_zone / near, so
+# a huge uncertainty becomes advisory "near" instead of flooding red. Dead-reckoning radii are
+# NEVER capped, so a dead-reckoning in_zone is never lost (DR @10 min stays below the cap).
+CONFLICT_RADIUS_CAP = Threshold(2, "mi", TEAM)
+CONFLICT_NEAR_RADIUS_CAP = Threshold(4, "mi", TEAM)
 
 # --- traffic layer (M6): which aircraft are drawn and how much history a track keeps ---
 TRAFFIC_MAX_ALT_FT = Threshold(10000, "ft", TEAM)  # above this: not air-taxi relevant, dropped
