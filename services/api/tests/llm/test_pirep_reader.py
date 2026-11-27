@@ -243,7 +243,7 @@ def test_default_mock_provider_reads_pireps_and_writes_briefings() -> None:
     assert r.status == "ok" and r.extraction is not None
     assert r.extraction.hazard == "turbulence" and r.model == "mock"
     keys = {k[1] for k in p._responses}  # noqa: SLF001
-    assert keys == {"briefing.v1", "pirep.v1"}
+    assert keys == {"briefing.v1", "pirep.v1", "qa.v1"}
 
 
 def test_mock_responder_roundtrip_is_json() -> None:
