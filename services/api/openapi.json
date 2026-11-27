@@ -2003,7 +2003,26 @@
     },
     "/api/corridor": {
       "get": {
+        "description": "`at`: minutes 0..180 or an ISO time: the slider horizon (statuses replaced).",
         "operationId": "corridor_api_corridor_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "At"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2014,6 +2033,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Corridor",

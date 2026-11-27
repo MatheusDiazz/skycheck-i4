@@ -24,7 +24,7 @@ Stages (run from the repo root; sources and output are under `data/fixtures/demo
 
 `build` is deterministic: same sources -> identical bytes (fixed gzip mtime, sorted keys, no
 wall clock). Rules for what a snapshot at time t may contain: only data that exists at t
-(METAR observed <= t within 2 h, the newest TAF issued <= t and still valid, PIREPs observed
+(METAR observed <= t within 4 h, the newest TAF issued <= t and still valid, PIREPs observed
 <= t within 90 min, CWAs issued <= t and not expired, traffic points <= t and at most 30 s old).
 Nothing is invented: a feed with no public archive gets explicit failed snapshots.
 """
@@ -75,7 +75,7 @@ TRAFFIC_STEP = timedelta(seconds=60)
 BBOX = (27.5, -82.8, 28.9, -80.4)  # south, west, north, east: same as the live feeds
 STATIONS = ("KTPA", "KLAL", "KISM", "KMCO", "KORL", "KMLB", "KTIX", "KGIF", "KBOW")
 TAF_STATIONS = ("KTPA", "KLAL", "KISM", "KMCO", "KORL", "KMLB", "KTIX")  # GIF and BOW have none
-METAR_LOOKBACK = timedelta(hours=2)  # the live request is `hours=2`
+METAR_LOOKBACK = timedelta(hours=4)  # the live request is `hours=4` (weather model history)
 PIREP_LOOKBACK = timedelta(minutes=90)
 TRAFFIC_MAX_POINT_AGE = 30.0  # seconds: a trace point older than this is not "current"
 STX = (-81.810639, 28.127826)  # lon, lat of the STX corridor entry/exit point

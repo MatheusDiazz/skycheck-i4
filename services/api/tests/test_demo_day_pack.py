@@ -134,7 +134,7 @@ def test_pirep_and_metar_lookback_limits() -> None:
     for t, raw in snapshots("pirep"):
         assert all(t - o <= timedelta(minutes=90) for o in _observed_times("pirep", raw))
     for t, raw in snapshots("metar"):
-        assert all(t - o < timedelta(hours=2) for o in _observed_times("metar", raw))
+        assert all(t - o < timedelta(hours=4) for o in _observed_times("metar", raw))
 
 
 def test_cwa_and_taf_are_still_valid_at_snapshot_time() -> None:

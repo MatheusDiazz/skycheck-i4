@@ -14,7 +14,7 @@ The spec says its source details were written "from memory and must be confirmed
 
 - Docs: https://aviationweather.gov/data/api/ · OpenAPI: https://aviationweather.gov/data/schema/openapi.yaml
 - No auth. **Send a custom User-Agent** (`SkyCheck-I4-prototype`, with no personal data). **Max 100 requests/min**, then 429 and possibly a block. Most endpoints return at most 400 entries. Poll from the worker only and cache the results. Never call it per browser.
-- METAR: `https://aviationweather.gov/api/data/metar?ids=KTPA,KLAL,KISM,KMCO,KORL,KMLB,KTIX,KGIF,KBOW&format=json&hours=2`
+- METAR: `https://aviationweather.gov/api/data/metar?ids=KTPA,KLAL,KISM,KMCO,KORL,KMLB,KTIX,KGIF,KBOW&format=json&hours=4` (4 h: the weather model reads up to 3 h of history from this payload)
 - TAF: `/api/data/taf?ids=...&format=json`
 - PIREP: `/api/data/pirep?bbox=27.5,-82.8,28.9,-80.4&age=3&format=geojson`
 - CWA: `/api/data/cwa?hazard=ts&format=geojson` · G-AIRMET: `/api/data/gairmet?product=sierra&hazard=ifr&format=geojson`
@@ -189,3 +189,15 @@ uv run --project services/api python scripts/build_demo_day.py extract-traffic -
 uv run --project services/api python scripts/build_demo_day.py build --tracks "$SCRATCH/tracks.json.gz"
 ```
 `build` alone (no `--tracks`) rebuilds the five weather feeds from the committed sources and is byte-identical to the committed files (tested).
+
+
+## Weather model history (M5)
+
+The model needs the last ~3 h of METARs per station. No state is kept between cycles (Cloud Run is
+stateless, replay must be deterministic): the history is **inside the METAR payload**. The live
+request asks `hours=4` (still one request per cycle). The demo-day pack's METAR snapshots carry the
+same 4 h look-back (`scripts/build_demo_day.py`, `METAR_LOOKBACK`; only the METAR files were
+rebuilt, TAF/PIREP/CWA/G-AIRMET are byte-identical). `forecast.history_from_metars` parses every
+record with `obs_from_awc_json`. The older test fixtures (`recordings/2026-11-26`, 2 h) give the
+model less history; KTIX has no METAR there, so MCO-TIX is NO_PREDICTION. The artifact path is
+`WEATHER_MODEL_PATH` (default `models/artifacts/weather-v1`, copied into the Docker image).

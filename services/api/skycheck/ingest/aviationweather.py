@@ -45,7 +45,7 @@ def request_for(feed: FeedName) -> tuple[str, dict[str, str | int]]:
     ids = ",".join(STATIONS)
     bbox = ",".join(str(x) for x in PIREP_BBOX)
     if feed == "metar":
-        return f"{BASE_URL}/metar", {"ids": ids, "format": "json", "hours": 2}
+        return f"{BASE_URL}/metar", {"ids": ids, "format": "json", "hours": 4}
     if feed == "taf":
         return f"{BASE_URL}/taf", {"ids": ids, "format": "json"}
     if feed == "pirep":

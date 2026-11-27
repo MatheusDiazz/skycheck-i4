@@ -6,16 +6,19 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as hs
 
 from skycheck.clock import FixedClock
 from skycheck.config import REPO_ROOT
 from skycheck.contracts import CycleResult, FlightDetail, HazardArea, RuleHit, SegmentInfo
+from skycheck.core import rules
 from skycheck.cycle import EtaContext, load_segments, reage_result, run_cycle
 from skycheck.cycle import status_at_eta as _status_at_eta
 from skycheck.ingest.hazards import in_force
 from skycheck.sim.schedule import build_schedule, load_corridor
 from skycheck.store.cycle_store import MemoryCycleStore
-from tests.core.conftest import COORDS, LINE, T0, obs, square
+from tests.core.conftest import COORDS, LINE, T0, inputs, obs, square
 from tests.test_api_routes import NOW, api, worker
 from tests.test_cycle import FakeSource
 
@@ -58,7 +61,7 @@ def ctx(
         failed_feeds=failed,
         hazards_at=lambda t: [h for h in areas if in_force(h, t)],
         hazard_starts=lambda lo, hi: sorted(
-            {h.valid_from for h in areas if h.valid_from and lo < h.valid_from < hi}
+            {h.valid_from for h in areas if h.valid_from and lo < h.valid_from <= hi}
         ),
         traffic_hits=traffic,
     )
@@ -75,13 +78,14 @@ def test_no_hazard_no_prediction_is_yellow_at_any_eta() -> None:
     assert st.valid_at == T0 + timedelta(minutes=45)
 
 
-def test_red_now_but_hazard_expires_before_the_eta() -> None:
-    """CWA valid until T0+10: the flight arriving at T0+60 does not meet it."""
+def test_red_now_and_the_cwa_expires_before_the_eta_is_still_red() -> None:
+    """CWA valid until T0+10: a product's expiry is not the storm's end (ADR 0005), so the
+    flight arriving at T0+60 is still red."""
     area = cwa(None, T0 + timedelta(minutes=10))
     now_status = status_at_eta(INFO, T0, ctx([area]))
     assert now_status.color == "red" and "TS_WITHIN_20" in rule_ids(now_status)
     later = status_at_eta(INFO, T0 + timedelta(minutes=60), ctx([area]))
-    assert later.color == "yellow" and "TS_WITHIN_20" not in rule_ids(later)
+    assert later.color == "red" and "TS_WITHIN_20" in rule_ids(later)
 
 
 def test_hazard_starting_before_the_eta_is_red_at_the_eta() -> None:
@@ -105,7 +109,7 @@ def test_hazard_that_starts_while_the_flight_is_in_the_segment_counts() -> None:
     before = status_at_eta(INFO, T0 + timedelta(minutes=10), ctx([area]), timedelta(minutes=10))
     assert before.color == "yellow"  # out of the segment before the area starts
     after = status_at_eta(INFO, T0 + timedelta(minutes=95), ctx([area]), timedelta(minutes=10))
-    assert after.color == "yellow"  # the area is over (half-open end)
+    assert after.color == "red"  # it started before the exit; its expiry does not clear it
 
 
 def test_traffic_down_is_red_no_data_at_every_eta() -> None:
@@ -340,3 +344,45 @@ def test_worker_cycle_then_api_serves_flights() -> None:
     r = api(store).get("/api/flights")
     assert r.status_code == 200 and len(r.json()) == 32
     assert wc.get("/api/flights").status_code == 404  # worker role does not mount public routes
+
+
+# ------------------------------------------------------------ the ETA can only raise the color
+_SEVERITY = {"green": 0, "yellow": 1, "red": 2}
+
+
+@settings(max_examples=150, deadline=None)
+@given(
+    areas=hs.lists(
+        hs.tuples(
+            hs.floats(-0.3, 0.3),  # lat offset from the line
+            hs.one_of(hs.none(), hs.integers(-60, 240)),  # valid_from offset (min)
+            hs.one_of(hs.none(), hs.integers(-60, 240)),  # valid_to offset (min)
+        ),
+        max_size=4,
+    ),
+    enter=hs.integers(0, 180),
+    stay=hs.integers(0, 60),
+)
+def test_eta_color_is_never_below_the_color_now(
+    areas: list[tuple[float, int | None, int | None]], enter: int, stay: int
+) -> None:
+    """Rule 3: status_at_eta(...) >= evaluate_segment(now, hazards in force now)."""
+    hazards = [
+        HazardArea(
+            id=f"Z-{i}",
+            feed="cwa",
+            hazard="ts",
+            geometry=square(27.98 + dlat, -82.2, 0.1),
+            valid_from=None if vf is None else T0 + timedelta(minutes=vf),
+            valid_to=None if vt is None else T0 + timedelta(minutes=vt),
+        )
+        for i, (dlat, vf, vt) in enumerate(areas)
+    ]
+    c = ctx(hazards)
+    eta = _status_at_eta(
+        INFO, T0 + timedelta(minutes=enter), T0 + timedelta(minutes=enter + stay), c
+    )
+    now_status = rules.evaluate_segment(
+        inputs(p_below_limits=None, hazards=[h for h in hazards if in_force(h, T0)])
+    )
+    assert _SEVERITY[eta.color] >= _SEVERITY[now_status.color]
