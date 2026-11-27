@@ -36,18 +36,16 @@ from skycheck.contracts import (
     WhatIf,
 )
 from skycheck.core.alternatives import ALTERNATE_DESTINATION, ALTERNATE_ROUTES
+from skycheck.core.thresholds import QA_WHATIF_MAX_SHIFT
 from skycheck.llm import qa
 
 LOG = logging.getLogger(__name__)
 
-#: A what-if departure further than this from "now" (either way) is not computed.
-WHATIF_MAX_SHIFT = timedelta(hours=6)
 _ALIASES = {"MLB": "SPC"}  # Melbourne is the route end SPC on ORL-SPC
 
 
 def _max_shift() -> timedelta:
-    bound = getattr(qa, "QA_WHATIF_MAX_SHIFT", None)  # the llm lane may define a tighter bound
-    return min(WHATIF_MAX_SHIFT, bound) if isinstance(bound, timedelta) else WHATIF_MAX_SHIFT
+    return timedelta(minutes=QA_WHATIF_MAX_SHIFT.value)  # TEAM DEMO SETTING, +-6 h
 
 
 def _allowed_destinations(detail: FlightDetail) -> set[str]:
@@ -88,7 +86,10 @@ def compute_what_if(
     if req.changes_departure:
         resolved = qa.resolve_departure(req, now=now, scheduled_departure=flight.departure_at)
         if resolved is None:
-            return None, "the requested departure time could not be read"
+            return (
+                None,
+                "the requested departure time could not be read or is more than 6 h from now",
+            )
         departure = resolved
     destination = flight.destination
     if req.destination is not None:
