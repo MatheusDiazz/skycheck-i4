@@ -654,7 +654,8 @@ class MockProvider:
 
     ``bad_mode`` corrupts the answer (see :data:`BadMode`) so the checker and validators can
     be tested against wrong numbers, missing or unknown fact ids, go-wording, and broken
-    JSON.
+    JSON. ``bad_calls=N`` limits the corruption to the first ``N`` calls (then answers are
+    good again), which exercises the single re-ask path: fail once, then pass.
     """
 
     def __init__(
@@ -663,10 +664,14 @@ class MockProvider:
         *,
         responder: Responder | None = None,
         bad_mode: BadMode | None = None,
+        bad_calls: int | None = None,
         synthesize: bool = False,
     ) -> None:
         if bad_mode is not None and bad_mode not in BAD_MODES:
             raise ValueError(f"unknown bad_mode {bad_mode!r}")
+        if bad_calls is not None and bad_calls < 0:
+            raise ValueError("bad_calls must be >= 0")
+        self.bad_calls = bad_calls
         self._responses = dict(responses or {})
         self._responder = responder
         self.bad_mode = bad_mode
@@ -704,15 +709,18 @@ class MockProvider:
         req = MockRequest(prompt=prompt, schema=schema, model=model, prompt_version=prompt_version)
         self.calls.append(req)
         data = self._answer(req)
-        if self.bad_mode == "invalid_json":
+        mode = self.bad_mode
+        if self.bad_calls is not None and len(self.calls) > self.bad_calls:
+            mode = None
+        if mode == "invalid_json":
             full = json.dumps(data, sort_keys=True)
             text = full[: max(len(full) // 2, 1)]
         else:
-            if self.bad_mode is not None:
-                bad = _corrupt(data, self.bad_mode)
+            if mode is not None:
+                bad = _corrupt(data, mode)
                 # A numeric field pushed out of its schema range would only test the parser;
                 # keep the text corruption and drop the numeric one in that case.
-                if self.bad_mode == "wrong_numbers" and not _valid(schema, bad):
+                if mode == "wrong_numbers" and not _valid(schema, bad):
                     bad = _corrupt_strings_only(data)
                 data = bad
             text = json.dumps(data, sort_keys=True)
@@ -863,7 +871,12 @@ class CachedLLM:
 def get_provider(settings: Settings) -> LLMProvider:
     """``mock`` (default) or ``gemini``. Gemini requires ``GEMINI_API_KEY``."""
     if settings.llm_provider == "mock":
-        return MockProvider()
+        # Offline demos must show sentences: register the deterministic briefing writer
+        # (it builds checker-passing sentences from the fact block). Lazy import: briefing
+        # imports this module.
+        from skycheck.llm import briefing
+
+        return briefing.mock_provider()
     if settings.llm_provider == "gemini":
         key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
         if not key:
