@@ -9,7 +9,7 @@ export function ReplayBadge() {
   const text = replayBadgeText(q.data);
   if (!text) return null;
   return (
-    <div className="replay-badge" role="status" data-testid="replay-badge">
+    <div className="replay-mode-badge" role="status" data-testid="replay-mode-badge">
       {text}
     </div>
   );
