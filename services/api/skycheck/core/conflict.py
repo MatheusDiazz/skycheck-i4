@@ -417,7 +417,7 @@ def check_conflicts(
     now: datetime,
     learned: LearnedFn | None = None,
 ) -> list[Conflict]:
-    """Predicted conflicts between real traffic and SIM taxis, now + 2..10 min.
+    """Predicted conflicts between real traffic and SIM taxis, now + 0..10 min.
 
     One Conflict per (flight, aircraft, segment) at its worst severity over both predictors,
     sorted by t_cpa, flight id, icao24, segment id. A learned-model exception means dead

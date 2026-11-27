@@ -778,7 +778,7 @@ NOTES: list[str] = [
     "tracks have 1-2 fixes in the 6-min window: the learned model (needs >= 3 fixes) "
     "rarely runs there and dead reckoning carries the check. Local days are frozen at "
     "2026-11-27T21:00Z.",
-    "The conflict check looks 2-10 min ahead (TRAFFIC_LOOKAHEAD_MIN = 2, spec), so a caught "
+    "The conflict check looks 0-10 min ahead (TRAFFIC_LOOKAHEAD_MIN, TEAM), so a caught "
     "close call's in-zone alert stops about 2 min BEFORE the closest pass "
     "(median_alert_ends_min_before_pass); nothing in the check covers the last 2 minutes.",
     "A climbing intruder that levels off >1,000 ft below the taxi until ~2-4 min before the "

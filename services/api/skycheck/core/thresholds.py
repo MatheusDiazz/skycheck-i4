@@ -74,7 +74,9 @@ REPLAY_MAX_GAP_TRAFFIC = Threshold(300, "s", TEAM)  # recorder polls traffic eve
 # --- traffic alert zone (shown on screen as a team setting) ---
 ALERT_LATERAL = Threshold(1.0, "mi", TEAM)
 ALERT_VERTICAL = Threshold(500, "ft", TEAM)
-TRAFFIC_LOOKAHEAD_MIN = Threshold(2, "min", SPEC)
+# The spec predicts 2-10 min ahead; the check also covers now..2 min, so a close call is not
+# dropped in its last 2 minutes (M7 close-call eval, ADR 0009). More cautious only.
+TRAFFIC_LOOKAHEAD_MIN = Threshold(0, "min", TEAM)
 TRAFFIC_LOOKAHEAD_MAX = Threshold(10, "min", SPEC)
 TRAFFIC_LOOKAHEAD_STEP = Threshold(1, "min", TEAM)  # CPA is exact between these steps
 # "near" (yellow, advisory) = within this many times the alert zone, laterally and vertically.

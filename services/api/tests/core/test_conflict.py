@@ -850,3 +850,22 @@ def test_near_hits_collapse_per_flight_and_segment(monkeypatch: pytest.MonkeyPat
 
 
 SEVERITY_RANK = {"near": 1, "in_zone": 2}
+
+
+def test_close_pass_in_the_next_two_minutes_is_caught() -> None:
+    # M7 eval finding (ADR 0009): a pass inside now..2 min used to fall before the window.
+    # SIM at x = 2m mi; traffic at x = 4 westbound at 2 mi/min: they meet at m = 1.
+    (c,) = run([track(4, 0, ve=-2.0)])
+    assert c.severity == "in_zone"
+    assert abs((c.t_cpa - (T0 + timedelta(minutes=1))).total_seconds()) < 5
+
+
+def test_aircraft_in_zone_right_now_is_caught() -> None:
+    (c,) = run([track(0.2, 0)])  # stationary, 0.2 mi from the SIM taxi at T0
+    assert c.severity == "in_zone"
+    assert c.t_cpa <= T0 + timedelta(minutes=1)
+
+
+def test_lookahead_window_starts_now() -> None:
+    times = cf._lookahead_times(T0)
+    assert times[0] == T0 and times[-1] == T0 + timedelta(minutes=10)

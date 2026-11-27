@@ -25,3 +25,13 @@ M7 asks for "3-5 replayed days with SIM taxis and staged close calls. Target: al
 - The staged intruders fly ideal straight lines, so they flatter the predictors compared with real aircraft. The false-alarm rate is the more realistic number.
 - The Accuracy tab reads `evals/results/traffic.json` through the generic mapper (`close_calls_caught`, `pct_close_calls_caught`, `false_alarms_per_hour` first).
 - The local recorder days are not committed (raw data is git-ignored). To reproduce them, point `SKYCHECK_LOCAL_RECORDINGS` at the recorder root. Without them, only the demo day runs.
+
+## Addendum: the check now starts at "now" (TRAFFIC_LOOKAHEAD_MIN = 0)
+
+The first run caught 15/16 staged calls and showed that a caught call's in-zone alert ended a
+median 1.6 min before the closest pass: the window started at now + 2 min, so the last 2 min
+of a close call were never checked. `TRAFFIC_LOOKAHEAD_MIN` is now 0 (TEAM DEMO SETTING; the
+spec's 2–10 min prediction plus now..2 min). It only adds checked times, so it can only make
+traffic more cautious (rule 3). Re-run: **16/16 caught**, minimum warning 0.6 min, alert ends a
+median 0.6 min before the pass; false alarms 10.7 → 12.6 per SIM-airborne hour (upper bound
+19.1). The false-alarm rate near TPA and MCO is high and is shown on the Accuracy tab.
