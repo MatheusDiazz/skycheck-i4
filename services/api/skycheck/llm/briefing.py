@@ -531,7 +531,9 @@ def mock_sentences(
             rule = str(rv.get("rule_id", ""))
             ids.append(fid)
             if rule == NO_DATA_RULE:
-                bits.append("NO_DATA because data is missing or stale")
+                subj = rv.get("subject")
+                who = f" for {subj}" if isinstance(subj, str) else ""
+                bits.append(f"NO_DATA{who} because data is missing or stale")
             elif rule == "NO_PREDICTION":
                 bits.append("no model prediction (NO_PREDICTION)")
             else:
@@ -554,7 +556,7 @@ def mock_sentences(
             bits.append(f"model probability of below-limits {p}")
             ids.append(pf["id"])
         if bits:
-            text += " with " + "; ".join(bits)
+            text += " with " + "; ".join(dict.fromkeys(bits))
         if isinstance(v.get("borrowed_stations"), str):
             text += f", using borrowed stations {v['borrowed_stations']}"
         add(text + ".", ids)
