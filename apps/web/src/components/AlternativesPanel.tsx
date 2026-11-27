@@ -33,7 +33,9 @@ export function AlternativesPanel({ flightId }: { flightId: string }) {
               const isChosen = chosen?.departure_at === o.departure_at && chosen.destination === o.destination;
               return (
                 <li key={`${o.departure_at}-${o.destination}`} data-testid="alt-option">
-                  <div>{o.summary}</div>
+                  <div>
+                    {o.summary} <span className="sim-tag">SIM</span>
+                  </div>
                   <div>
                     <span className={`color-chip color-${o.status}`}>
                       <span aria-hidden="true">{COLOR_ICON[o.status]} </span>

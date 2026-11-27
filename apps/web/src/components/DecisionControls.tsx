@@ -10,12 +10,12 @@ import {
   postDecision,
 } from "../api/m4";
 import { useRoster } from "../hooks/useM4";
-import { HOLD_CODES, HOLD_LABELS, actionButtons, canSubmit, supervisorChoices } from "../lib/decisionView";
+import { alternativeFor, HOLD_CODES, HOLD_LABELS, actionButtons, canSubmit, supervisorChoices } from "../lib/decisionView";
 import { useDecisionModal } from "../store/decisionModal";
 import { useUser } from "../store/user";
 import { useAlternative } from "../store/alternative";
 import { reportUrl } from "../api/m9";
-import { formatLocalTime } from "../lib/feedAge";
+import { formatLocalTime, formatUtcTime } from "../lib/feedAge";
 
 export { COLOR_CHANGED_MESSAGE };
 
@@ -49,6 +49,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
   const [reason, setReason] = useState("");
   const [holdCode, setHoldCode] = useState<HoldReasonCode | "">("");
   const [confirmer, setConfirmer] = useState("");
+  const [viaAlt, setViaAlt] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastDecisionId, setLastDecisionId] = useState<string | null>(null);
   const chosen = useAlternative((s) => (s.flightId === flightId ? s.choice : null));
@@ -64,6 +65,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
 
   const close = () => {
     setAction(null);
+    setViaAlt(false);
     setReason("");
     setHoldCode("");
     setConfirmer("");
@@ -101,7 +103,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
   });
 
   const buttons = actionButtons(view);
-  const needsReason = view?.approve_needs_reason ?? false;
+  const needsReason = (view?.approve_needs_reason ?? false) && !viaAlt; // a chosen alternative: reason optional
   const supervisors = supervisorChoices(roster.data, user);
   const ready =
     action !== null && canSubmit({ action, reason, holdCode, confirmer, user, needsReason: needsReason });
@@ -117,7 +119,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
       role: user.role,
       confirmed_by: action === "override_approve" ? (sup?.name ?? null) : null,
       confirmed_by_role: action === "override_approve" && sup ? "supervisor" : null,
-      alternative: chosen,
+      alternative: alternativeFor(action, viaAlt, chosen),
       shown_snapshot_sha256: view.snapshot_sha256,
     });
   };
@@ -157,12 +159,27 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
             onClick={() => {
               setNotice(null);
               setConflict(false);
+              setViaAlt(false);
               setAction(b.action);
             }}
           >
             {b.label}
           </button>
         ))}
+        {chosen && view && user && (
+          <button
+            type="button"
+            data-testid="btn-approve-alternative"
+            onClick={() => {
+              setNotice(null);
+              setConflict(false);
+              setViaAlt(true);
+              setAction("approve");
+            }}
+          >
+            Approve alternative ({formatUtcTime(chosen.departure_at)} to {chosen.destination})
+          </button>
+        )}
         {view && buttons.length === 0 && (
           <span className="muted" data-testid="no-decision">
             No decision possible: {noDecisionReason(view)}
@@ -182,7 +199,13 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
           }
           onCancel={close}
         >
-          {action === "approve" && !needsReason && <p>Approve flight {flightId}? Conditions are GO.</p>}
+          {action === "approve" && viaAlt && chosen && (
+            <p data-testid="alt-approve-note">
+              Approve flight {flightId} for the alternative: depart {formatLocalTime(chosen.departure_at)} (
+              {formatUtcTime(chosen.departure_at)}) to {chosen.destination}.
+            </p>
+          )}
+          {action === "approve" && !viaAlt && !needsReason && <p>Approve flight {flightId}? Conditions are GO.</p>}
           {action === "approve" && needsReason && <p>Conditions are CAUTION. A typed reason is required.</p>}
           {action === "override_approve" && (
             <p className="err">
@@ -206,9 +229,9 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
               </select>
             </label>
           )}
-          {(needsTypedReason || action === "hold") && (
+          {(needsTypedReason || action === "hold" || viaAlt) && (
             <label>
-              {action === "hold" ? "Note (optional)" : "Reason"}
+              {action === "hold" || viaAlt ? "Reason (optional)" : "Reason"}
               <textarea
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}

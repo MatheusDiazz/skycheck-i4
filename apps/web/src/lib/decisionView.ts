@@ -1,4 +1,4 @@
-import type { BriefingView, DecisionAction, Fact, HoldReasonCode, RosterUser } from "../api";
+import type { AlternativeChoice, BriefingView, DecisionAction, Fact, HoldReasonCode, RosterUser } from "../api";
 import { formatAge } from "./feedAge";
 
 export const HOLD_LABELS: Record<HoldReasonCode, string> = {
@@ -24,6 +24,18 @@ export function actionButtons(view: BriefingView | undefined): ActionButton[] {
     action,
     label: action === "approve" ? "Approve" : action === "hold" ? "Hold" : "Override (supervisor)",
   }));
+}
+
+/**
+ * The alternative rides only on an approve made via "Approve alternative" (rule 6:
+ * the server rejects it on any other action). Hold and override never carry one.
+ */
+export function alternativeFor(
+  action: DecisionAction,
+  viaAlternative: boolean,
+  chosen: AlternativeChoice | null,
+): AlternativeChoice | null {
+  return action === "approve" && viaAlternative ? chosen : null;
 }
 
 export interface DraftInput {

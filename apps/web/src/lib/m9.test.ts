@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AccuracyMetric, Answer, AlternativeOption, ReplayState } from "../api";
 import { formatBaseline, formatMetricValue, formatTarget, orderMetrics } from "./accuracyView";
 import { answerView, canAsk, optionToChoice, QUESTION_MAX } from "./qaView";
+import { alternativeFor } from "./decisionView";
 import { clampSpeed, replayBadgeText, replayNowIso } from "./replayView";
 
 const state = (over: Partial<ReplayState>): ReplayState => ({
@@ -85,5 +86,16 @@ describe("alternatives and Q&A", () => {
     const a = { fallback: true, fallback_reason: "number mismatch" } as Answer;
     expect(answerView(a)).toEqual({ mode: "facts", reasonText: "answer could not be verified: number mismatch" });
     expect(answerView({ fallback: false } as Answer).mode).toBe("sentences");
+  });
+});
+
+describe("alternative only on approve", () => {
+  const chosen = { departure_at: "2026-06-18T19:45:00Z", destination: "TPA" };
+  it("rides only on an approve made via the alternative button", () => {
+    expect(alternativeFor("approve", true, chosen)).toEqual(chosen);
+    expect(alternativeFor("approve", false, chosen)).toBeNull();
+    expect(alternativeFor("hold", true, chosen)).toBeNull();
+    expect(alternativeFor("override_approve", true, chosen)).toBeNull();
+    expect(alternativeFor("approve", true, null)).toBeNull();
   });
 });
