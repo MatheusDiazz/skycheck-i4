@@ -8,7 +8,7 @@ regenerate the TS types and fix both sides in the same PR.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -109,8 +109,16 @@ class SegmentStatus(Contract):
             raise ValueError(f"color {self.color} != worst of components/hits ({expected})")
         if self.color == "green" and (self.hits or self.p_below_limits is None):
             raise ValueError("green requires no hits and a prediction (NO_PREDICTION)")
-        if self.missing_stations and self.color != "red":
-            raise ValueError("missing stations require red NO_DATA")
+        rule_ids = {h.rule_id for h in self.hits}
+        if not set(self.missing_stations) <= set(self.stations):
+            raise ValueError("missing_stations must be a subset of stations")
+        if self.missing_stations and (
+            self.weather_color != "red"
+            or not any(h.rule_id == "NO_DATA" and h.color == "red" for h in self.hits)
+        ):
+            raise ValueError("missing stations require weather_color=red and a red NO_DATA hit")
+        if self.p_below_limits is None and "NO_PREDICTION" not in rule_ids:
+            raise ValueError("p_below_limits=None requires a NO_PREDICTION hit (safety rule 2)")
         return self
 
 
@@ -294,6 +302,28 @@ class StationObs(Contract):
     raw_ref: str | None = None
 
 
+class RawRecordOut(Contract):
+    """An original feed record, served by `GET /api/raw/{ref}` (evidence for a Fact)."""
+
+    ref: str
+    feed: FeedName
+    observed_at: datetime
+    payload: str = Field(description="Original text or JSON, unmodified")
+    sim: bool = False
+
+
+class HazardArea(Contract):
+    """A CWA / G-AIRMET / convective polygon in force at `valid_at` (storm-cells layer)."""
+
+    id: str
+    feed: Literal["cwa", "gairmet"]
+    hazard: str = Field(description='Normalized hazard, e.g. "ts", "ifr", "turb"')
+    geometry: dict[str, Any] = Field(description="GeoJSON Polygon or MultiPolygon (lon, lat)")
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
+    raw_ref: str | None = None
+
+
 class SegmentInfo(Contract):
     segment_id: str
     stations: list[str] = Field(min_length=1)
@@ -316,7 +346,14 @@ class CycleResult(Contract):
     stations: list[StationObs]
     segments: list[SegmentInfo]
     statuses: list[SegmentStatus] = Field(
-        default_factory=list, description="Empty until M2 (rules); never assume green"
+        default_factory=list, description="Code-decided colors; a segment absent here is red"
+    )
+    facts: list[Fact] = Field(
+        default_factory=list, description="Id-tagged facts every RuleHit.fact_ids points into"
+    )
+    hazards: list[HazardArea] = Field(default_factory=list)
+    raw: list[RawRecordOut] = Field(
+        default_factory=list, description="Raw records referenced by facts (raw_ref)"
     )
 
 

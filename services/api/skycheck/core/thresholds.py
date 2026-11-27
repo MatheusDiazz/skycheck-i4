@@ -11,20 +11,34 @@ is explained. Sources:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal, get_args
+
+ThresholdSource = Literal[
+    "FDOT plan p.3",
+    "FDOT plan p.26",
+    "SkyCheck spec",
+    "FAA VFR/MVFR - CONFIRM",
+    "TEAM DEMO SETTING",
+]
+ALLOWED_SOURCES: frozenset[str] = frozenset(get_args(ThresholdSource))
 
 
 @dataclass(frozen=True)
 class Threshold:
     value: float
     unit: str
-    source: str
+    source: ThresholdSource
+
+    def __post_init__(self) -> None:
+        if self.source not in ALLOWED_SOURCES:  # runtime guard on top of the type
+            raise ValueError(f"unknown threshold source {self.source!r}")
 
 
-FDOT_P3 = "FDOT plan p.3"
-FDOT_P26 = "FDOT plan p.26"
-SPEC = "SkyCheck spec"
-FAA_CONFIRM = "FAA VFR/MVFR - CONFIRM"
-TEAM = "TEAM DEMO SETTING"
+FDOT_P3: ThresholdSource = "FDOT plan p.3"
+FDOT_P26: ThresholdSource = "FDOT plan p.26"
+SPEC: ThresholdSource = "SkyCheck spec"
+FAA_CONFIRM: ThresholdSource = "FAA VFR/MVFR - CONFIRM"
+TEAM: ThresholdSource = "TEAM DEMO SETTING"
 
 # --- weather colors (README color table) ---
 VIS_MIN = Threshold(3, "mi", FDOT_P26)  # below -> red

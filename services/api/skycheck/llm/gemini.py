@@ -37,7 +37,6 @@ checker) are stored, so a replayed demo day gives the same briefing every time.
 from __future__ import annotations
 
 import copy
-import hashlib
 import importlib
 import json
 import logging
@@ -58,6 +57,8 @@ from typing import (
 
 from pydantic import BaseModel, ValidationError
 from pydantic_core import to_jsonable_python
+
+from skycheck.hashing import canonical_json, sha256_of  # noqa: F401  (re-exported)
 
 if TYPE_CHECKING:
     from skycheck.config import Settings
@@ -747,21 +748,13 @@ def _corrupt_strings_only(node: Any, *, key: str = "") -> Any:
 # --------------------------------------------------------------------------- cache
 
 
-def canonical_json(value: Any) -> str:
-    """Stable JSON for hashing: sorted keys, no whitespace, Pydantic/datetime aware."""
-    return json.dumps(
-        to_jsonable_python(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-
-
 def cache_key(*, prompt_version: str, model: str, cache_input: Any) -> str:
     """SHA-256 over (prompt_version, model, canonical input).
 
     The three parts are hashed as a JSON array, not concatenated, so ``("a", "bc")`` and
     ``("ab", "c")`` cannot collide.
     """
-    payload = canonical_json([prompt_version, model, to_jsonable_python(cache_input)])
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return sha256_of([prompt_version, model, cache_input])
 
 
 @dataclass(frozen=True)

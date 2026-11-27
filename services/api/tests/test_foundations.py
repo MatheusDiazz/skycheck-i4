@@ -158,8 +158,57 @@ def test_segment_missing_station_forces_red_and_needs_stations() -> None:
         message="no data from KBOW",
         threshold_source="SkyCheck spec",
     )
-    ok = _status(color="red", weather_color="red", hits=[hit], missing_stations=["KBOW"])
+    ok = _status(
+        color="red",
+        weather_color="red",
+        hits=[hit],
+        stations=["KLAL", "KBOW"],
+        missing_stations=["KBOW"],
+    )
     assert ok.color == "red"
+
+
+def test_missing_stations_must_be_assigned_and_carry_no_data_hit() -> None:
+    no_data = contracts.RuleHit(
+        rule_id="NO_DATA", color="red", message="no data", threshold_source="SkyCheck spec"
+    )
+    vis = contracts.RuleHit(
+        rule_id="VIS_LT_3", color="red", message="vis", threshold_source="FDOT plan p.26"
+    )
+    red = dict(color="red", weather_color="red")
+    with pytest.raises(ValidationError, match="subset"):
+        _status(**red, hits=[no_data], missing_stations=["KXXX"])
+    with pytest.raises(ValidationError, match="NO_DATA"):
+        _status(**red, hits=[vis], missing_stations=["KLAL"])
+    with pytest.raises(ValidationError, match="NO_DATA"):  # red only via traffic is not enough
+        _status(
+            color="red",
+            weather_color="yellow",
+            traffic_color="red",
+            hits=[no_data],
+            missing_stations=["KLAL"],
+        )
+
+
+def test_no_prediction_needs_explicit_hit() -> None:
+    np_hit = contracts.RuleHit(
+        rule_id="NO_PREDICTION",
+        color="yellow",
+        message="no forecast model yet",
+        threshold_source="SkyCheck spec",
+    )
+    with pytest.raises(ValidationError, match="NO_PREDICTION"):
+        _status(color="yellow", weather_color="yellow", p_below_limits=None)
+    ok = _status(color="yellow", weather_color="yellow", p_below_limits=None, hits=[np_hit])
+    assert ok.color == "yellow"
+
+
+def test_threshold_source_is_a_closed_set() -> None:
+    from skycheck.core import thresholds as th
+
+    with pytest.raises(ValueError):
+        th.Threshold(1, "mi", "my guess")  # type: ignore[arg-type]
+    assert {th.VIS_MIN.source, th.P_BELOW_RED.source} <= th.ALLOWED_SOURCES
 
 
 def _req(**kw: object) -> contracts.DecisionRequest:

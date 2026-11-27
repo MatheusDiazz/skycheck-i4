@@ -180,6 +180,11 @@ export interface components {
         CycleResult: {
             /** Cycle Id */
             cycle_id: string;
+            /**
+             * Facts
+             * @description Id-tagged facts every RuleHit.fact_ids points into
+             */
+            facts?: components["schemas"]["Fact"][];
             /** Feeds */
             feeds: components["schemas"]["FeedStatus"][];
             /**
@@ -187,6 +192,13 @@ export interface components {
              * Format: date-time
              */
             generated_at: string;
+            /** Hazards */
+            hazards?: components["schemas"]["HazardArea"][];
+            /**
+             * Raw
+             * @description Raw records referenced by facts (raw_ref)
+             */
+            raw?: components["schemas"]["RawRecordOut"][];
             /** Replay Date */
             replay_date?: string | null;
             /** Segments */
@@ -200,7 +212,7 @@ export interface components {
             stations: components["schemas"]["StationObs"][];
             /**
              * Statuses
-             * @description Empty until M2 (rules); never assume green
+             * @description Code-decided colors; a segment absent here is red
              */
             statuses?: components["schemas"]["SegmentStatus"][];
             /**
@@ -352,9 +364,8 @@ export interface components {
             /**
              * Raw Ref
              * @description GET /api/raw/{raw_ref}
-             * @default null
              */
-            raw_ref: string | null;
+            raw_ref?: string | null;
             /**
              * Sim
              * @description Required, no default: every fact states if it is simulated
@@ -463,6 +474,37 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HazardArea
+         * @description A CWA / G-AIRMET / convective polygon in force at `valid_at` (storm-cells layer).
+         */
+        HazardArea: {
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "cwa" | "gairmet";
+            /**
+             * Geometry
+             * @description GeoJSON Polygon or MultiPolygon (lon, lat)
+             */
+            geometry: {
+                [key: string]: unknown;
+            };
+            /**
+             * Hazard
+             * @description Normalized hazard, e.g. "ts", "ifr", "turb"
+             */
+            hazard: string;
+            /** Id */
+            id: string;
+            /** Raw Ref */
+            raw_ref?: string | null;
+            /** Valid From */
+            valid_from?: string | null;
+            /** Valid To */
+            valid_to?: string | null;
+        };
         /** Health */
         Health: {
             /**
@@ -537,6 +579,34 @@ export interface components {
              * Format: date-time
              */
             t: string;
+        };
+        /**
+         * RawRecordOut
+         * @description An original feed record, served by `GET /api/raw/{ref}` (evidence for a Fact).
+         */
+        RawRecordOut: {
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "metar" | "taf" | "pirep" | "cwa" | "gairmet" | "traffic" | "airspace";
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /**
+             * Payload
+             * @description Original text or JSON, unmodified
+             */
+            payload: string;
+            /** Ref */
+            ref: string;
+            /**
+             * Sim
+             * @default false
+             */
+            sim: boolean;
         };
         /** RuleHit */
         RuleHit: {

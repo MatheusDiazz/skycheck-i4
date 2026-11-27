@@ -217,6 +217,14 @@
             "title": "Cycle Id",
             "type": "string"
           },
+          "facts": {
+            "description": "Id-tagged facts every RuleHit.fact_ids points into",
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
           "feeds": {
             "items": {
               "$ref": "#/components/schemas/FeedStatus"
@@ -228,6 +236,21 @@
             "format": "date-time",
             "title": "Generated At",
             "type": "string"
+          },
+          "hazards": {
+            "items": {
+              "$ref": "#/components/schemas/HazardArea"
+            },
+            "title": "Hazards",
+            "type": "array"
+          },
+          "raw": {
+            "description": "Raw records referenced by facts (raw_ref)",
+            "items": {
+              "$ref": "#/components/schemas/RawRecordOut"
+            },
+            "title": "Raw",
+            "type": "array"
           },
           "replay_date": {
             "anyOf": [
@@ -263,7 +286,7 @@
             "type": "array"
           },
           "statuses": {
-            "description": "Empty until M2 (rules); never assume green",
+            "description": "Code-decided colors; a segment absent here is red",
             "items": {
               "$ref": "#/components/schemas/SegmentStatus"
             },
@@ -607,7 +630,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "GET /api/raw/{raw_ref}",
             "title": "Raw Ref"
           },
@@ -842,6 +864,78 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HazardArea": {
+        "additionalProperties": false,
+        "description": "A CWA / G-AIRMET / convective polygon in force at `valid_at` (storm-cells layer).",
+        "properties": {
+          "feed": {
+            "enum": [
+              "cwa",
+              "gairmet"
+            ],
+            "title": "Feed",
+            "type": "string"
+          },
+          "geometry": {
+            "additionalProperties": true,
+            "description": "GeoJSON Polygon or MultiPolygon (lon, lat)",
+            "title": "Geometry",
+            "type": "object"
+          },
+          "hazard": {
+            "description": "Normalized hazard, e.g. \"ts\", \"ifr\", \"turb\"",
+            "title": "Hazard",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "raw_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Ref"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "id",
+          "feed",
+          "hazard",
+          "geometry"
+        ],
+        "title": "HazardArea",
+        "type": "object"
+      },
       "Health": {
         "additionalProperties": false,
         "properties": {
@@ -1032,6 +1126,52 @@
           "radius_mi"
         ],
         "title": "PredictedPoint",
+        "type": "object"
+      },
+      "RawRecordOut": {
+        "additionalProperties": false,
+        "description": "An original feed record, served by `GET /api/raw/{ref}` (evidence for a Fact).",
+        "properties": {
+          "feed": {
+            "enum": [
+              "metar",
+              "taf",
+              "pirep",
+              "cwa",
+              "gairmet",
+              "traffic",
+              "airspace"
+            ],
+            "title": "Feed",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "payload": {
+            "description": "Original text or JSON, unmodified",
+            "title": "Payload",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "sim": {
+            "default": false,
+            "title": "Sim",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "feed",
+          "observed_at",
+          "payload"
+        ],
+        "title": "RawRecordOut",
         "type": "object"
       },
       "RuleHit": {
