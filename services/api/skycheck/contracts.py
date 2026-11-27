@@ -354,6 +354,8 @@ class StationObs(Contract):
     present_weather: list[str] = Field(default_factory=list, description='e.g. ["+TSRA"]')
     raw_text: str | None = None
     raw_ref: str | None = None
+    lat: float | None = Field(default=None, description="Station position (map markers)")
+    lon: float | None = None
 
 
 class RawRecordOut(Contract):

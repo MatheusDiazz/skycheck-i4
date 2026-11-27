@@ -986,6 +986,13 @@ export interface components {
             /** Icao */
             icao: string;
             /**
+             * Lat
+             * @description Station position (map markers)
+             */
+            lat?: number | null;
+            /** Lon */
+            lon?: number | null;
+            /**
              * Missing
              * @description No usable METAR in the feed -> NO_DATA downstream
              */

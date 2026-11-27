@@ -1686,6 +1686,29 @@
             "title": "Icao",
             "type": "string"
           },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Station position (map markers)",
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
           "missing": {
             "description": "No usable METAR in the feed -> NO_DATA downstream",
             "title": "Missing",
