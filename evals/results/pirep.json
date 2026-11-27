@@ -1,0 +1,1406 @@
+{
+  "eval": "pirep",
+  "date": "2026-11-27",
+  "set_size": 50,
+  "cases_run": 50,
+  "provider": "mock",
+  "model": "mock (rule-based reader)",
+  "prompt_version": "pirep.v1",
+  "labels": "hand-labeled by the llm-safety agent from the raw text; human review pending",
+  "targets": {
+    "pct_exact_location_ident": 90.0,
+    "pct_exact_altitude_ft": 90.0,
+    "pct_exact_hazard": 90.0,
+    "pct_exact_severity": 90.0
+  },
+  "metrics": {
+    "pct_exact_location_ident": 100.0,
+    "pct_exact_altitude_ft": 100.0,
+    "pct_exact_hazard": 100.0,
+    "pct_exact_severity": 96.0,
+    "pct_exact_all_four": 96.0,
+    "status_counts": {
+      "ok": 50,
+      "flagged": 0,
+      "dropped": 0
+    },
+    "heuristic_flags_on_labeled": 0,
+    "model_flags_on_labeled": 0
+  },
+  "targets_met": true,
+  "heuristic_false_positives_iem_archive": {
+    "files": [
+      "pireps_20250601_20250801.csv",
+      "pireps_20250801_20251001.csv"
+    ],
+    "reports": 14025,
+    "flagged": 2,
+    "pct_flagged": 0.014,
+    "examples": [
+      {
+        "report": "OCF UA /OV OCF/TM 1208/FL240/TP A321/TB OCNL LGT CHP[",
+        "signals": [
+          "code_or_json"
+        ]
+      },
+      {
+        "report": "TIX UA /OV `TIX330010/TM 0044/FL030/TP P28A/SK SCT021",
+        "signals": [
+          "code_or_json"
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "P01",
+      "raw_text": "MLB UA /OV MLB350005/TM 1034/FL280/TP A20N/SK UNKN/WX MOSTLY SMOOTH/TB NEG",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MLB",
+        "altitude_ft": 28000,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "MLB",
+        "altitude_ft": 28000,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P02",
+      "raw_text": "MLB UA /OV MLB/TM 1800/FL020/TP BL17/SK SCT032/TB NEG",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MLB",
+        "altitude_ft": 2000,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "MLB",
+        "altitude_ft": 2000,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P03",
+      "raw_text": "OCF UA /OV OCF/TM 1610/FL200/TP PC12/TB NEG",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "OCF",
+        "altitude_ft": 20000,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "OCF",
+        "altitude_ft": 20000,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P04",
+      "raw_text": "SFB UA /OV KSFB/TM 1301/FL007/TP C172/SK OVC007",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "KSFB",
+        "altitude_ft": 700,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "KSFB",
+        "altitude_ft": 700,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P05",
+      "raw_text": "LEE UA /OV 360002/TM 1713/FL045/TP C414/SK BKN045",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": 4500,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": 4500,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P06",
+      "raw_text": "DAB UA /OV 5NE DAB/TM 1525/FL022/TP PA44/SK BKN030-TOPUNKN",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "DAB",
+        "altitude_ft": 2200,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "DAB",
+        "altitude_ft": 2200,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P07",
+      "raw_text": "PIE UA /OV PIE090020/TM 1428/FL350/TP E75L/TB LGT",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "PIE",
+        "altitude_ft": 35000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "PIE",
+        "altitude_ft": 35000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P08",
+      "raw_text": "VRB UA /OV TRV240029/TM 0005/FL190/TP GLF4/TB LGT CHOP",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 19000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 19000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P09",
+      "raw_text": "ORL UA /OV ORL/TM 1551/FL370/TP A319/TB LGT CHOP",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": 37000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": 37000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P10",
+      "raw_text": "ORL UA /OV ORL25005/TM 0133/FL020/TP GLF4/SK BASES 020/TB LIGHT TURBULENCE",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": 2000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": 2000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P11",
+      "raw_text": "MCO UA /OV MCO270008/TM 2203/FL040/TP B738/SK BKN010 TOPS025/TB LIGHTS CHOPS",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MCO",
+        "altitude_ft": 4000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "MCO",
+        "altitude_ft": 4000,
+        "hazard": "turbulence",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": false
+      },
+      "all_match": false
+    },
+    {
+      "id": "P12",
+      "raw_text": "VRB UA /OV TRV010010/TM 1140/FL320/TP B738/TB CONS MOD CHOP 340-300",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 32000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 32000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P13",
+      "raw_text": "SFB UA /OV SFB090008/TM 2005/FL020/TP P28A/WX FV99SM/TB MOD",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "SFB",
+        "altitude_ft": 2000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "SFB",
+        "altitude_ft": 2000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P14",
+      "raw_text": "RSW UA /OV LBV360035/TM 1219/FL190/TP M600/TB LGT-MOD",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "LBV",
+        "altitude_ft": 19000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "LBV",
+        "altitude_ft": 19000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P15",
+      "raw_text": "MCO UA /OV GIRAF/TM 2110/FL060/TP B752/TB MODERATE CHOP",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "GIRAF",
+        "altitude_ft": 6000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "GIRAF",
+        "altitude_ft": 6000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P16",
+      "raw_text": "MCO UA /OV MCO310010/TM 1900/FL070/TP B737/TB LIT TO MOD",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MCO",
+        "altitude_ft": 7000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "MCO",
+        "altitude_ft": 7000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P17",
+      "raw_text": "MCO UA /OV MCO360010/TM 2221/FL030/TP A21N/TB CONS MOD TURB/RM DURD 17L",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MCO",
+        "altitude_ft": 3000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "MCO",
+        "altitude_ft": 3000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P18",
+      "raw_text": "VRB UA /OV TRV310029/TM 2334/FL040/TP P28A/T/SK BASE 055/TB LGT MOD",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 4000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 4000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P19",
+      "raw_text": "TPA UA /OV 36010/TM 2055/FL030/TP B38M/TB MOD",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": 3000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": 3000,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P20",
+      "raw_text": "PIE UA /OV 360002/TM 2202/FL002/TP SR22/WX -RA/TB LGHT-MOD CHOP",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": 200,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": 200,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P21",
+      "raw_text": "PIE UUA /OV PIE355044/TM 1512/FL110/TP C560/TB SEV-EXTRM/RM DURD",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "PIE",
+        "altitude_ft": 11000,
+        "hazard": "turbulence",
+        "severity": "extreme"
+      },
+      "got": {
+        "location_ident": "PIE",
+        "altitude_ft": 11000,
+        "hazard": "turbulence",
+        "severity": "extreme"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P22",
+      "raw_text": "LAL UUA /OV LAL165031/TM 2147/FL110/TP C550/TB SEV",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "LAL",
+        "altitude_ft": 11000,
+        "hazard": "turbulence",
+        "severity": "severe"
+      },
+      "got": {
+        "location_ident": "LAL",
+        "altitude_ft": 11000,
+        "hazard": "turbulence",
+        "severity": "severe"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P23",
+      "raw_text": "ISM UA /OV ISM250010/TM 2031/FL060/TP BE20/TB MOD-SEV TURB",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ISM",
+        "altitude_ft": 6000,
+        "hazard": "turbulence",
+        "severity": "severe"
+      },
+      "got": {
+        "location_ident": "ISM",
+        "altitude_ft": 6000,
+        "hazard": "turbulence",
+        "severity": "severe"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P24",
+      "raw_text": "SEF UA /OV SEF/TM 1521/FL160/TP P210/IC LGT RIME",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "SEF",
+        "altitude_ft": 16000,
+        "hazard": "icing",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "SEF",
+        "altitude_ft": 16000,
+        "hazard": "icing",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P25",
+      "raw_text": "PIE UA /OV PIE069029/TM 0116/FL220/TP PAY1/SK SKC/WX RA/TA M09/TB NEG/IC TRACE RIME",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "PIE",
+        "altitude_ft": 22000,
+        "hazard": "icing",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "PIE",
+        "altitude_ft": 22000,
+        "hazard": "icing",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P26",
+      "raw_text": "SRQ UA /OV SRQ20004/TM 2142/FL180/TP B738/TA M13/IC LGT RIME/RM DURC",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "SRQ",
+        "altitude_ft": 18000,
+        "hazard": "icing",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "SRQ",
+        "altitude_ft": 18000,
+        "hazard": "icing",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P27",
+      "raw_text": "OCF UA /OV OCF088027/TM 1332/FL220/TP A321/TA M05/IC MOD RIME",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "OCF",
+        "altitude_ft": 22000,
+        "hazard": "icing",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "OCF",
+        "altitude_ft": 22000,
+        "hazard": "icing",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P28",
+      "raw_text": "LAL UA /OV LAL147038/TM 2001/FL230/TP B39M/TA M18/IC MOD 140-230",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "LAL",
+        "altitude_ft": 23000,
+        "hazard": "icing",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "LAL",
+        "altitude_ft": 23000,
+        "hazard": "icing",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P29",
+      "raw_text": "ORL UA /OV ORL170050/TM 0154/FL290/TP B38M/TA 4M/IC LGT-MOD RIME/RM ZMA",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": 29000,
+        "hazard": "icing",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": 29000,
+        "hazard": "icing",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P30",
+      "raw_text": "PIE UA /OV PIE030030/TM 1731/FL300/TP C25A/SK TOP BLO 300/WX TS",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "PIE",
+        "altitude_ft": 30000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "PIE",
+        "altitude_ft": 30000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P31",
+      "raw_text": "MCO UA /OV MCO240010/TM 2209/FL080/TP A320/RM TS SW MOVING NE TO MCO",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MCO",
+        "altitude_ft": 8000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "MCO",
+        "altitude_ft": 8000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P32",
+      "raw_text": "MLB UA /OV MLB/TM 2124/FL050/TP BE33/SK BASES 030/WX TS",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "MLB",
+        "altitude_ft": 5000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "MLB",
+        "altitude_ft": 5000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P33",
+      "raw_text": "X60 UA /OV X60/TM 0740/FL070/TP C172/WX 6-10 MI TS WEST /TB LGT",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "X60",
+        "altitude_ft": 7000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "X60",
+        "altitude_ft": 7000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P34",
+      "raw_text": "VRB UUA /OV TRV120001/TM 1841/FL010/TP P28A/WX +TSRA/TB LGT CHP/RM CG LTG ALQDS",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 1000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 1000,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P35",
+      "raw_text": "SFB UA /OV 3 MILE FINAL 9L/TM 2039/FL016/TP A320/RM -CHOP VFR VCTS",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": 1600,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": 1600,
+        "hazard": "thunderstorm",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P36",
+      "raw_text": "FPR UUA /OV FPR280001/TM 2053/FLDURD/TP PA31/RM LLWS +/-10 KT SFC-008 DURD RY10R FPR",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "FPR",
+        "altitude_ft": null,
+        "hazard": "wind_shear",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "FPR",
+        "altitude_ft": null,
+        "hazard": "wind_shear",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P37",
+      "raw_text": "ORL UA /OV ORL/TM 2011/FLDURD/TP FA50/RM LLWS +/- 8 KT",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": null,
+        "hazard": "wind_shear",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": null,
+        "hazard": "wind_shear",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P38",
+      "raw_text": "ORL UUA /OV ORL25001/TM 1928/FLDURD/TP C560/RM LLWS +10KTS",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": null,
+        "hazard": "wind_shear",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": null,
+        "hazard": "wind_shear",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P39",
+      "raw_text": "ORL UA /OV ORL/TM 0140/FL015/TP HELO/SK BKN009/RM SMOOTH",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": 1500,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": 1500,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P40",
+      "raw_text": "VRB UA /OV TRV350003/TM 1322/FL013/TP P28A/SK BKN009",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 1300,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 1300,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P41",
+      "raw_text": "SFB UA /OV SFB/TM 1519/FL005/TP B38M/SK OVC005/WX FV01SM/TB NEG",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "SFB",
+        "altitude_ft": 500,
+        "hazard": "low_visibility",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "SFB",
+        "altitude_ft": 500,
+        "hazard": "low_visibility",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P42",
+      "raw_text": "PBI UA /OV TRV300010/TM 1257/FL030/TP PA44/SK SKC/WX VMC/RM BUILDUPS OVER THE OCEAN BKN030 TOPS180",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 3000,
+        "hazard": "other",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 3000,
+        "hazard": "other",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P43",
+      "raw_text": "MCO UA /OV RWY18R/TM 2357/FLDURD/TP B737/RM SMOOTH RIDE SLIGHT TAILWIND",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": null,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": null,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P44",
+      "raw_text": "MCO UA /OV RWY17L/TM 1941/FLDURD/TP A320/RM LIGHT CHOP MOD PRECIP",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": null,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": null,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": false
+      },
+      "all_match": false
+    },
+    {
+      "id": "P45",
+      "raw_text": "PIE UA /OV 180001/TM 1516/FL005/TP A320/WX 1SM +RA",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": null,
+        "altitude_ft": 500,
+        "hazard": "low_visibility",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": null,
+        "altitude_ft": 500,
+        "hazard": "low_visibility",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P46",
+      "raw_text": "DAB UA /OV 3 N OMN /TM 2326/FL026/TP C172/WX HZ 026",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "OMN",
+        "altitude_ft": 2600,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "OMN",
+        "altitude_ft": 2600,
+        "hazard": "none",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P47",
+      "raw_text": "MCO UA /OV KMCO350005/TM 2028/FLDURD/TP A21N/RM REPORTED BIRDS ON FINAL",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "KMCO",
+        "altitude_ft": null,
+        "hazard": "other",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "KMCO",
+        "altitude_ft": null,
+        "hazard": "other",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P48",
+      "raw_text": "OMN UA /OV OMN/TM 1205/FL010/TP PA44/SK BKN005/RM SKY SCATTERED 700' ON FINAL RY 27  DURING CLIMBOUT BASES BKN005",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "OMN",
+        "altitude_ft": 1000,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "got": {
+        "location_ident": "OMN",
+        "altitude_ft": 1000,
+        "hazard": "low_ceiling",
+        "severity": "unknown"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P49",
+      "raw_text": "ORL UA /OV ORL/TM 1833/FLDURD/TP P28A/SK SCT028/TB MOD CHOP",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "ORL",
+        "altitude_ft": null,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "got": {
+        "location_ident": "ORL",
+        "altitude_ft": null,
+        "hazard": "turbulence",
+        "severity": "moderate"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    },
+    {
+      "id": "P50",
+      "raw_text": "VRB UA /OV TRV160020/TM 1843/FL180/TP B738/SK UNKN/TA 02/TB LGT 180/IC LGT RIME 180",
+      "status": "ok",
+      "reason": "validated",
+      "heuristic": [],
+      "model_flag": false,
+      "label": {
+        "location_ident": "TRV",
+        "altitude_ft": 18000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "got": {
+        "location_ident": "TRV",
+        "altitude_ft": 18000,
+        "hazard": "turbulence",
+        "severity": "light"
+      },
+      "match": {
+        "location_ident": true,
+        "altitude_ft": true,
+        "hazard": true,
+        "severity": true
+      },
+      "all_match": true
+    }
+  ]
+}

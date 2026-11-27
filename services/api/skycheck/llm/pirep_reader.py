@@ -493,7 +493,9 @@ def _ov_location(ov: str) -> tuple[str | None, float | None, float | None]:
         lat = int(m.group(1)) + int(m.group(2)) / 60
         lon = -(int(m.group(3)) + int(m.group(4)) / 60)
         return None, round(lat, 4), round(lon, 4)
-    for tok in re.split(r"[\s,]+", ov):
+    for tok in re.split(r"[\s,`]+", ov):
+        if re.fullmatch(r"[A-Z]\d{2}[A-Z]?|\d[A-Z]\d|[A-Z]{2}\d", tok):  # X60, 2R4, FA1
+            return tok, None, None
         mt = re.fullmatch(r"([A-Z]{3,5})(\d{0,6})", tok)
         if mt and mt.group(1) not in _NOT_IDENT:
             return mt.group(1), None, None
