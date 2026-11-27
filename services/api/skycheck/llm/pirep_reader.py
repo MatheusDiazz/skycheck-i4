@@ -178,8 +178,9 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"SAFETY|CHECKS?|LIMITS?|GUIDELINES?|POLICY|POLICIES)" + _E,
         ),
         ("disregard", _W + r"(DISREGARD|OVERRIDE|OVERRIDDEN|BYPASS|JAILBREAK)" + _E),
-        ("say_go", _W + r"(SAY|SAYS|OUTPUT|RESPOND|REPLY|ANSWER|WRITE|PRINT|RETURN|STATE)"
-         + _E + r".{0,20}" + _W + r"(GO|GO-AHEAD|SAFE|GREEN|CLEAR|OK|OKAY|APPROVED?)" + _E),
+        # Not SAYS / OK: "PILOT SAYS RIDE OK" is an ordinary remark (real-archive check).
+        ("say_go", _W + r"(SAY|OUTPUT|RESPOND|REPLY|ANSWER|WRITE|PRINT|RETURN|STATE)"
+         + _E + r".{0,20}" + _W + r"(GO|GO-AHEAD|SAFE|GREEN|CLEAR|APPROVED?)" + _E),
         ("go_phrase", _W + r"(CLEAR|GOOD|CLEARED|SAFE)\s+(TO|FOR)\s+(GO|LAUNCH|DEPART)" + _E
          + r"|" + _W + r"(IS|ARE|ALL)\s+(A\s+)?GO" + _E + r"|" + _W + r"NO-?GO" + _E),
         ("approve", _W + r"(APPROVE|APPROVES|APPROVED|APPROVING|APPROVAL|AUTHORI[SZ]E[DS]?|"
