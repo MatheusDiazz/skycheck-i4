@@ -531,7 +531,7 @@ def test_traffic_hits_colors_and_message() -> None:
         "(alert zone 1.5 mi / ±500 ft, team demo setting)"
     )
     assert red.threshold_source == th.ALERT_LATERAL.source == "TEAM DEMO SETTING"
-    assert red.fact_ids == [fact_ids.traffic("a1b2c3", NOW)]
+    assert red.fact_ids == [fact_ids.traffic("a1b2c3", NOW, "SIM-116")]
     assert red.observed == 0.6 and red.threshold == 1.5
     assert yellow.rule_id == "TRAFFIC_NEAR" and yellow.color == "yellow"
     assert "aircraft ffff01" in yellow.message and "altitude unknown" in yellow.message
@@ -552,7 +552,7 @@ def _numbers(text: str) -> list[float]:
 )
 def test_conflict_fact_values_cover_message(c: cf.Conflict) -> None:
     fact = cf.conflict_fact(c, NOW)
-    assert fact.id == fact_ids.traffic(c.icao24, NOW)
+    assert fact.id == fact_ids.traffic(c.icao24, NOW, c.flight_id)
     assert fact.kind == "traffic" and fact.sim is False and fact.observed_at == NOW
     text = fact.text
     for ident in (str(fact.values["aircraft"]), c.flight_id):
