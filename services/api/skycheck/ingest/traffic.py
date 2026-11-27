@@ -140,6 +140,17 @@ def cautious_predictions(
     return [best[t] for t in sorted(best)]
 
 
+def _learned(predictor: Predictor | None, points: Sequence[TrackPoint]) -> list[PredictedPoint]:
+    """The learned prediction, or [] when there is no model or it fails (dead reckoning stays)."""
+    if predictor is None:
+        return []
+    try:
+        return list(predictor(points))
+    except Exception as exc:
+        LOG.warning("learned prediction failed (%s); dead reckoning only", type(exc).__name__)
+        return []
+
+
 def source_name(origin_url: str | None) -> str:
     return ADSB_LOL_SOURCE if origin_url and "adsb.lol" in origin_url else OPENSKY_SOURCE
 
@@ -216,9 +227,7 @@ def build_tracks(
                 callsign=calls.get(icao),
                 sim=False,
                 positions=recent,
-                predicted=cautious_predictions(
-                    predictor(recent) if predictor else [], dead_reckon(recent)
-                ),
+                predicted=cautious_predictions(_learned(predictor, recent), dead_reckon(recent)),
                 source=source,
                 observed_at=recent[-1].t,
             )
