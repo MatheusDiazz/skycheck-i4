@@ -131,7 +131,7 @@ def test_gairmet_freezing_level_lines_are_ignored_not_a_problem() -> None:
     "bad",
     [
         feature("TS", {"type": "Point", "coordinates": [-82, 28]}),
-        feature("TS", {"type": "Polygon", "coordinates": [[[1, 2], [3, 4]]]}),
+        feature("TS", {"type": "Polygon", "coordinates": [[[-81.5, 28.3], [-81.4, 28.4]]]}),
         feature("TS", {"type": "Polygon", "coordinates": [[["a", "b"]] * 4]}),
         feature("TS", {}),
     ],
@@ -139,6 +139,30 @@ def test_gairmet_freezing_level_lines_are_ignored_not_a_problem() -> None:
 def test_unreadable_cwa_geometry_is_a_problem_never_silently_dropped(bad: dict[str, Any]) -> None:
     parsed = parse_hazards([rec("cwa", "cwa:bad", bad)], AT)
     assert parsed.areas == [] and len(parsed.problems) == 1
+
+
+def test_malformed_record_far_outside_the_corridor_is_skipped_not_a_problem() -> None:
+    far = feature("TS", {"type": "Polygon", "coordinates": [[[1, 2], [3, 4]]]})  # short ring
+    parsed = parse_hazards([rec("cwa", "cwa:far", far)], AT)
+    assert parsed.areas == [] and parsed.problems == []
+    # unreadable coordinates cannot be placed, so they stay a problem (fail-safe)
+    odd = feature("TS", {"type": "Polygon", "coordinates": [[["a", "b"]] * 4]})
+    assert len(parse_hazards([rec("cwa", "cwa:odd", odd)], AT).problems) == 1
+
+
+def test_cwa_window_is_half_open_like_the_rules() -> None:
+    f = feature(
+        "TS",
+        poly(-81.5, 28.3),
+        validTimeFrom="2026-11-26T08:00:00Z",
+        validTimeTo="2026-11-26T09:00:00Z",
+    )
+    r = rec("cwa", "cwa:w", f)
+    assert parse_hazards([r], datetime(2026, 11, 26, 8, 59, tzinfo=UTC)).areas
+    assert parse_hazards([r], datetime(2026, 11, 26, 9, 0, tzinfo=UTC)).areas == []
+    assert (
+        len(parse_hazards([r], datetime(2026, 11, 26, 7, 0, tzinfo=UTC), any_time=True).areas) == 1
+    )
 
 
 def test_gairmet_without_hazard_or_time_is_a_problem() -> None:

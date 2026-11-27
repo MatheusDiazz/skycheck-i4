@@ -71,7 +71,7 @@ def test_request_urls_use_the_documented_endpoints() -> None:
     url, params = request_for("metar")
     assert url == "https://aviationweather.gov/api/data/metar"
     assert params["ids"] == ",".join(STATIONS) and params["format"] == "json"
-    assert request_for("pirep")[1]["bbox"] == "27.5,-82.8,28.9,-80.4"
+    assert request_for("pirep")[1]["bbox"] == "27.0,-83.3,29.4,-79.9"  # corridor box + 0.5 deg
     assert request_for("cwa")[1]["hazard"] == "ts"
     with pytest.raises(ValueError):
         request_for("traffic")

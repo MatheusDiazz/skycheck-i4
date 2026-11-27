@@ -80,6 +80,16 @@ CRUISE_MPH_MAX = Threshold(200, "mph", FDOT_P3)
 CRUISE_ALT_MIN = Threshold(1000, "ft", FDOT_P3)
 CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)
 
+# --- hazard polygons (CWA / G-AIRMET) ---
+# A G-AIRMET snapshot is issued every 3 h and stands until the next one: in force on [t, t+3h).
+GAIRMET_SNAPSHOT_SPAN = Threshold(3, "h", TEAM)
+# Polygons whose bounding box is further than this outside the corridor box are skipped (and the
+# PIREP query box is widened by it). Must be >= TS_RADIUS in miles in BOTH directions (tested).
+BBOX_MARGIN_DEG = Threshold(0.5, "deg", TEAM)
+
+# --- SIM schedule (docs/decisions/0005-sim-schedule.md). Demo sizing, not an FDOT number. ---
+SIM_FLIGHTS_PER_DAY = Threshold(32, "flights", TEAM)  # demo-friendly; plan p.39 gives the mix
+
 
 def feed_max_age_s(feed: str) -> float:
     """Staleness limit in seconds: traffic = TRAFFIC_MAX_AGE, the rest FEED_FETCH_MAX_AGE."""

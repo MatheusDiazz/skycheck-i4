@@ -21,6 +21,7 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
+    FlightDetail,
     Health,
     RawRecordOut,
     SwitchState,
@@ -130,6 +131,17 @@ def create_app(
             # instead of freezing the last colors on screen (ADR 0002).
             return reage_result(latest_or_503(), clock.now())
 
+        def flights() -> list[FlightDetail]:
+            """The SIM day's flights in departure order (landed ones flagged), re-aged."""
+            res = reage_result(latest_or_503(), clock.now())
+            return sorted(res.flights, key=lambda d: (d.flight.departure_at, d.flight.id))
+
+        def flight(flight_id: str) -> FlightDetail:
+            for d in flights():
+                if d.flight.id == flight_id:
+                    return d
+            raise HTTPException(404, detail=f"unknown flight {flight_id!r}")
+
         def raw_record(ref: str) -> RawRecordOut:
             """The original record behind a fact (evidence), from the latest cycle."""
             for rec in latest_or_503().raw:
@@ -160,6 +172,12 @@ def create_app(
             return layer_cache[name]
 
         public.add_api_route("/corridor", corridor, methods=["GET"], response_model=CycleResult)
+        public.add_api_route(
+            "/flights", flights, methods=["GET"], response_model=list[FlightDetail]
+        )
+        public.add_api_route(
+            "/flights/{flight_id}", flight, methods=["GET"], response_model=FlightDetail
+        )
         public.add_api_route(
             "/raw/{ref:path}", raw_record, methods=["GET"], response_model=RawRecordOut
         )
