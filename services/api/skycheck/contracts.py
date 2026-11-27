@@ -477,6 +477,11 @@ class CycleResult(Contract):
     )
     source: Literal["live", "replay"]
     replay_date: str | None = None
+    run_id: str | None = Field(
+        default=None,
+        description="Identity of the run (a replay start, a restart, a rewind) this result "
+        "belongs to. Human decisions apply only within the run they were made in (ADR 0010).",
+    )
     feeds: list[FeedStatus]
     stations: list[StationObs]
     segments: list[SegmentInfo]

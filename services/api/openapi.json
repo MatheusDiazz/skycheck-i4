@@ -833,6 +833,18 @@
             ],
             "title": "Replay Date"
           },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identity of the run (a replay start, a restart, a rewind) this result belongs to. Human decisions apply only within the run they were made in (ADR 0010).",
+            "title": "Run Id"
+          },
           "segments": {
             "items": {
               "$ref": "#/components/schemas/SegmentInfo"
