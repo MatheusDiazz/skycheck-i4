@@ -1,15 +1,17 @@
 import type { FlightDetail } from "../api";
 import { formatLocalTime } from "../lib/feedAge";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
-import { approvedAlt, approvedAltText, etaRows, orderQueue, routeLabel } from "../lib/flightView";
+import { altStateText, approvedAlt, cardRouteLabel, departurePassed, etaRows, orderQueue } from "../lib/flightView";
+import { useDataNow } from "../hooks/useDataClock";
 import { useUi } from "../store/ui";
 
 export function FlightCard({ detail, lost = false }: { detail: FlightDetail; lost?: boolean }) {
   const selected = useUi((s) => s.selectedFlight);
   const select = useUi((s) => s.selectFlight);
   const f = detail.flight;
-  const label = routeLabel(f);
+  const label = cardRouteLabel(f);
   const alt = approvedAlt(f);
+  const passed = departurePassed(f, useDataNow());
   return (
     <li className={`flight-card${f.state === "landed" ? " landed" : ""}`} data-testid="flight-card">
       <button
@@ -25,15 +27,21 @@ export function FlightCard({ detail, lost = false }: { detail: FlightDetail; los
               SIM
             </span>
           )}
-          <span className={`color-chip color-${alt?.status ?? f.status}`} data-testid="flight-chip">
-            <span aria-hidden="true">{COLOR_ICON[alt?.status ?? f.status]} </span>
-            {lost ? "NO DATA" : COLOR_LABEL[alt?.status ?? f.status]}
-          </span>
+          {passed && !lost ? (
+            <span className="color-chip chip-neutral" data-testid="flight-chip" data-passed="true">
+              departure passed – not flown
+            </span>
+          ) : (
+            <span className={`color-chip color-${alt?.status ?? f.status}`} data-testid="flight-chip">
+              <span aria-hidden="true">{COLOR_ICON[alt?.status ?? f.status]} </span>
+              {lost ? "NO DATA" : COLOR_LABEL[alt?.status ?? f.status]}
+            </span>
+          )}
         </div>
         <div>
           {label} ·{" "}
           {alt ? (
-            <span data-testid="approved-alt">{approvedAltText(alt)}</span>
+            <span data-testid="approved-alt">{altStateText(alt, f.state)}</span>
           ) : (
             <>
               departs {formatLocalTime(f.departure_at)} · {f.state}

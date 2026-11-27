@@ -99,3 +99,15 @@ describe("alternative only on approve", () => {
     expect(alternativeFor("approve", true, null)).toBeNull();
   });
 });
+
+import { whatIfNotComputed } from "./qaView";
+describe("whatIfNotComputed", () => {
+  it("returns the text of facts whose id ends with -WHATIF-NOT-COMPUTED", () => {
+    const facts = [
+      { id: "F-X", text: "other" },
+      { id: "F-Q1-WHATIF-NOT-COMPUTED", text: "What-if not computed: time out of range" },
+    ];
+    expect(whatIfNotComputed(facts)).toEqual(["What-if not computed: time out of range"]);
+    expect(whatIfNotComputed([])).toEqual([]);
+  });
+});

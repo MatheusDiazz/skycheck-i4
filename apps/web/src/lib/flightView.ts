@@ -13,6 +13,28 @@ export function approvedAltText(a: { departure_at: string; destination: string }
   return `approved for alternative ${formatUtcTime(a.departure_at)} (${formatLocalTime(a.departure_at)}) to ${a.destination}`;
 }
 
+/** Alternative text by flight state: "approved for / airborne on / landed on alternative HH:MMZ (local) to DEST". */
+export function altStateText(a: { departure_at: string; destination: string }, state: string): string {
+  if (state === "airborne" || state === "landed") {
+    const when = `${formatUtcTime(a.departure_at)} (${formatLocalTime(a.departure_at)}) to ${a.destination}`;
+    return `${state} on alternative ${when}`;
+  }
+  return approvedAltText(a);
+}
+
+/** Route label for a card: the approved alternative's destination replaces the planned one. */
+export function cardRouteLabel(f: { origin: string; destination: string; approved_alternative?: AltView | null }): string {
+  return routeLabel({ origin: f.origin, destination: f.approved_alternative?.destination ?? f.destination });
+}
+
+/** Undecided and past its departure on the data clock: it was never flown. */
+export function departurePassed(
+  f: { state: string; departure_at: string; approved_alternative?: AltView | null },
+  dataNowMs: number | null,
+): boolean {
+  return dataNowMs !== null && f.state === "scheduled" && !f.approved_alternative && Date.parse(f.departure_at) < dataNowMs;
+}
+
 /** The alternative a flight was approved for, if any. */
 export function approvedAlt(f: { approved_alternative?: AltView | null }): AltView | null {
   return f.approved_alternative ?? null;

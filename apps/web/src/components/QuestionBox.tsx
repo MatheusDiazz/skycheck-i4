@@ -6,7 +6,7 @@ import { postQuestion } from "../api/m9";
 import { factMap } from "../lib/decisionView";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 import { formatLocalTime, formatUtcTime } from "../lib/feedAge";
-import { QA_LABEL, QUESTION_MAX, answerView, canAsk } from "../lib/qaView";
+import { QA_LABEL, QUESTION_MAX, answerView, canAsk, whatIfNotComputed } from "../lib/qaView";
 import { FactListView, SentenceList } from "./BriefingPanel";
 
 export function AnswerView({ answer, extraFacts }: { answer: Answer; extraFacts?: Fact[] }) {
@@ -16,6 +16,11 @@ export function AnswerView({ answer, extraFacts }: { answer: Answer; extraFacts?
   return (
     <div className="answer" data-testid="answer">
       <p className="muted">Q: {answer.question}</p>
+      {whatIfNotComputed(answer.facts).map((t, i) => (
+        <p key={i} className="notice" role="status" data-testid="whatif-not-computed">
+          {t}
+        </p>
+      ))}
       {v.mode === "facts" ? (
         <>
           <p className="notice" role="alert" data-testid="answer-fallback">

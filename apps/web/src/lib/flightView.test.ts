@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FlightDetail } from "../api";
 import { formatLocalTime } from "./feedAge";
-import { approvedAltText, etaRows, flightSegmentIds, orderQueue, routeLabel } from "./flightView";
+import { altStateText, cardRouteLabel, departurePassed, approvedAltText, etaRows, flightSegmentIds, orderQueue, routeLabel } from "./flightView";
 
 
 function detail(id: string, dep: string, state = "scheduled", segs = ["LAL-TPA"], statuses: string[] = segs): FlightDetail {
@@ -88,5 +88,28 @@ describe("approved alternative", () => {
   });
   it("without an alternative nothing changes", () => {
     expect(etaRows(detail("SIM-2", "2026-07-01T18:00:00Z"))[0]?.segmentId).toBe("LAL-TPA");
+  });
+});
+
+describe("card helpers", () => {
+  const alt = { departure_at: "2026-07-01T19:45:00Z", destination: "TPA", status: "green" as const };
+  it("altStateText follows the state", () => {
+    expect(altStateText(alt, "approved")).toContain("approved for alternative 19:45Z");
+    expect(altStateText(alt, "airborne")).toMatch(/^airborne on alternative 19:45Z .* to TPA$/);
+    expect(altStateText(alt, "landed")).toMatch(/^landed on alternative/);
+  });
+  it("cardRouteLabel prefers the alternative's destination", () => {
+    expect(cardRouteLabel({ origin: "TPA", destination: "ORL" })).toBe("TPA → ORL");
+    expect(cardRouteLabel({ origin: "TPA", destination: "ORL", approved_alternative: alt })).toBe("TPA → TPA");
+  });
+  it("departurePassed: only scheduled, undecided flights before the data clock", () => {
+    const f = { state: "scheduled", departure_at: "2026-07-01T18:00:00Z" };
+    const now = Date.parse("2026-07-01T18:00:01Z");
+    expect(departurePassed(f, now)).toBe(true);
+    expect(departurePassed(f, Date.parse("2026-07-01T17:59:59Z"))).toBe(false);
+    expect(departurePassed(f, null)).toBe(false);
+    expect(departurePassed({ ...f, state: "approved" }, now)).toBe(false);
+    expect(departurePassed({ ...f, state: "held" }, now)).toBe(false);
+    expect(departurePassed({ ...f, approved_alternative: alt }, now)).toBe(false);
   });
 });
