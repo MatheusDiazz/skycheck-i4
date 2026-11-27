@@ -378,6 +378,14 @@ class HazardArea(Contract):
     raw_ref: str | None = None
 
 
+class HorizonStatuses(Contract):
+    """Segment statuses at a time-slider offset (M5): Now / +1 h / +2 h / +3 h."""
+
+    offset_min: int = Field(ge=0, le=180)
+    valid_at: datetime
+    statuses: list[SegmentStatus]
+
+
 class SegmentInfo(Contract):
     segment_id: str
     stations: list[str] = Field(min_length=1)
@@ -411,6 +419,10 @@ class CycleResult(Contract):
     )
     flights: list[FlightDetail] = Field(
         default_factory=list, description="SIM flights of the replay/live day (M3)"
+    )
+    horizons: list[HorizonStatuses] = Field(
+        default_factory=list,
+        description="Statuses at +60/+120/+180 min (slider). Offset 0 is `statuses`.",
     )
 
 

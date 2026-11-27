@@ -366,6 +366,11 @@ export interface components {
             /** Hazards */
             hazards?: components["schemas"]["HazardArea"][];
             /**
+             * Horizons
+             * @description Statuses at +60/+120/+180 min (slider). Offset 0 is `statuses`.
+             */
+            horizons?: components["schemas"]["HorizonStatuses"][];
+            /**
              * Raw
              * @description Raw records referenced by facts (raw_ref)
              */
@@ -714,6 +719,21 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /**
+         * HorizonStatuses
+         * @description Segment statuses at a time-slider offset (M5): Now / +1 h / +2 h / +3 h.
+         */
+        HorizonStatuses: {
+            /** Offset Min */
+            offset_min: number;
+            /** Statuses */
+            statuses: components["schemas"]["SegmentStatus"][];
+            /**
+             * Valid At
+             * Format: date-time
+             */
+            valid_at: string;
         };
         /**
          * PirepExtraction

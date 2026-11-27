@@ -288,6 +288,14 @@
             "title": "Hazards",
             "type": "array"
           },
+          "horizons": {
+            "description": "Statuses at +60/+120/+180 min (slider). Offset 0 is `statuses`.",
+            "items": {
+              "$ref": "#/components/schemas/HorizonStatuses"
+            },
+            "title": "Horizons",
+            "type": "array"
+          },
           "raw": {
             "description": "Raw records referenced by facts (raw_ref)",
             "items": {
@@ -1068,6 +1076,37 @@
           "prototype_notice"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HorizonStatuses": {
+        "additionalProperties": false,
+        "description": "Segment statuses at a time-slider offset (M5): Now / +1 h / +2 h / +3 h.",
+        "properties": {
+          "offset_min": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "title": "Offset Min",
+            "type": "integer"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentStatus"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "valid_at": {
+            "format": "date-time",
+            "title": "Valid At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offset_min",
+          "valid_at",
+          "statuses"
+        ],
+        "title": "HorizonStatuses",
         "type": "object"
       },
       "PirepExtraction": {
