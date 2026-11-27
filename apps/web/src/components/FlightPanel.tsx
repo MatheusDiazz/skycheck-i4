@@ -2,6 +2,9 @@ import type { Fact, FlightDetail } from "../api";
 import { formatLocalTime } from "../lib/feedAge";
 import { etaRows, routeLabel } from "../lib/flightView";
 import { COLOR_ICON } from "../lib/segmentView";
+import { useBriefing } from "../hooks/useM4";
+import { BriefingPanel } from "./BriefingPanel";
+import { DecisionControls } from "./DecisionControls";
 import { HitList } from "./SegmentDetail";
 
 export function FlightPanel({
@@ -16,11 +19,14 @@ export function FlightPanel({
   lost?: boolean;
 }) {
   const f = detail.flight;
+  const briefing = useBriefing(f.id);
+  // Flight detail facts first, then the cycle's.
+  const allFacts = [...(detail.facts ?? []), ...facts];
   return (
     <section className="flight-panel" data-testid="flight-panel" aria-label={`Flight ${f.id} panel`}>
       <header>
         <h2>
-          {f.id} <span className="sim-tag">SIM</span> {routeLabel(f.route_id, f.timings)}
+          {f.id} <span className="sim-tag">SIM</span> {routeLabel(f)}
         </h2>
         <button type="button" onClick={onClose} aria-label="Close flight panel">
           ×
@@ -43,11 +49,18 @@ export function FlightPanel({
             {r.status === null ? (
               <p className="err">No data: no status at this ETA, treated as red.</p>
             ) : (
-              <HitList status={r.status} facts={facts} />
+              <HitList status={r.status} facts={allFacts} />
             )}
           </li>
         ))}
       </ol>
+      <BriefingPanel
+        view={briefing.data}
+        pending={briefing.isPending}
+        error={briefing.isError}
+        extraFacts={allFacts}
+      />
+      <DecisionControls flightId={f.id} view={briefing.data} />
     </section>
   );
 }

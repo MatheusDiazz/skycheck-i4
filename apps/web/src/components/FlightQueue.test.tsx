@@ -13,6 +13,8 @@ const mk = (id: string, dep: string, state = "scheduled"): FlightDetail =>
       id,
       sim: true,
       route_id: "ORL-TPA",
+      origin: "TPA",
+      destination: "ORL",
       departure_at: dep,
       cruise_mph: 150,
       cruise_alt_ft: 2000,

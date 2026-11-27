@@ -1,0 +1,78 @@
+import {
+  API_BASE,
+  ApiError,
+  type Alert,
+  type BriefingView,
+  type Decision,
+  type DecisionRequest,
+  type RosterUser,
+  type SeenRequest,
+} from "./index";
+import { API_TIMEOUT_MS } from "../lib/feedThresholds";
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+  if (!res.ok) throw new ApiError(res.status, `${path}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+async function sendJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    let detail: unknown;
+    try {
+      detail = ((await res.json()) as { detail?: unknown }).detail;
+    } catch {
+      detail = undefined;
+    }
+    throw new ApiError(res.status, `${path}: HTTP ${res.status}`, detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const fetchBriefing = (flightId: string) =>
+  getJson<BriefingView>(`/flights/${encodeURIComponent(flightId)}/briefing`);
+export const postDecision = (flightId: string, body: DecisionRequest) =>
+  sendJson<Decision>(`/flights/${encodeURIComponent(flightId)}/decisions`, body);
+async function getList<T>(path: string): Promise<T[]> {
+  const data = await getJson<unknown>(path);
+  if (!Array.isArray(data)) throw new ApiError(502, `${path}: not a list`);
+  return data as T[];
+}
+
+export const fetchDecisions = () => getList<Decision>("/decisions");
+export const fetchRoster = () => getList<RosterUser>("/roster");
+export const fetchAlerts = () => getList<Alert>("/alerts");
+export const postSeen = (alertId: string, body: SeenRequest) =>
+  sendJson<Alert>(`/alerts/${encodeURIComponent(alertId)}/seen`, body);
+
+/** True when the server rejected a decision because the flight's color changed (rule 7). */
+export const isColorChanged = (e: unknown): boolean =>
+  e instanceof ApiError &&
+  e.status === 409 &&
+  typeof e.detail === "object" &&
+  e.detail !== null &&
+  (e.detail as { reason?: unknown }).reason === "color_changed";
+
+/** Human text for a server error detail (string, validation-error list, or object). */
+export function errorDetail(e: unknown): string {
+  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : "Request failed";
+  const d = e.detail;
+  if (typeof d === "string") return d;
+  if (Array.isArray(d)) {
+    return d
+      .map((x) => (typeof x === "object" && x && "msg" in x ? String((x as { msg: unknown }).msg) : String(x)))
+      .join("; ");
+  }
+  if (d && typeof d === "object") {
+    const o = d as { message?: unknown; reason?: unknown };
+    if (typeof o.message === "string") return o.message;
+    if (typeof o.reason === "string") return o.reason;
+  }
+  return e.message;
+}
