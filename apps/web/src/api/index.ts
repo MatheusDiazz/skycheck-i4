@@ -48,6 +48,10 @@ async function getJson<T>(path: string): Promise<T> {
 export const fetchFreshness = () => getJson<FeedStatus[]>("/freshness");
 export const fetchCorridor = () => getJson<CycleResult>("/corridor");
 
+export type RawRecord = S["RawRecordOut"];
+export type Color = SegmentStatus["color"];
+export const fetchRaw = (ref: string) => getJson<RawRecord>(`/raw/${encodeURIComponent(ref)}`);
+
 export type LayerName = "corridor" | "entry_exit" | "airspace" | "troutes";
 export const fetchLayer = (name: LayerName) => getJson<GeoJSON.FeatureCollection>(`/layers/${name}`);
 
