@@ -49,6 +49,11 @@ class SegmentInputs:
     traffic_hits: Sequence[RuleHit] = ()  # traffic lane; empty -> traffic green
 
 
+PIPELINE_ERROR = (
+    "pipeline error"  # RuleHit.observed of the NO_DATA hit when a segment's pipeline threw
+)
+
+
 def combine(*colors: Color) -> Color:
     """Max severity. combine() of nothing is "green"; a green SegmentStatus still needs no
     hits and a prediction (enforced by the contract validator)."""
@@ -207,8 +212,8 @@ def _in_force(h: HazardArea, at: datetime) -> bool:
 def _hazard_hits(inp: SegmentInputs) -> list[RuleHit]:
     hits: list[RuleHit] = []
     for h in sorted(inp.hazards, key=lambda x: (x.feed, x.id)):
-        is_ts = h.feed == "cwa" or h.hazard.strip().lower() in {"ts", "tsra", "convective"}
-        if not is_ts or not _in_force(h, inp.valid_at):
+        # ADR 0006: only CWAs drive a colour; G-AIRMET (no thunderstorm product) is shown, not used.
+        if h.feed == "gairmet" or not _in_force(h, inp.valid_at):
             continue
         dist = geo.polygon_distance_mi(h.geometry, inp.line)
         if dist <= TS_RADIUS.value:
@@ -330,7 +335,7 @@ def _pipeline_error(inp: SegmentInputs, exc: BaseException) -> SegmentStatus:
             rule_id="NO_DATA",
             color="red",
             message=f"segment pipeline error: {type(exc).__name__}: {str(exc)[:120]}",
-            observed="pipeline error",
+            observed=PIPELINE_ERROR,
             threshold=None,
             threshold_source=FEED_FETCH_MAX_AGE.source,
             fact_ids=[fact_ids.freshness(inp.segment_id, inp.valid_at)],

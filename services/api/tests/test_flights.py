@@ -58,7 +58,7 @@ def ctx(
         failed_feeds=failed,
         hazards_at=lambda t: [h for h in areas if in_force(h, t)],
         hazard_starts=lambda lo, hi: sorted(
-            {h.valid_from for h in areas if h.valid_from and lo < h.valid_from < hi}
+            {h.valid_from for h in areas if h.valid_from and lo < h.valid_from <= hi}
         ),
         traffic_hits=traffic,
     )
@@ -75,13 +75,14 @@ def test_no_hazard_no_prediction_is_yellow_at_any_eta() -> None:
     assert st.valid_at == T0 + timedelta(minutes=45)
 
 
-def test_red_now_but_hazard_expires_before_the_eta() -> None:
-    """CWA valid until T0+10: the flight arriving at T0+60 does not meet it."""
+def test_red_now_and_the_cwa_expires_before_the_eta_is_still_red() -> None:
+    """CWA valid until T0+10: a product's expiry is not the storm's end (ADR 0005), so the
+    flight arriving at T0+60 is still red."""
     area = cwa(None, T0 + timedelta(minutes=10))
     now_status = status_at_eta(INFO, T0, ctx([area]))
     assert now_status.color == "red" and "TS_WITHIN_20" in rule_ids(now_status)
     later = status_at_eta(INFO, T0 + timedelta(minutes=60), ctx([area]))
-    assert later.color == "yellow" and "TS_WITHIN_20" not in rule_ids(later)
+    assert later.color == "red" and "TS_WITHIN_20" in rule_ids(later)
 
 
 def test_hazard_starting_before_the_eta_is_red_at_the_eta() -> None:
@@ -105,7 +106,7 @@ def test_hazard_that_starts_while_the_flight_is_in_the_segment_counts() -> None:
     before = status_at_eta(INFO, T0 + timedelta(minutes=10), ctx([area]), timedelta(minutes=10))
     assert before.color == "yellow"  # out of the segment before the area starts
     after = status_at_eta(INFO, T0 + timedelta(minutes=95), ctx([area]), timedelta(minutes=10))
-    assert after.color == "yellow"  # the area is over (half-open end)
+    assert after.color == "red"  # it started before the exit; its expiry does not clear it
 
 
 def test_traffic_down_is_red_no_data_at_every_eta() -> None:

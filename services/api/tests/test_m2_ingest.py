@@ -255,10 +255,14 @@ def has_no_data(s: SegmentStatus) -> bool:
     return any(h.rule_id == "NO_DATA" and h.color == "red" for h in s.hits)
 
 
-def test_every_segment_gets_a_status_and_none_is_green_before_the_model() -> None:
+def test_every_segment_gets_a_status_and_green_needs_a_prediction() -> None:
     res = replay_cycle()
     assert set(by_id(res)) == ALL_SEGMENTS == {s.segment_id for s in res.segments}
-    assert all(s.color != "green" and s.p_below_limits is None for s in res.statuses)
+    assert all(s.color != "green" or s.p_below_limits is not None for s in res.statuses)
+    # KTIX has no METAR in the fixture window: MCO-TIX has no prediction, so it is not green
+    tix = by_id(res)["MCO-TIX"]
+    assert tix.p_below_limits is None and tix.color != "green"
+    assert any(h.rule_id == "NO_PREDICTION" for h in tix.hits)
 
 
 @pytest.mark.parametrize("feed", WEATHER_FEEDS)

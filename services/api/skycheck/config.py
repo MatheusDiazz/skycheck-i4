@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./skycheck.db"
     feed_user_agent: str = "SkyCheck-I4-prototype"
     data_dir: Path = REPO_ROOT / "data"
+    # Weather model #1 artifact stem (`.../weather-v1`); None = models/artifacts/weather-v1.
+    weather_model_path: Path | None = None
 
     # Gemini (hackathon requirement)
     llm_provider: Literal["gemini", "mock"] = "mock"

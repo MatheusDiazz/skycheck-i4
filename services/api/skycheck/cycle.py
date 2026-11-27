@@ -26,7 +26,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -41,6 +41,7 @@ from skycheck.contracts import (
     Flight,
     FlightDetail,
     HazardArea,
+    HorizonStatuses,
     RuleHit,
     SegmentInfo,
     SegmentStatus,
@@ -49,6 +50,13 @@ from skycheck.contracts import (
 )
 from skycheck.core import fact_ids
 from skycheck.core import thresholds as th
+from skycheck.forecast import (
+    NO_FORECAST,
+    Forecast,
+    Forecaster,
+    history_from_metars,
+    load_weather_model,
+)
 from skycheck.ingest.facts_basic import build_facts, dangling_fact_ids
 from skycheck.ingest.hazards import in_force, parse_hazards
 from skycheck.ingest.obs import latest_obs, missing_obs
@@ -182,6 +190,7 @@ def _evaluate_segments(
     now: datetime,
     data_dir: Path,
     traffic_hits: list[RuleHit] | None = None,
+    predict: Callable[[str, datetime], Forecast] | None = None,
 ) -> list[SegmentStatus]:
     """Code-decided colors. Anything that goes wrong is red NO_DATA for that segment."""
     rules: Any = None
@@ -204,6 +213,7 @@ def _evaluate_segments(
             absent = [i for i in info.stations if i not in coords]
             if absent:
                 raise KeyError(f"no coordinates for stations {absent}")
+            fc = (predict or _no_forecast)(info.segment_id, now)
             status: SegmentStatus = rules.evaluate_segment(
                 rules.SegmentInputs(
                     segment_id=info.segment_id,
@@ -215,7 +225,8 @@ def _evaluate_segments(
                     line=lines[info.segment_id],
                     hazards=hazards,
                     failed_feeds=failed_feeds,
-                    p_below_limits=None,  # no model before M5
+                    p_below_limits=fc.p_below_limits,  # None -> NO_PREDICTION (at best yellow)
+                    prediction_cause=fc.cause,
                     traffic_hits=traffic_hits or [],
                 )
             )
@@ -235,15 +246,12 @@ def _evaluate_segments(
 
 
 # ------------------------------------------------------------------ flights at their ETAs (M3)
-def prediction_for(segment_id: str, valid_at: datetime) -> tuple[float | None, str | None]:
-    """(p_below_limits, cause) the weather model gives for `segment_id` at `valid_at`.
-
-    M5 fills this in. Until then: (None, None) -> NO_PREDICTION, at best yellow (rule 2).
-    NOTE for M5: `status_at_eta` evaluates the rules at the cycle's `now` (see there), so the
-    prediction fact id/text will need the ETA; thread `valid_at` through when wiring this.
-    """
+def _no_forecast(segment_id: str, valid_at: datetime) -> Forecast:
     del segment_id, valid_at
-    return None, None
+    return NO_FORECAST  # (None, None): NO_PREDICTION, at best yellow (rule 2)
+
+
+HORIZON_OFFSETS_MIN = (60, 120, 180)  # the slider's +1 h / +2 h / +3 h; offset 0 is `statuses`
 
 
 @dataclass(frozen=True)
@@ -256,36 +264,80 @@ class EtaContext:
     lines: dict[str, list[tuple[float, float]]]
     failed_feeds: frozenset[str]
     hazards_at: Callable[[datetime], list[HazardArea]]
-    # times in (lo, hi) at which some hazard area starts (to catch areas that begin mid-segment)
+    # times in (lo, hi] at which some hazard area starts (to catch areas that begin mid-segment)
     hazard_starts: Callable[[datetime, datetime], list[datetime]]
     traffic_hits: tuple[RuleHit, ...] = ()
+    # the weather model at the ETA: (segment_id, valid_at) -> Forecast. None = no model.
+    predict: Callable[[str, datetime], Forecast] | None = None
 
 
-_HAZARD_FACT_PREFIXES = ("F-CWA-", "F-GAIRMET-")
+# Rules judged from the observations or the prediction (or freshness) as of the cycle's `now`;
+# status_at_eta takes these from the base evaluation. Every other hit that an evaluation at an
+# ETA produces (CWA thunderstorm areas today, validated PIREPs in M8, ...) depends on the TIME
+# and is merged into the flight's status, de-duplicated. Add a rule id here only if it is
+# decided from METAR/prediction/freshness. Pinned by tests/test_flights.py.
+OBS_OR_PREDICTION_RULE_IDS = frozenset(
+    {
+        "NO_DATA",
+        "NO_PREDICTION",
+        "VIS_LT_3",
+        "VIS_3_5",
+        "CEIL_LT_1000",
+        "CEIL_1000_3000",
+        "P_BELOW_GT_30",
+        "P_BELOW_GT_60",
+    }
+)
+_PREDICTION_RULE_IDS = frozenset({"NO_PREDICTION", "P_BELOW_GT_30", "P_BELOW_GT_60"})
+
+
+def _is_time_dependent_hit(hit: RuleHit) -> bool:
+    if hit.rule_id in OBS_OR_PREDICTION_RULE_IDS:
+        return False
+    # an on-station thunderstorm cites METAR facts: it is already in the base evaluation
+    return not all(f.startswith("F-METAR-") for f in hit.fact_ids)
+
+
+def _hit_key(hit: RuleHit) -> tuple[str, tuple[str, ...]]:
+    return hit.rule_id, tuple(hit.fact_ids)
+
+
+def _rekey_prediction(hit: RuleHit, old: str, new: str) -> RuleHit:
+    if hit.rule_id not in _PREDICTION_RULE_IDS:
+        return hit
+    return hit.model_copy(update={"fact_ids": [new if f == old else f for f in hit.fact_ids]})
+
+
+def is_pipeline_error(hit: RuleHit) -> bool:
+    """The NO_DATA hit `core.rules` produces when a segment's pipeline threw."""
+    rules = importlib.import_module("skycheck.core.rules")
+    return bool(hit.observed == rules.PIPELINE_ERROR)
 
 
 def status_at_eta(
     info: SegmentInfo, enter_at: datetime, exit_at: datetime, ctx: EtaContext
 ) -> SegmentStatus:
     """The segment's status as the flight will meet it, entering at `enter_at` and leaving at
-    `exit_at` (valid_at = enter_at).
+    `exit_at` (valid_at = enter_at). The colour is max(observation rules now, hazards, the
+    weather model at the ETA) (ADR 0007); every part can only RAISE it (rule 3).
 
-    There is no forecast before M5, so observations persist: the latest METARs are assumed to
-    hold at the ETA. What DOES depend on the ETA is which CWA/G-AIRMET areas are in force.
-    Freshness is judged at the cycle's `now` (the age of the data today), never at the future
-    ETA: a later ETA must neither make fresh data stale nor stale data fresh. `rules` judges
-    freshness and hazard validity with one `valid_at`, so this runs it twice:
-      1. at `now` with NO hazards -> station rules, NO_DATA, failed feeds, no-prediction;
-      2. at max(enter_at, now), and at every moment a hazard area STARTS before exit_at, with
-         the areas in force then -> only the hazard hits are kept, so an area that begins
-         while the flight is inside the segment counts (a pipeline error there raises, so
-         the flight goes red NO_DATA). Areas that expired before the ETA do not count.
-    The hazard hits can only RAISE the color (rule 3). Never uses observations from the future.
+    * Observations persist: the latest METARs are assumed to hold at the ETA.
+    * The model's p_below_limits is taken at lead = ETA - now (`ctx.predict`); no model, a lead
+      beyond 180 min or any failure is NO_PREDICTION (yellow at best). The prediction hit cites
+      `F-PRED-<segment>-<ETA minute>`.
+    * Hazards: a CWA's valid_to is the PRODUCT's expiry, not the storm's end, so a flight is
+      judged against every area in force NOW and every area that starts at or before the
+      segment's exit (ADR 0005). An area that expires before the ETA still counts.
+    * Freshness is judged at the cycle's `now`, never at the future ETA.
+    `rules` judges freshness and hazard validity with one `valid_at`, so this runs it at `now`
+    with NO hazards (station rules, NO_DATA, failed feeds, prediction), then with the hazards in
+    force at each moment above, keeping only the time-dependent hits
+    (`_is_time_dependent_hit`). Never uses observations from the future.
     """
     rules = importlib.import_module("skycheck.core.rules")
+    fc = (ctx.predict or _no_forecast)(info.segment_id, enter_at)
 
     def inputs(at: datetime, hazards: list[HazardArea]) -> Any:
-        p, cause = prediction_for(info.segment_id, enter_at)
         return rules.SegmentInputs(
             segment_id=info.segment_id,
             valid_at=at,
@@ -296,34 +348,34 @@ def status_at_eta(
             line=ctx.lines[info.segment_id],
             hazards=hazards,
             failed_feeds=ctx.failed_feeds,
-            p_below_limits=p,
-            prediction_cause=cause,
+            p_below_limits=fc.p_below_limits,
+            prediction_cause=fc.cause,
             traffic_hits=ctx.traffic_hits,
         )
 
     base: SegmentStatus = rules.evaluate_segment(inputs(ctx.now, []))
     haz_time = max(enter_at, ctx.now)  # a segment already entered is judged by today's data
-    times = [haz_time, *ctx.hazard_starts(haz_time, max(exit_at, haz_time))]
+    times = [ctx.now, haz_time, *ctx.hazard_starts(ctx.now, max(exit_at, haz_time))]
     checked: list[SegmentStatus] = [
-        rules.evaluate_segment(inputs(t, ctx.hazards_at(t))) for t in times
+        rules.evaluate_segment(inputs(t, ctx.hazards_at(t))) for t in dict.fromkeys(times)
     ]
-    if any(h.observed == "pipeline error" for st in [base, *checked] for h in st.hits):
+    if any(is_pipeline_error(h) for st in [base, *checked] for h in st.hits):
         raise RuntimeError(f"segment pipeline error for {info.segment_id}")
+    seen = {_hit_key(h) for h in base.hits}
     extra: list[RuleHit] = []
     for at in checked:
         for h in at.hits:
-            if (
-                h.rule_id == "TS_WITHIN_20"
-                and h.fact_ids
-                and all(f.startswith(_HAZARD_FACT_PREFIXES) for f in h.fact_ids)
-                and all(h.fact_ids != x.fact_ids for x in extra)
-            ):
+            if _is_time_dependent_hit(h) and _hit_key(h) not in seen:
+                seen.add(_hit_key(h))
                 extra.append(h)
+    old_id = fact_ids.prediction(info.segment_id, ctx.now)
+    new_id = fact_ids.prediction(info.segment_id, haz_time)
+    base_hits = [_rekey_prediction(h, old_id, new_id) for h in base.hits]
     weather = rules.combine(base.weather_color, *(h.color for h in extra))
     merged = base.model_copy(
         update={
             "valid_at": enter_at,
-            "hits": [*base.hits, *extra],
+            "hits": [*base_hits, *extra],
             "weather_color": weather,
             "color": rules.combine(base.color, weather),
         }
@@ -683,6 +735,51 @@ def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
     return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
 
 
+def _forecaster(
+    results: dict[FeedName, FeedResult], now: datetime, segments: list[SegmentInfo]
+) -> Forecaster:
+    """The cycle's weather model view. Any setup failure = no model = NO_PREDICTION."""
+    try:
+        model = load_weather_model(get_settings().weather_model_path)
+        return Forecaster(model, history_from_metars(results["metar"]), now, segments)
+    except Exception:
+        LOG.exception("forecaster setup failed; every segment is NO_PREDICTION")
+        return Forecaster(None, [], now, segments)
+
+
+def _horizon_statuses(
+    segments: list[SegmentInfo], ctx: EtaContext | None, now: datetime
+) -> list[HorizonStatuses]:
+    """Every segment's status at now + 60/120/180 min: observations persist, the model gives
+    p at that lead, CWAs in force now or starting by then count. Failure = red NO_DATA."""
+    out: list[HorizonStatuses] = []
+    for offset in HORIZON_OFFSETS_MIN:
+        t = now + timedelta(minutes=offset)
+        sts: list[SegmentStatus] = []
+        for info in segments:
+            try:
+                if ctx is None:
+                    raise RuntimeError("no ETA context (corridor data unavailable)")
+                sts.append(status_at_eta(info, t, t, ctx))
+            except Exception as exc:  # never green by accident
+                LOG.exception("horizon +%d min status of %s failed", offset, info.segment_id)
+                sts.append(
+                    no_data_status(
+                        info,
+                        t,
+                        f"horizon status failed: {type(exc).__name__}",
+                        subject="INTERNAL",
+                        threshold_source=th.TEAM,
+                    )
+                )
+        out.append(HorizonStatuses(offset_min=offset, valid_at=t, statuses=sts))
+    return out
+
+
+def _relabel(statuses: list[SegmentStatus], now: datetime) -> list[SegmentStatus]:
+    return [s.model_copy(update={"valid_at": now}) for s in statuses]
+
+
 def run_cycle(
     source: Source,
     clock: Clock,
@@ -707,24 +804,46 @@ def run_cycle(
         f: (results[f].error or "feed failed") for f in WEATHER_FEEDS if not results[f].ok
     }
     traffic_hits, traffic_err = traffic_down_hits(feeds, now)
+    forecaster = _forecaster(results, now, segments)
     statuses = _evaluate_segments(
-        segments, stations, hazards, frozenset(failed), now, corridor_dir, traffic_hits
+        segments,
+        stations,
+        hazards,
+        frozenset(failed),
+        now,
+        corridor_dir,
+        traffic_hits,
+        predict=forecaster,
     )
     fact_failed = {**failed, **({"traffic": traffic_err} if traffic_err else {})}
     records: dict[str, RawRecord] = {
         r.ref: r for feed in ("metar", "cwa", "gairmet") for r in results[feed].records
     }
-    planned, flights, eta_hazards = _plan_flights(
-        segments, stations, results, failed, now, corridor_dir, traffic_hits
+    ctx, cited = _eta_context(
+        stations, results, failed, now, corridor_dir, traffic_hits, forecaster
     )
+    planned, flights = _plan_flights(segments, ctx, now, corridor_dir)
+    horizons = _horizon_statuses(segments, ctx, now)
+    eta_hazards = list(cited.values())
     all_hazards = [*hazards, *(h for h in eta_hazards if h.id not in {x.id for x in hazards})]
+    model_facts = forecaster.facts
 
-    def facts_for(sts: list[SegmentStatus], fls: list[FlightDetail]) -> Any:
-        return build_facts(
-            now, stations, all_hazards, [*sts, *_now_labelled(fls, now)], fact_failed, records
+    def facts_for(
+        sts: list[SegmentStatus], fls: list[FlightDetail], hz: list[HorizonStatuses]
+    ) -> Any:
+        horizon_sts = _relabel([s for h in hz for s in h.statuses], now)
+        built, raw_out = build_facts(
+            now,
+            stations,
+            all_hazards,
+            [*sts, *horizon_sts, *_now_labelled(fls, now)],
+            fact_failed,
+            records,
         )
+        # the model's own fact (probability, lead, cause) replaces the generic stand-in
+        return [model_facts.get(f.id, f) if f.kind == "prediction" else f for f in built], raw_out
 
-    facts, raw = facts_for(statuses, flights)
+    facts, raw = facts_for(statuses, flights, horizons)
     known = {f.id for f in facts}
     bad = dangling_fact_ids(statuses, facts)
     infos = {i.segment_id: i for i in segments}
@@ -733,10 +852,20 @@ def run_cycle(
         for d in flights
         if {fid for s in d.statuses_at_eta for h in s.hits for fid in h.fact_ids} - known
     }
-    if (
-        bad or bad_flights
-    ):  # a hit cites a fact that does not exist: the evidence is broken, so go red
-        LOG.error("dangling fact ids, forced to NO_DATA: segments %s flights %s", bad, bad_flights)
+    bad_horizons = {
+        (h.offset_min, s.segment_id)
+        for h in horizons
+        for s in h.statuses
+        if {fid for x in s.hits for fid in x.fact_ids} - known
+    }
+    if bad or bad_flights or bad_horizons:
+        # a hit cites a fact that does not exist: the evidence is broken, so go red
+        LOG.error(
+            "dangling fact ids, forced to NO_DATA: segments %s flights %s horizons %s",
+            bad,
+            bad_flights,
+            bad_horizons,
+        )
         statuses = [
             no_data_status(
                 infos[s.segment_id],
@@ -761,7 +890,26 @@ def run_cycle(
             else d
             for d in flights
         ]
-        facts, raw = facts_for(statuses, flights)
+        horizons = [
+            h.model_copy(
+                update={
+                    "statuses": [
+                        no_data_status(
+                            infos[s.segment_id],
+                            h.valid_at,
+                            "rule evidence incomplete (a cited fact is missing)",
+                            subject="INTERNAL",
+                            threshold_source=th.TEAM,
+                        )
+                        if (h.offset_min, s.segment_id) in bad_horizons
+                        else s
+                        for s in h.statuses
+                    ]
+                }
+            )
+            for h in horizons
+        ]
+        facts, raw = facts_for(statuses, flights, horizons)
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
@@ -777,27 +925,28 @@ def run_cycle(
         hazards=hazards,
         raw=raw,
         flights=attach_flight_facts(flights, facts),
+        horizons=horizons,
     )
 
 
-def _plan_flights(
-    segments: list[SegmentInfo],
+def _eta_context(
     stations: list[StationObs],
     results: dict[FeedName, FeedResult],
     failed: dict[str, str],
     now: datetime,
     data_dir: Path,
     traffic_hits: list[RuleHit],
-) -> tuple[list[PlannedFlight], list[FlightDetail], list[HazardArea]]:
-    """The SIM day's flights with statuses at their ETAs, plus every hazard area they cite."""
+    forecaster: Forecaster,
+) -> tuple[EtaContext | None, dict[str, HazardArea]]:
+    """What flights and horizons are judged with, plus (filled as they are asked) every hazard
+    area they cite. None when the corridor data cannot be read (then everything is red)."""
+    cited: dict[str, HazardArea] = {}
     try:
-        planned = build_schedule(sim_day(now).isoformat(), load_corridor(data_dir))
         ctx_coords = load_station_coords(data_dir)
         ctx_lines = load_segment_lines(data_dir)
-    except Exception:  # no schedule = no flights; never an invented green one
-        LOG.exception("SIM schedule unavailable")
-        return [], [], []
-    cited: dict[str, HazardArea] = {}
+    except Exception:
+        LOG.exception("corridor data unavailable for ETA statuses")
+        return None, cited
     hazard_records = [
         r for feed in ("cwa", "gairmet") if results[feed].ok for r in results[feed].records
     ]
@@ -810,7 +959,7 @@ def _plan_flights(
         return now_in
 
     def hazard_starts(lo: datetime, hi: datetime) -> list[datetime]:
-        return sorted({h.valid_from for h in areas if h.valid_from and lo < h.valid_from < hi})
+        return sorted({h.valid_from for h in areas if h.valid_from and lo < h.valid_from <= hi})
 
     ctx = EtaContext(
         now=now,
@@ -821,8 +970,40 @@ def _plan_flights(
         hazards_at=hazards_at,
         hazard_starts=hazard_starts,
         traffic_hits=tuple(traffic_hits),
+        predict=forecaster,
     )
-    return planned, _flight_details(planned, segments, ctx), list(cited.values())
+    return ctx, cited
+
+
+def schedule_error(valid_at: datetime, data_dir: Path) -> str | None:
+    """Why the SIM schedule cannot be built (None = it can). The API answers 503 with this
+    when a result has no flights, instead of an empty list that looks like "no flights"."""
+    try:
+        if not build_schedule(sim_day(valid_at).isoformat(), load_corridor(data_dir)):
+            return "the SIM schedule is empty"
+    except Exception as exc:
+        return f"SIM schedule unavailable ({type(exc).__name__})"
+    return None
+
+
+def _plan_flights(
+    segments: list[SegmentInfo],
+    ctx: EtaContext | None,
+    now: datetime,
+    data_dir: Path,
+) -> tuple[list[PlannedFlight], list[FlightDetail]]:
+    """The SIM day's flights with statuses at their ETAs. If the schedule or the ETA context is
+    unavailable there are no flights (logged; /api/flights then answers 503, never an empty
+    list that looks like "no flights")."""
+    try:
+        planned = build_schedule(sim_day(now).isoformat(), load_corridor(data_dir))
+    except Exception:
+        LOG.exception("SIM schedule unavailable")
+        return [], []
+    if ctx is None:
+        LOG.error("SIM flights not colored: corridor data unavailable")
+        return [], []
+    return planned, _flight_details(planned, segments, ctx)
 
 
 def _hazards(
