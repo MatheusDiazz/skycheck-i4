@@ -26,6 +26,13 @@ const mk = (id: string, dep: string, state = "scheduled"): FlightDetail =>
     statuses_at_eta: [{ segment_id: "LAL-TPA", color: "yellow", hits: [], valid_at: dep }],
   }) as unknown as FlightDetail;
 
+describe("FlightQueue lost connection", () => {
+  it("shows NO DATA on every card", () => {
+    render(<FlightQueue flights={[mk("SIM-101", "2026-07-01T18:00:00Z")]} error={false} lost />);
+    expect(screen.getByTestId("flight-chip")).toHaveTextContent("NO DATA");
+  });
+});
+
 describe("FlightQueue", () => {
   it("renders SIM tag, chip text, local time and selects on click", async () => {
     const flights = [mk("SIM-102", "2026-07-01T20:00:00Z"), mk("SIM-101", "2026-07-01T18:00:00Z")];

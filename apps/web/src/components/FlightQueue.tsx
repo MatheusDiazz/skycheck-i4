@@ -4,7 +4,7 @@ import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 import { etaRows, orderQueue, routeLabel } from "../lib/flightView";
 import { useUi } from "../store/ui";
 
-export function FlightCard({ detail }: { detail: FlightDetail }) {
+export function FlightCard({ detail, lost = false }: { detail: FlightDetail; lost?: boolean }) {
   const selected = useUi((s) => s.selectedFlight);
   const select = useUi((s) => s.selectFlight);
   const f = detail.flight;
@@ -26,7 +26,7 @@ export function FlightCard({ detail }: { detail: FlightDetail }) {
           )}
           <span className={`color-chip color-${f.status}`} data-testid="flight-chip">
             <span aria-hidden="true">{COLOR_ICON[f.status]} </span>
-            {COLOR_LABEL[f.status]}
+            {lost ? "NO DATA" : COLOR_LABEL[f.status]}
           </span>
         </div>
         <div>
@@ -44,7 +44,15 @@ export function FlightCard({ detail }: { detail: FlightDetail }) {
   );
 }
 
-export function FlightQueue({ flights, error }: { flights: FlightDetail[] | undefined; error: boolean }) {
+export function FlightQueue({
+  flights,
+  error,
+  lost = false,
+}: {
+  flights: FlightDetail[] | undefined;
+  error: boolean;
+  lost?: boolean;
+}) {
   const { active, landed } = orderQueue(flights ?? []);
   return (
     <section className="flight-queue" aria-label="Flight queue">
@@ -53,10 +61,10 @@ export function FlightQueue({ flights, error }: { flights: FlightDetail[] | unde
       {!error && flights && flights.length === 0 && <p className="muted">No flights.</p>}
       <ul data-testid="flight-queue">
         {active.map((d) => (
-          <FlightCard key={d.flight.id} detail={d} />
+          <FlightCard key={d.flight.id} detail={d} lost={lost} />
         ))}
         {landed.map((d) => (
-          <FlightCard key={d.flight.id} detail={d} />
+          <FlightCard key={d.flight.id} detail={d} lost={lost} />
         ))}
       </ul>
     </section>

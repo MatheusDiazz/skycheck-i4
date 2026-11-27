@@ -69,3 +69,17 @@ export function rawRefsForHit(hit: RuleHit, facts: Fact[]): string[] {
 export function formatValue(v: number | string | null | undefined): string {
   return v === null || v === undefined ? "n/a" : String(v);
 }
+
+/** Map features with `state` (color) and `label` from the API statuses; no cycle = every segment red NO DATA. */
+export function colorFeatures(
+  segments: GeoJSON.FeatureCollection,
+  cycle: CycleResult | undefined,
+): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: segments.features.map((f) => {
+      const v = segmentView(String(f.properties?.id), cycle);
+      return { ...f, properties: { ...f.properties, state: v.color, label: `${f.properties?.id} ${v.label}` } };
+    }),
+  };
+}
