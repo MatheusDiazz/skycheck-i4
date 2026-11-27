@@ -654,7 +654,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
             for h in horizons
         ]
         flights = [_traffic_red_flight(d, hit) for d in flights]
-        add_fact("TRAFFIC", msg, values)
+        add_fact("TRAFFIC-AGED", msg, values)  # own id: never reuses the cycle's gap fact text
     return result.model_copy(
         update={
             "statuses": statuses,
@@ -750,7 +750,7 @@ def _traffic_aged_hit(
             observed=round(age),
             threshold=th.TRAFFIC_GAP_AGE.value,
             threshold_source=th.TRAFFIC_GAP_AGE.source,
-            fact_ids=[fact_ids.freshness("traffic", result.valid_at)],
+            fact_ids=[fact_ids.freshness("traffic-aged", result.valid_at)],
         )
         return gap, msg, {"age_s": round(age)}
     mins = round(age / 60)
@@ -762,7 +762,7 @@ def _traffic_aged_hit(
         observed="traffic feed",
         threshold=th.TRAFFIC_MAX_AGE.value,
         threshold_source=th.TRAFFIC_MAX_AGE.source,
-        fact_ids=[fact_ids.freshness("traffic", result.valid_at)],
+        fact_ids=[fact_ids.freshness("traffic-aged", result.valid_at)],
     )
     return hit, msg, {"age_min": mins}
 

@@ -322,7 +322,7 @@ def test_traffic_older_than_max_age_is_red_everywhere(monkeypatch: pytest.Monkey
     facts = {f.id for f in late.facts}
     assert all(fid in facts for s in sts for h in s.hits for fid in h.fact_ids)
     hit = next(h for h in late.statuses[0].hits if h.rule_id == "NO_DATA")
-    assert hit.fact_ids == [f"F-FRESH-TRAFFIC-{res.valid_at:%Y%m%d%H%M}"]
+    assert hit.fact_ids == [f"F-FRESH-TRAFFIC-AGED-{res.valid_at:%Y%m%d%H%M}"]
     assert hit.threshold_source == "TEAM DEMO SETTING"
 
 

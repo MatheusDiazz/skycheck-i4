@@ -384,3 +384,24 @@ def test_reaged_traffic_in_the_gap_band_turns_yellow(demo: CycleResult) -> None:
     assert any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for s in out.statuses for h in s.hits), (
         "a snapshot past TRAFFIC_GAP_AGE must show the coverage gap"
     )
+
+
+def test_reaged_red_after_a_cycle_time_gap_cites_a_fact_that_says_so() -> None:
+    from skycheck.cycle import reage_result
+
+    src = ReplaySource(PACK, data_dir=DATA)
+    res = run_cycle(
+        src, FixedClock(AT), data_dir=DATA, source_kind="replay", replay_date="2026-06-18"
+    )
+    fs = next(f for f in res.feeds if f.feed == "traffic")
+    assert fs.last_success_at is not None
+    age0 = (res.valid_at - fs.last_success_at).total_seconds()
+    late = reage_result(
+        res, res.written_at + timedelta(seconds=th.TRAFFIC_MAX_AGE.value + 60 - age0)
+    )
+    facts = {f.id: f for f in late.facts}
+    hits = [h for s in late.statuses for h in s.hits if h.rule_id == "NO_DATA"]
+    assert hits
+    for h in hits:
+        for fid in h.fact_ids:
+            assert "too old" in facts[fid].text
