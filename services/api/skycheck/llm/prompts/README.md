@@ -42,6 +42,7 @@ The fields:
 - Prompts never ask the model to choose a color, a number or an action. The code decides those (safety rule 1).
 - Do not put sampling settings (temperature, top_p, top_k) in prompts or requests.
 
-## Not yet written
+## Prompts
 
-The briefing prompt comes in M4 and the PIREP reader prompt in M8 (see `docs/build-plan.md`).
+- `briefing.v1.md` (M4): used by `skycheck/llm/briefing.py`; output schema `BriefingOutput`; guarded by `evals/briefing_cases.jsonl` (`uv run python -m evals.run briefing` from `services/api`). The FACTS and CODE COLORS blocks are appended by code as JSON with `<` and `>` escaped, so no fact text can close a block.
+- The PIREP reader prompt comes in M8 (see `docs/build-plan.md`).

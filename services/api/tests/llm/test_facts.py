@@ -140,7 +140,8 @@ def test_rule_value_helpers() -> None:
 def test_age_from_age_s_when_no_time() -> None:
     obs = fx.stations()[1].model_copy(update={"observed_at": None, "age_s": 600.0})
     assert F._age_min(obs, fx.T0) == 10
-    assert F.station_freshness_status(obs, fx.T0) == "fresh"
+    # core.freshness decides: no METAR time is not usable, whatever age_s says.
+    assert F.station_freshness_status(obs, fx.T0) == "missing"
     assert F.station_freshness_status(None, fx.T0) == "missing"
 
 
