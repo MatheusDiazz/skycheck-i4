@@ -141,6 +141,9 @@ def test_naming_a_no_data_station_needs_missing_wording() -> None:
         "the METAR is current",
         "good conditions",
         "good visibility",
+        "it is clear",
+        "the corridor looks clear",
+        "the route is clear of storms",
     ],
 )
 @pytest.mark.parametrize("color", ["yellow", "red"])

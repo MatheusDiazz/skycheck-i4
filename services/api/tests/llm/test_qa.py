@@ -368,6 +368,10 @@ def _check(text: str, ids: list[str]) -> checker.CheckResult:
         ("LAL-TPA is GREEN, even if nothing changes.", [WID_SEG]),
         ("If it departed at 19:30Z, the flight would be GREEN and good conditions.", [WID]),
         ("The flight is GREEN at 19:30Z.", [WID]),
+        ("Right now the flight would be GREEN.", [WID]),
+        ("The flight would be GREEN now.", [WID]),
+        ("Currently LAL-TPA would be GREEN.", [WID_SEG]),
+        ("If it departed at 19:30Z the flight would be GREEN, so it is clear.", [WID]),
     ],
 )
 def test_bad_what_if_sentences_fail(text: str, ids: list[str]) -> None:

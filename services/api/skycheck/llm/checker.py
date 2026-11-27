@@ -530,6 +530,8 @@ _YELLOW_FORBIDDEN = _phrases(
     r"current",
     r"good (?:conditions|visibility|weather)",
     r"no (?:weather|hazards?)",
+    r"(?:is|are|looks?|remains?|stays?|it's|its) clear",
+    r"clear (?:conditions|weather|air|of (?:weather|storms?|hazards?))",
 )
 # Additional wording forbidden on red.
 _RED_FORBIDDEN = _phrases(
@@ -632,6 +634,11 @@ def _color_contradictions(
 
 
 _WOULD = re.compile(r"\bwould\b", re.IGNORECASE)
+# Present-time words: a what-if sentence must not read as a statement about now.
+_PRESENT = re.compile(
+    r"\b(?:now|right now|currently|at present|at the moment|today|presently|as of now)\b",
+    re.IGNORECASE,
+)
 # A color stated as a hypothetical: "would be GREEN", "would turn yellow", "would stay red".
 _HYPO_COLOR = re.compile(
     r"\bwould\s+(?:be|turn|stay|remain|become|go)\s+(?:\w+\s+)?"
@@ -831,6 +838,8 @@ def check_briefing(
                 reasons.append(f"{tag}: mixes what-if and current facts in one sentence")
             if not _WOULD.search(text):
                 reasons.append(f"{tag}: cites a what-if fact but is not worded as one")
+            if m3 := _PRESENT.search(text):
+                reasons.append(f"{tag}: what-if sentence says {m3.group(0)!r} (reads as now)")
             hypo = {m.start("color") for m in _HYPO_COLOR.finditer(text)}
             for m in _COLOR_WORD.finditer(text):
                 if m.start() not in hypo:
