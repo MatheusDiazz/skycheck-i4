@@ -13,6 +13,9 @@ dependencies = [
   "google-genai>=1.0",
   "google-cloud-storage>=2.18",
   "apscheduler>=3.10,<4",
+  "xgboost==3.4.1",
+  "numpy==2.5.5",
+  "tzdata==2026.6",
 ]
 
 [dependency-groups]
@@ -24,6 +27,8 @@ dev = [
   "mypy>=1.13",
   "respx>=0.21",
   "shapely>=2.2.0",
+  "scikit-learn==1.9.1",
+  "pandas==3.1.1",
 ]
 
 [build-system]
