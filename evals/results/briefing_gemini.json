@@ -21,5 +21,5 @@
     "reask_cases": 8
   },
   "targets_met": true,
-  "notes": "wrong_numbers counts numbers SHOWN to the dispatcher (after the checker). The model's first attempt failed the checker in 8 of 28 pass-expected cases (5 had number errors); the single re-ask fixed all of them, so no case fell back. Without the checker, 5 cases would have shown a wrong number."
+  "notes": "wrong_numbers counts numbers SHOWN to the dispatcher (after the checker). First-attempt pass rate was 71.4%; 8 cases needed the single re-ask (5 first-attempt number errors) and every re-ask passed, so nothing fell back. Without the checker, 5 cases would have shown a wrong number."
 }
