@@ -122,6 +122,9 @@ class WhatIfRequest:
     offset_min: int | None = None  # signed minutes
     offset_from: Literal["now", "departure"] | None = None  # "in 30 min" vs "+45 min"
     destination: str | None = None
+    # an offset beyond QA_WHATIF_MAX_SHIFT was asked: the route says "not computed" (never
+    # silently answered at the scheduled time, even when a destination was also asked)
+    out_of_range: bool = False
 
     @property
     def changes_departure(self) -> bool:
@@ -185,7 +188,8 @@ def parse_what_if(question: str) -> WhatIfRequest | None:
     "in an hour" (from now), "+45 min" / "-15 min" / "20 minutes later" / "delay by 30 min"
     (from the scheduled departure), and destinations "to TIX" / "divert to MLB" / "land at
     TPA" for the corridor idents in :data:`DESTINATIONS`.
-    The first match of each kind wins; an offset beyond QA_WHATIF_MAX_SHIFT (6 h) is dropped.
+    The first match of each kind wins; an offset beyond QA_WHATIF_MAX_SHIFT (6 h) sets
+    ``out_of_range``.
     """
     if not isinstance(question, str) or not question.strip():
         return None
@@ -242,11 +246,12 @@ def parse_what_if(question: str) -> WhatIfRequest | None:
             dest = ident
             break
 
-    if offset is not None and abs(offset) > MAX_SHIFT_MIN:
-        offset = offset_from = None  # out of range: not computed
-    if hour is None and offset is None and dest is None:
+    out_of_range = offset is not None and abs(offset) > MAX_SHIFT_MIN
+    if out_of_range:
+        offset = offset_from = None  # reported through `out_of_range`, never computed
+    if hour is None and offset is None and dest is None and not out_of_range:
         return None
-    return WhatIfRequest(hour, minute, zone, amb, offset, offset_from, dest)
+    return WhatIfRequest(hour, minute, zone, amb, offset, offset_from, dest, out_of_range)
 
 
 def resolve_departure(

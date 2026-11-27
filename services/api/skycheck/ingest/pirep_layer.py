@@ -101,8 +101,16 @@ def assess(
             reader=reader,
             ident_coords=load_ident_coords(data_dir),
         )
+        if a.reader_errors:
+            # a fresh, nearby report could not be read (timeout, connection, quota ...): it may
+            # have been a moderate-or-worse hazard. Unknown is red (rule 2): fail the feed.
+            return PirepLayer(
+                error=f"pirep: reader failed on {len(a.reader_errors)} relevant report(s)"
+            )
         views = [
-            v.model_copy(update={"reason": STAGED_PREFIX + v.reason}) if v.id == STAGED_ID else v
+            v.model_copy(update={"reason": STAGED_PREFIX + v.reason, "sim": True})
+            if v.id == STAGED_ID
+            else v
             for v in a.views
         ]
         return PirepLayer(
