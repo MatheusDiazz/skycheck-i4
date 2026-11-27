@@ -249,6 +249,20 @@ def test_unplugging_a_weather_feed_turns_every_segment_red(feed: FeedName) -> No
         assert fact_ids.freshness(feed, res.valid_at) in cited or s.missing_stations
 
 
+def test_weather_feeds_are_exactly_the_color_inputs() -> None:
+    # ADR 0006: a feed joins WEATHER_FEEDS the moment a color rule reads it.
+    assert set(WEATHER_FEEDS) == {"metar", "pirep", "cwa"}
+
+
+@pytest.mark.parametrize("feed", ["taf", "gairmet"])
+def test_non_color_feed_outage_is_visible_but_not_no_data(feed: FeedName) -> None:
+    base = by_id(replay_cycle())
+    res = replay_cycle(disable=(feed,))
+    status = next(f for f in res.feeds if f.feed == feed)
+    assert not status.ok  # top bar shows the outage
+    assert {k: v.color for k, v in by_id(res).items()} == {k: v.color for k, v in base.items()}
+
+
 def test_unplugging_traffic_does_not_touch_weather_colors() -> None:
     base = by_id(replay_cycle())
     down = by_id(replay_cycle(disable=("traffic",)))
