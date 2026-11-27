@@ -8,10 +8,12 @@ export function FlightPanel({
   detail,
   facts,
   onClose,
+  lost = false,
 }: {
   detail: FlightDetail;
   facts: Fact[];
   onClose: () => void;
+  lost?: boolean;
 }) {
   const f = detail.flight;
   return (
@@ -24,6 +26,11 @@ export function FlightPanel({
           ×
         </button>
       </header>
+      {lost && (
+        <p className="err" data-testid="panel-lost">
+          NO DATA: connection lost, treated as red.
+        </p>
+      )}
       <p className="muted">Status at this flight&apos;s ETAs (not now).</p>
       <ol data-testid="eta-list">
         {etaRows(detail).map((r) => (

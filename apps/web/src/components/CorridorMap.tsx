@@ -5,7 +5,7 @@ import { allCoords, segmentIds, splitCorridor, ROUTES } from "../lib/corridorGeo
 import { useCycle } from "../hooks/useCycle";
 import { useFlights } from "../hooks/useFlights";
 import { flightSegmentIds } from "../lib/flightView";
-import { COLOR_DASH, COLOR_HEX, COLOR_LABEL, segmentView } from "../lib/segmentView";
+import { COLOR_DASH, COLOR_HEX, COLOR_LABEL, colorFeatures } from "../lib/segmentView";
 import { useUi } from "../store/ui";
 import { SegmentList } from "./SegmentList";
 import { SegmentDetail } from "./SegmentDetail";
@@ -43,16 +43,7 @@ export function CorridorMap() {
     const d = flights.data?.find((x) => x.flight.id === selectedFlight);
     return d ? flightSegmentIds(d) : [];
   }, [flights.data, selectedFlight]);
-  const colored = useMemo(
-    () => ({
-      type: "FeatureCollection" as const,
-      features: segments.features.map((f) => {
-        const v = segmentView(String(f.properties?.id), cycle.data);
-        return { ...f, properties: { ...f.properties, state: v.color, label: `${f.properties?.id} ${v.label}` } };
-      }),
-    }),
-    [segments, cycle.data],
-  );
+  const colored = useMemo(() => colorFeatures(segments, cycle.data), [segments, cycle.data]);
 
   useEffect(() => {
     if (!container.current) return;
