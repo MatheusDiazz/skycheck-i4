@@ -132,9 +132,12 @@ export function SegmentDetail({
                   {COLOR_ICON[h.color]} {h.rule_id}
                 </span>{" "}
                 {h.message}
-                <div className="muted">
-                  alert zone {h.threshold_source}: team demo setting, not an FAA standard (1 mi lateral, ±500 ft)
-                </div>
+                {h.rule_id !== "TRAFFIC_COVERAGE_GAP" && h.rule_id !== "NO_DATA" && (
+                  <div className="muted">
+                    alert zone source: {h.threshold_source}
+                    {h.threshold_source === "TEAM DEMO SETTING" && " (team demo setting, not an FAA standard)"}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
