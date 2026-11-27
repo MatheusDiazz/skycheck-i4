@@ -329,7 +329,8 @@ def test_traffic_age_counts_the_age_at_the_cycle() -> None:
     src = FakeSource()
     src.fetched_at = NOW - timedelta(minutes=4)  # every feed's snapshot is 4 min old
     res = run_cycle(src, FixedClock(NOW), SEGMENTS, data_dir=DATA)
-    assert {s.traffic_color for s in res.statuses} == {"green"}
+    # 4 min old: older than TRAFFIC_GAP_AGE (2 min) = yellow coverage gap, not yet red
+    assert {s.traffic_color for s in res.statuses} == {"yellow"}
     late = reage_result(res, res.written_at + timedelta(minutes=3))
     assert {s.traffic_color for s in late.statuses} == {"red"}
 

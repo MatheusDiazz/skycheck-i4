@@ -12,6 +12,11 @@ instances) never creates a second copy.
   (held and undecided flights get none; nobody dispatched them), a segment the flight
   has NOT yet left (exit_at > now) is worse than in the previous cycle's evaluation.
 - `feed_stale`: a feed turned stale since the previous cycle.
+- `traffic`: a NEW in-zone conflict (red TRAFFIC_IN_ZONE) between a real aircraft and a SIM
+  flight: one per (flight, aircraft) pair per conflict episode, i.e. when the pair was not in
+  zone in the previous cycle. Read from the conflict facts (kind "traffic", severity "in_zone").
+  When the traffic is a recording, the message ends with the traffic label ("traffic recorded
+  <date> ..."), so the traffic date is never hidden (ADR 0001).
 
 `fact_ids` point at facts that exist in `current.facts` / the flight's facts. Feed alerts have
 no fact to cite (the feed status itself is the evidence), so their `fact_ids` is empty.
@@ -21,7 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from skycheck.contracts import Alert, CycleResult, FlightDetail, SegmentStatus
+from skycheck.contracts import Alert, CycleResult, Fact, FlightDetail, SegmentStatus
 
 RANK = {"green": 0, "yellow": 1, "red": 2}
 
@@ -134,6 +139,50 @@ def _feed_stale(previous: CycleResult | None, current: CycleResult) -> list[Aler
     ]
 
 
+def _in_zone_pairs(result: CycleResult | None) -> dict[tuple[str, str], Fact]:
+    out: dict[tuple[str, str], Fact] = {}
+    for f in result.facts if result else []:
+        v = f.values
+        if f.kind == "traffic" and v.get("severity") == "in_zone":
+            fl, ac = v.get("flight_id"), v.get("icao24")
+            if isinstance(fl, str) and isinstance(ac, str):
+                out.setdefault((fl, ac), f)
+    return out
+
+
+def _traffic(previous: CycleResult | None, current: CycleResult) -> list[Alert]:
+    before = _in_zone_pairs(previous)
+    label = current.traffic_label
+    suffix = f" ({label})" if label and "recorded" in label else ""
+    out: list[Alert] = []
+    for (flight_id, icao24), fact in sorted(_in_zone_pairs(current).items()):
+        if (flight_id, icao24) in before:
+            continue
+        seg = next(
+            (
+                t.segment_id
+                for d in current.flights
+                if d.flight.id == flight_id
+                for t, st in zip(d.flight.timings, d.statuses_at_eta, strict=True)
+                if any(fact.id in h.fact_ids for h in st.hits)
+            ),
+            None,
+        )
+        out.append(
+            Alert(
+                id=f"A-traffic-{flight_id}-{icao24}-{current.cycle_id}",
+                kind="traffic",
+                flight_id=flight_id,
+                segment_id=seg,
+                message=f"{fact.text}{suffix}",
+                fact_ids=[fact.id],
+                created_at=current.valid_at,
+                sim=True,
+            )
+        )
+    return out
+
+
 def compute_alerts(
     previous: CycleResult | None,
     current: CycleResult,
@@ -147,4 +196,5 @@ def compute_alerts(
         *_hold_cleared(current, held),
         *_weather_change(previous, current, decided),
         *_feed_stale(previous, current),
+        *_traffic(previous, current),
     ]

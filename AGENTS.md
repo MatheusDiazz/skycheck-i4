@@ -82,6 +82,10 @@ uv run python -m evals.run all     # run from services/api; writes evals/results
 uv run --project services/api python -m models.weather.train      # -> models/artifacts/weather-v1*
 uv run --project services/api python -m models.weather.evaluate   # -> evals/results/weather.json
 
+# trajectory model #3 (models lane, from repo root)
+uv run --project services/api python -m models.trajectory.train      # -> models/artifacts/trajectory-v1*
+uv run --project services/api python -m models.trajectory.evaluate   # -> evals/results/traffic_model.json
+
 # demo-day replay pack (data lane, from repo root; see ADR 0003)
 uv run --project services/api python scripts/build_demo_day.py build --tracks <tracks.json.gz>
 SKYCHECK_REPLAY_DATE=2026-06-18 ...   # replays data/fixtures/demo-day/recordings

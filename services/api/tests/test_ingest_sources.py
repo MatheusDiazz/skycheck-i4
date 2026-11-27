@@ -312,7 +312,7 @@ def test_opensky_stops_when_credits_run_out_and_honours_429() -> None:
     )
     src2 = live(clock)
     assert src2.opensky.fetch().http_status == 429
-    assert "backing off" in (src2.opensky.fetch().error or "")
+    assert "rate limited, retry after" in (src2.opensky.fetch().error or "")
 
 
 @respx.mock

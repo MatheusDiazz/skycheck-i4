@@ -48,6 +48,8 @@ The spec says its source details were written "from memory and must be confirmed
 
 The secrets live server-side in Secret Manager. One worker polls and every client reads from our API.
 
+**How the cycle uses traffic (M6, ADR 0008).** HTTP 429 gives `rate limited, retry after N s` (N from `Retry-After` or `X-Rate-Limit-Retry-After-Seconds`) and calls stay paused until then. A snapshot older than 120 s (`TRAFFIC_GAP_AGE`) is a yellow coverage gap; down or older than 360 s is red NO_DATA. Tracks keep the last 6 min of fixes, aircraft above 10,000 ft or on the ground are dropped, at most 300 tracks. The adsb.lol demo pack carries `archive:adsb.lol/...` URLs, which select the "traffic recorded <date> (adsb.lol globe_history, ODbL)" label. Verified offline against the demo pack: 151 aircraft at 2026-06-18T18:30Z after filtering.
+
 ## Airspace: FAA ADDS (download once)
 
 Download pattern: `https://adds-faa.opendata.arcgis.com/api/download/v1/items/<id>/geojson?layers=0` (data is on the 28-day AIRAC cycle; last update 2026-10-29). License: "The data provided is for public use."
