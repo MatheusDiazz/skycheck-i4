@@ -871,12 +871,18 @@ class CachedLLM:
 def get_provider(settings: Settings) -> LLMProvider:
     """``mock`` (default) or ``gemini``. Gemini requires ``GEMINI_API_KEY``."""
     if settings.llm_provider == "mock":
-        # Offline demos must show sentences and read PIREPs: register the deterministic
-        # briefing writer (checker-passing sentences from the fact block) and the rule-based
-        # PIREP reader. Lazy imports: both modules import this one.
-        from skycheck.llm import briefing, pirep_reader
+        # Offline demos must show sentences, read PIREPs and answer questions: register the
+        # deterministic briefing writer, the rule-based PIREP reader and the Q&A writer.
+        # Lazy imports: those modules import this one.
+        from skycheck.llm import briefing, pirep_reader, qa
 
-        return MockProvider({**briefing.mock_responses(), **pirep_reader.mock_responses()})
+        return MockProvider(
+            {
+                **briefing.mock_responses(),
+                **pirep_reader.mock_responses(),
+                **qa.mock_responses(),
+            }
+        )
     if settings.llm_provider == "gemini":
         key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
         if not key:

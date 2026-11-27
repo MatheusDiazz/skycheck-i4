@@ -13,12 +13,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from evals import briefing, injection, pirep
+from evals import briefing, injection, pirep, qa
 
 EVALS: dict[str, Callable[..., dict[str, Any]]] = {
     "briefing": briefing.run,
     "pirep": pirep.run,
     "injection": injection.run,
+    "qa": qa.run,
 }
 
 

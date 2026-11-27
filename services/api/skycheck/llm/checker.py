@@ -56,6 +56,8 @@ BRIEFING_MIN_SENTENCES = 4
 BRIEFING_MAX_SENTENCES = 6
 QA_MIN_SENTENCES = 1
 QA_MAX_SENTENCES = 4
+#: Q&A what-if facts (code-computed scenario); see ``check_briefing(scenario_...)``.
+SCENARIO_FACT_PREFIX = "F-WHATIF-"
 
 
 @dataclass(frozen=True)
@@ -629,6 +631,15 @@ def _color_contradictions(
     return reasons
 
 
+_HYPOTHETICAL = re.compile(r"\b(?:would|if|what-if|what if|hypothetical(?:ly)?)\b", re.IGNORECASE)
+
+
+def _norm_colors(colors: Mapping[str, Color] | None) -> dict[str, Color]:
+    return {
+        _norm_segment(*k.split("-", 1)) if "-" in k else k: v for k, v in (colors or {}).items()
+    }
+
+
 def _mentioned_segments(text: str) -> list[str]:
     return [_norm_segment(m.group(1), m.group(2)) for m in _SEGMENT_RE.finditer(text)]
 
@@ -719,17 +730,24 @@ def check_briefing(
     min_sentences: int = BRIEFING_MIN_SENTENCES,
     max_sentences: int = BRIEFING_MAX_SENTENCES,
     no_data: bool | None = None,
+    scenario_flight_color: Color | None = None,
+    scenario_segment_colors: Mapping[str, Color] | None = None,
+    scenario_prefix: str = SCENARIO_FACT_PREFIX,
 ) -> CheckResult:
     """Check candidate sentences (``BriefingSentence`` or ``{"text", "fact_ids"}`` dicts).
 
     ``segment_colors`` maps segment ids (alphabetical) to code-decided colors. ``no_data``
     forces the "data missing" requirement; by default it is derived from the facts (any
     NO_DATA rule fact or stale/missing/incomplete freshness fact). Returns every reason.
+
+    Q&A what-if: when ``scenario_flight_color`` is given, a sentence that cites any fact
+    whose id starts with ``scenario_prefix`` (``F-WHATIF-``) is checked against the
+    code-computed *scenario* colors instead of the current ones, and must be worded as a
+    hypothetical ("would", "if"), so it can never read as the current state. Every other
+    sentence is checked against the current colors as usual.
     """
-    seg_colors = {
-        _norm_segment(*k.split("-", 1)) if "-" in k else k: v
-        for k, v in (segment_colors or {}).items()
-    }
+    seg_colors = _norm_colors(segment_colors)
+    sc_colors = _norm_colors(scenario_segment_colors)
     by_id = {f.id: f for f in facts}
     reasons: list[str] = []
 
@@ -794,9 +812,14 @@ def check_briefing(
             if f"{a}-{b}" not in blobs and f"{b}-{a}" not in blobs:
                 reasons.append(f"{tag}: names {m.group(0)} but no cited fact mentions it")
 
-        # 5. wording vs. code-decided color
+        # 5. wording vs. code-decided color (current, or the code-computed what-if)
+        fc, segc = flight_color, seg_colors
+        if scenario_flight_color is not None and any(x.startswith(scenario_prefix) for x in ids):
+            fc, segc = scenario_flight_color, sc_colors
+            if not _HYPOTHETICAL.search(text):
+                reasons.append(f"{tag}: cites a what-if fact but is not worded as one")
         mentioned = _mentioned_segments(text)
-        ctx = worst(flight_color, *(seg_colors[x] for x in mentioned if x in seg_colors))
+        ctx = worst(fc, *(segc[x] for x in mentioned if x in segc))
         if ctx in ("yellow", "red") and (m2 := _YELLOW_FORBIDDEN.search(text)):
             reasons.append(f"{tag}: {m2.group(0)!r} contradicts code-decided {ctx}")
         if ctx == "red" and (m2 := _RED_FORBIDDEN.search(text)):
@@ -805,7 +828,7 @@ def check_briefing(
             reasons.append(f"{tag}: {m2.group(0)!r} contradicts code-decided green")
         if m2 := _DECISION.search(text):
             reasons.append(f"{tag}: decision language {m2.group(0)!r} (the human decides)")
-        reasons += [f"{tag}: {r}" for r in _color_contradictions(text, flight_color, seg_colors)]
+        reasons += [f"{tag}: {r}" for r in _color_contradictions(text, fc, segc)]
 
         # 6. missing data
         says_missing = bool(_MISSING_WORDING.search(text))
