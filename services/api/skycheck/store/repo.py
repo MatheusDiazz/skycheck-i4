@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
@@ -38,6 +38,20 @@ class SnapshotMismatch(Exception):
     """A stored snapshot no longer hashes to its key: the evidence was altered."""
 
 
+SNAPSHOT_TTL = timedelta(hours=24)
+
+
+class DecisionConflict(Exception):
+    """The decision cannot be committed: the world moved after the dispatcher looked.
+
+    `reason` is the API's 409 reason: `decided_since` or `stale_snapshot`.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class Repository:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -53,8 +67,23 @@ class Repository:
 
     # ------------------------------------------------------------ served snapshots
     def put_snapshot(self, sha256: str, snapshot: DecisionSnapshot, created_at: datetime) -> None:
+        """Remember a served snapshot and which decision (if any) the flight had at that moment.
+
+        Re-serving the same content refreshes both. Rows older than 24 h (data time) are pruned
+        here, so the table cannot grow without bound.
+        """
         with self.session() as s, s.begin():
-            if s.get(ServedSnapshotRow, sha256) is not None:
+            s.execute(
+                sa.delete(ServedSnapshotRow).where(
+                    ServedSnapshotRow.created_at < created_at - SNAPSHOT_TTL
+                )
+            )
+            state = s.get(FlightStateRow, snapshot.flight.id)
+            seen = state.decision_id if state is not None else ""
+            row = s.get(ServedSnapshotRow, sha256)
+            if row is not None:
+                row.seen_decision_id = seen
+                row.created_at = created_at
                 return
             s.add(
                 ServedSnapshotRow(
@@ -63,8 +92,19 @@ class Repository:
                     cycle_id=snapshot.cycle_id,
                     snapshot=snapshot.model_dump(mode="json"),
                     created_at=created_at,
+                    seen_decision_id=seen,
                 )
             )
+
+    def snapshot_seen_decision(self, sha256: str) -> str | None:
+        """The flight's decision id when this snapshot was last served ("" = none)."""
+        with self.session() as s:
+            row = s.get(ServedSnapshotRow, sha256)
+            return None if row is None else row.seen_decision_id
+
+    def snapshot_count(self) -> int:
+        with self.session() as s:
+            return int(s.scalar(sa.select(sa.func.count()).select_from(ServedSnapshotRow)) or 0)
 
     def get_snapshot(self, sha256: str, flight_id: str) -> DecisionSnapshot | None:
         """The snapshot served for `flight_id` with this hash, re-hashed on the way out."""
@@ -78,43 +118,78 @@ class Repository:
         return snap
 
     # ------------------------------------------------------------ decisions (append-only)
-    def add_decision(self, decision: Decision, state: str) -> None:
-        """Insert the decision and update the flight's state in ONE transaction."""
+    def add_decision(
+        self,
+        decision: Decision,
+        state: str,
+        *,
+        seen_decision_id: str,
+        snapshot_cycle_id: str,
+        latest_cycle_id: Callable[[], str],
+    ) -> None:
+        """Insert the decision and update the flight's state in ONE transaction, compare-and-set.
+
+        Committed only if (a) the flight's latest decision is still `seen_decision_id` (what the
+        dispatcher saw; "" = none) and (b) the latest cycle, re-read just before the commit, is
+        still the snapshot's. Otherwise nothing is written and `DecisionConflict` is raised.
+        (a) is a conditional UPDATE (or an INSERT that the primary key arbitrates), so two
+        concurrent decisions on one snapshot cannot both win on SQLite or PostgreSQL.
+        """
         req = decision.request
-        with self.session() as s, s.begin():
-            s.add(
-                DecisionRow(
-                    id=decision.id,
-                    flight_id=decision.flight_id,
-                    action=req.action,
-                    reason=req.reason,
-                    hold_reason_code=req.hold_reason_code,
-                    user=req.user,
-                    role=req.role,
-                    confirmed_by=req.confirmed_by,
-                    confirmed_by_role=req.confirmed_by_role,
-                    alternative=req.alternative.model_dump(mode="json")
-                    if req.alternative
-                    else None,
-                    created_at=decision.created_at,
-                    snapshot=decision.snapshot.model_dump(mode="json"),
-                    snapshot_sha256=decision.snapshot_sha256,
-                )
-            )
-            row = s.get(FlightStateRow, decision.flight_id)
-            if row is None:
+        try:
+            with self.session() as s, s.begin():
+                if seen_decision_id == "":
+                    s.add(
+                        FlightStateRow(
+                            flight_id=decision.flight_id,
+                            state=state,
+                            decided_at=decision.created_at,
+                            decision_id=decision.id,
+                        )
+                    )
+                    s.flush()  # a concurrent first decision loses on the primary key
+                else:
+                    res = s.execute(
+                        sa.update(FlightStateRow)
+                        .where(
+                            FlightStateRow.flight_id == decision.flight_id,
+                            FlightStateRow.decision_id == seen_decision_id,
+                        )
+                        .values(
+                            state=state, decided_at=decision.created_at, decision_id=decision.id
+                        )
+                    )
+                    if res.rowcount != 1:  # type: ignore[attr-defined]
+                        raise DecisionConflict("decided_since")
                 s.add(
-                    FlightStateRow(
+                    DecisionRow(
+                        id=decision.id,
                         flight_id=decision.flight_id,
-                        state=state,
-                        decided_at=decision.created_at,
-                        decision_id=decision.id,
+                        action=req.action,
+                        reason=req.reason,
+                        hold_reason_code=req.hold_reason_code,
+                        user=req.user,
+                        role=req.role,
+                        confirmed_by=req.confirmed_by,
+                        confirmed_by_role=req.confirmed_by_role,
+                        alternative=req.alternative.model_dump(mode="json")
+                        if req.alternative
+                        else None,
+                        created_at=decision.created_at,
+                        snapshot=decision.snapshot.model_dump(mode="json"),
+                        snapshot_sha256=decision.snapshot_sha256,
                     )
                 )
-            else:
-                row.state = state
-                row.decided_at = decision.created_at
-                row.decision_id = decision.id
+                if latest_cycle_id() != snapshot_cycle_id:  # re-read just before the commit
+                    raise DecisionConflict("stale_snapshot")
+        except IntegrityError as exc:
+            raise DecisionConflict("decided_since") from exc
+
+    def current_decision_id(self, flight_id: str) -> str:
+        """The flight's latest decision id ("" = never decided)."""
+        with self.session() as s:
+            row = s.get(FlightStateRow, flight_id)
+            return row.decision_id if row is not None else ""
 
     @staticmethod
     def _decision(row: DecisionRow) -> Decision:

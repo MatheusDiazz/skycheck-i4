@@ -8,8 +8,9 @@ instances) never creates a second copy.
   yellow still needs the dispatcher's typed reason, so it is not "cleared". Created once per
   hold (the id carries the id of the decision that held it); the flight stays held until a
   human decides again (safety rule 6).
-- `weather_change`: a segment the airborne flight has NOT yet left (exit_at > now) is worse than
-  in the previous cycle's evaluation of the same flight.
+- `weather_change`: for a flight whose latest decision is an approval and that is airborne
+  (held and undecided flights get none; nobody dispatched them), a segment the flight
+  has NOT yet left (exit_at > now) is worse than in the previous cycle's evaluation.
 - `feed_stale`: a feed turned stale since the previous cycle.
 
 `fact_ids` point at facts that exist in `current.facts` / the flight's facts. Feed alerts have
@@ -73,7 +74,9 @@ def _hold_cleared(current: CycleResult, held: Mapping[str, str]) -> list[Alert]:
     return out
 
 
-def _weather_change(previous: CycleResult | None, current: CycleResult) -> list[Alert]:
+def _weather_change(
+    previous: CycleResult | None, current: CycleResult, decided: Mapping[str, str]
+) -> list[Alert]:
     if previous is None:
         return []
     before = {d.flight.id: {s.segment_id: s for s in d.statuses_at_eta} for d in previous.flights}
@@ -81,7 +84,7 @@ def _weather_change(previous: CycleResult | None, current: CycleResult) -> list[
     for d in current.flights:
         fl = d.flight
         old = before.get(fl.id)
-        if fl.state != "airborne" or old is None:
+        if fl.state != "airborne" or decided.get(fl.id) != "approved" or old is None:
             continue
         known = _known_ids(current, d)
         for t, st in zip(fl.timings, d.statuses_at_eta, strict=True):
@@ -132,11 +135,16 @@ def _feed_stale(previous: CycleResult | None, current: CycleResult) -> list[Aler
 
 
 def compute_alerts(
-    previous: CycleResult | None, current: CycleResult, held: Mapping[str, str]
+    previous: CycleResult | None,
+    current: CycleResult,
+    held: Mapping[str, str],
+    decided: Mapping[str, str],
 ) -> list[Alert]:
-    """`held` maps a held flight id to the id of the decision that held it."""
+    """`held` maps a held flight id to the id of the decision that held it; `decided` maps a
+    flight id to its latest human decision state ("approved" / "held"). A flight missing from
+    `decided` was never decided and raises no weather_change."""
     return [
         *_hold_cleared(current, held),
-        *_weather_change(previous, current),
+        *_weather_change(previous, current, decided),
         *_feed_stale(previous, current),
     ]

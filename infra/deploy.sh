@@ -11,6 +11,12 @@
 #   --judging     api min-instances=1 (costs money while it is on; undo with a normal deploy)
 #   --with-sql    attach Cloud SQL skycheck-pg to api, worker and recorder (bootstrap.sh --with-sql first)
 #
+# Decisions are safety evidence and must survive restarts, so a deploy of the services needs
+# --with-sql, and the database-url secret must have a version (otherwise the deploy FAILS).
+# ALLOW_EPHEMERAL_DB=1 deploys without SQL (a per-instance SQLite file; decisions are lost on
+# restart and differ between instances) for a throwaway demo only; the apps refuse to start
+# on Cloud Run with a SQLite DATABASE_URL unless that flag reaches them.
+#
 # A human must approve the first real run: it deploys services, one of them PUBLIC (skycheck-api).
 set -euo pipefail
 
@@ -21,7 +27,7 @@ IMAGE=""
 JUDGING=0
 WITH_SQL=0
 
-usage() { sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,6 +46,9 @@ done
 source "$HERE/lib.sh"
 [[ "$DRY_RUN" == "1" ]] || require_gcloud
 want() { [[ ",$ONLY," == *",$1,"* ]]; }
+if want services && [[ "$WITH_SQL" != "1" && "${ALLOW_EPHEMERAL_DB:-0}" != "1" ]]; then
+  die "refusing to deploy the services without Cloud SQL: decisions would be lost on restart. Pass --with-sql, or set ALLOW_EPHEMERAL_DB=1 for a throwaway demo."
+fi
 
 REGISTRY="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${AR_REPO}"
 SOURCE_MODE="${SKYCHECK_SOURCE:-live}"
@@ -73,7 +82,13 @@ build_secret_args() { # role: api|worker
     secret="${pair%%:*}"
     envname="${pair#*:}"
     if [[ "$role" == "api" ]] && ! api_may_read "$secret"; then continue; fi
+    if [[ "$secret" == "database-url" && "$WITH_SQL" != "1" ]]; then
+      continue # ephemeral demo: no Cloud SQL attached, so do not mount a URL that cannot connect
+    fi
     ver="$(secret_latest_version "$secret")"
+    if [[ -z "$ver" && "$secret" == "database-url" ]]; then
+      die "secret database-url has no version for $role: decisions need the database (run infra/bootstrap.sh --with-sql)"
+    fi
     if [[ -z "$ver" ]]; then
       warn "secret $secret has no version; not mounting $envname for $role"
       continue
@@ -91,6 +106,9 @@ fi
 
 COMMON_ENV="GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCS_BUCKET=${BUCKET},SKYCHECK_SOURCE=${SOURCE_MODE},LLM_PROVIDER=gemini,DATA_DIR=/app/data,SKYCHECK_STORE=gcs"
 SQL_ARGS=()
+if [[ "$WITH_SQL" != "1" ]]; then
+  COMMON_ENV+=",ALLOW_EPHEMERAL_DB=1"
+fi
 if [[ "$WITH_SQL" == "1" ]]; then
   COMMON_ENV+=",CLOUDSQL_INSTANCE=${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}"
   SQL_ARGS=(--add-cloudsql-instances="${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}")

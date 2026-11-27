@@ -78,7 +78,11 @@ exists() {
 
 # Latest enabled version number of a secret (empty if none). Read-only.
 secret_latest_version() {
-  if [[ "$DRY_RUN" == "1" ]]; then printf '1'; return 0; fi
+  if [[ "$DRY_RUN" == "1" ]]; then
+    # DRY_RUN_MISSING_SECRETS="id1,id2" simulates secrets without a version (tests).
+    [[ ",${DRY_RUN_MISSING_SECRETS:-}," == *",$1,"* ]] || printf '1'
+    return 0
+  fi
   local name
   name="$(gcloud secrets versions describe latest --secret="$1" --project="$GCP_PROJECT" \
     --format='value(name)' 2>/dev/null || true)"

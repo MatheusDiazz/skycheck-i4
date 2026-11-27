@@ -75,7 +75,12 @@ class ServedSnapshotRow(Base):
     flight_id: Mapped[str] = mapped_column(sa.String(40), index=True)
     cycle_id: Mapped[str] = mapped_column(sa.String(40))
     snapshot: Mapped[dict[str, Any]] = mapped_column(sa.JSON)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    # DATA time (replay-aware) at which it was served; rows older than 24 h are pruned.
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    # The flight's latest decision id when this snapshot was last served ("" = none yet). A
+    # decision made on it is refused if the flight was decided since (`decided_since`). Wall and
+    # data clocks differ in replay, so this is an id compare, not a timestamp compare.
+    seen_decision_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
 
 
 class AlertRow(Base):
@@ -156,7 +161,47 @@ def make_engine(settings: Settings, url: str | None = None) -> Engine:
     return sa.create_engine(parsed, pool_pre_ping=True)
 
 
+POSTGRES_APPEND_ONLY_SQL = (
+    """
+    CREATE OR REPLACE FUNCTION decisions_append_only() RETURNS trigger AS $$
+    BEGIN
+      RAISE EXCEPTION 'decisions are append-only (safety rule 7)';
+    END;
+    $$ LANGUAGE plpgsql
+    """,
+    "DROP TRIGGER IF EXISTS decisions_no_update_delete ON decisions",
+    """
+    CREATE TRIGGER decisions_no_update_delete BEFORE UPDATE OR DELETE ON decisions
+    FOR EACH ROW EXECUTE FUNCTION decisions_append_only()
+    """,
+    "DROP TRIGGER IF EXISTS decisions_no_truncate ON decisions",
+    """
+    CREATE TRIGGER decisions_no_truncate BEFORE TRUNCATE ON decisions
+    FOR EACH STATEMENT EXECUTE FUNCTION decisions_append_only()
+    """,
+)
+POSTGRES_APPEND_ONLY_DOWN = (
+    "DROP TRIGGER IF EXISTS decisions_no_truncate ON decisions",
+    "DROP TRIGGER IF EXISTS decisions_no_update_delete ON decisions",
+    "DROP FUNCTION IF EXISTS decisions_append_only()",
+)
+
+
+def install_append_only(conn: sa.engine.Connection) -> bool:
+    """Database-level append-only guard on `decisions` (PostgreSQL only; SQLite has the ORM
+    guard above). Idempotent. Returns True if a trigger was installed."""
+    if conn.dialect.name != "postgresql":
+        return False
+    for stmt in POSTGRES_APPEND_ONLY_SQL:
+        conn.exec_driver_sql(stmt)
+    return True
+
+
 def ensure_schema(engine: Engine) -> None:
     """Create missing tables. Alembic (`alembic upgrade head`) is the managed path and a test
-    keeps both identical; this makes a fresh SQLite file or empty database usable at start."""
+    keeps both identical; this makes a fresh SQLite file or empty database usable at start.
+    On PostgreSQL it also (re)installs the append-only trigger on `decisions`."""
     Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            install_append_only(conn)

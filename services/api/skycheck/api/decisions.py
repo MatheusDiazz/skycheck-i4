@@ -42,7 +42,7 @@ from skycheck.contracts import (
 from skycheck.cycle import reage_result
 from skycheck.hashing import sha256_of
 from skycheck.llm.facts import facts_for_flight, flight_color
-from skycheck.store.repo import Repository, SnapshotMismatch
+from skycheck.store.repo import DecisionConflict, Repository, SnapshotMismatch
 
 LOG = logging.getLogger(__name__)
 
@@ -99,20 +99,41 @@ def fallback_briefing(
     )
 
 
-def overlay_state(detail: FlightDetail, states: Mapping[str, str]) -> FlightDetail:
-    """Merge the human decision into the cycle's time-based state.
+def time_state(detail: FlightDetail, data_now: datetime) -> str:
+    """scheduled / airborne / landed at `data_now`, from the flight's own timings."""
+    fl = detail.flight
+    if fl.departure_at > data_now:
+        return "scheduled"
+    last_exit = fl.timings[-1].exit_at if fl.timings else fl.departure_at
+    return "airborne" if data_now <= last_exit else "landed"
 
-    A held flight stays held until a new decision; an approved one shows `approved` until its
-    departure, then the time-based airborne/landed state takes over.
+
+def departed(detail: FlightDetail, data_now: datetime) -> bool:
+    """True once data time reaches the departure: nothing can be decided any more."""
+    return data_now >= detail.flight.departure_at
+
+
+def overlay_state(
+    detail: FlightDetail, states: Mapping[str, str], data_now: datetime
+) -> FlightDetail:
+    """Merge the human decision into the flight's state (rule 6: no implicit dispatch).
+
+    - held stays held, whatever the clock says;
+    - approved shows `approved` until departure, then the time-based airborne/landed;
+    - undecided stays `scheduled` even after its departure time: a flight a human never
+      approved is never shown as airborne or landed. It can no longer be decided either
+      (`departure_passed`), so it simply stays unflown. The `state` contract has no
+      "missed" value; adding one is a `contract:` change.
     """
     decided = states.get(detail.flight.id)
-    current = detail.flight.state
-    new: str = current
+    new: str
     if decided == "held":
         new = "held"
-    elif decided == "approved" and current == "scheduled":
-        new = "approved"
-    if new == current:
+    elif decided == "approved":
+        new = "approved" if detail.flight.departure_at > data_now else time_state(detail, data_now)
+    else:
+        new = "scheduled"
+    if new == detail.flight.state:
         return detail
     return detail.model_copy(update={"flight": detail.flight.model_copy(update={"state": new})})
 
@@ -148,11 +169,17 @@ class DecisionService:
         return self._repo_factory()
 
     # ------------------------------------------------------------ flights
+    def data_now(self, res: CycleResult) -> datetime:
+        """DATA time (replay-aware): the cycle's valid_at plus the wall time since it was written.
+        Briefing ages, departure checks and flight states all use this one clock."""
+        return res.valid_at + max(timedelta(0), self._clock.now() - res.written_at)
+
     def flights(self) -> tuple[CycleResult, list[FlightDetail]]:
         """Re-aged result and its flights with human decisions overlaid, in departure order."""
         res = reage_result(self._latest(), self._clock.now())
         states = self.repo.flight_states()
-        details = [overlay_state(d, states) for d in res.flights]
+        now = self.data_now(res)
+        details = [overlay_state(d, states, now) for d in res.flights]
         details.sort(key=lambda d: (d.flight.departure_at, d.flight.id))
         return res, details
 
@@ -166,10 +193,8 @@ class DecisionService:
     # ------------------------------------------------------------ briefing
     def briefing_view(self, flight_id: str) -> BriefingView:
         res, detail = self._find(flight_id)
-        # The briefing is stamped in DATA time (replay-aware): the cycle's valid_at plus the
-        # wall time since it was written. Fact ages ("12 min old") are then correct in replay.
-        wall = self._clock.now()
-        now = res.valid_at + max(timedelta(0), wall - res.written_at)
+        # Stamped in DATA time (replay-aware), so fact ages ("12 min old") are right in replay.
+        now = self.data_now(res)
         try:
             facts = facts_for_flight(res, detail.flight, detail.statuses_at_eta)
         except Exception as exc:  # no evidence, no decision: never an empty "all clear"
@@ -205,7 +230,11 @@ class DecisionService:
         )
         digest = sha256_of(snapshot)
         self.repo.put_snapshot(digest, snapshot, now)
-        decidable = detail.flight.state in ("scheduled", "approved", "held")
+        decidable = not departed(detail, now) and detail.flight.state in (
+            "scheduled",
+            "approved",
+            "held",
+        )
         return BriefingView(
             snapshot=snapshot,
             snapshot_sha256=digest,
@@ -235,8 +264,10 @@ class DecisionService:
         return user, confirmer
 
     def decide(self, flight_id: str, req: DecisionRequest) -> Decision:
-        _, detail = self._find(flight_id)
+        res, detail = self._find(flight_id)
         user, confirmer = self._identity(req)
+        if req.alternative is not None:
+            raise HTTPException(422, detail="alternatives are proposed by the server (M9)")
         repo = self.repo
         try:
             snapshot = repo.get_snapshot(req.shown_snapshot_sha256, flight_id)
@@ -248,6 +279,8 @@ class DecisionService:
         color = current_color(detail)
         if snapshot is None:
             raise HTTPException(409, detail={"reason": "unknown_snapshot", "current": color})
+        if departed(detail, self.data_now(res)):  # whatever the overlaid state
+            raise HTTPException(409, detail={"reason": "departure_passed", "current": color})
         if detail.flight.state not in ("scheduled", "approved", "held"):
             raise HTTPException(409, detail={"reason": "flight_departed", "current": color})
         if snapshot_color(snapshot) != color:
@@ -259,6 +292,19 @@ class DecisionService:
                     "shown": snapshot_color(snapshot),
                 },
             )
+        if snapshot.cycle_id != res.cycle_id:  # a newer cycle: the UI refetches and asks again
+            raise HTTPException(
+                409,
+                detail={
+                    "reason": "stale_snapshot",
+                    "current": color,
+                    "shown_cycle": snapshot.cycle_id,
+                    "current_cycle": res.cycle_id,
+                },
+            )
+        seen = repo.snapshot_seen_decision(req.shown_snapshot_sha256) or ""
+        if repo.current_decision_id(flight_id) != seen:  # decided since this was served
+            raise HTTPException(409, detail={"reason": "decided_since", "current": color})
         reason = (req.reason or "").strip() or None
         if req.action not in allowed_actions(color):
             raise HTTPException(
@@ -298,7 +344,16 @@ class DecisionService:
             snapshot=snapshot,
             snapshot_sha256=digest,
         )
-        repo.add_decision(decision, "held" if req.action == "hold" else "approved")
+        try:
+            repo.add_decision(
+                decision,
+                "held" if req.action == "hold" else "approved",
+                seen_decision_id=seen,
+                snapshot_cycle_id=snapshot.cycle_id,
+                latest_cycle_id=lambda: self._latest().cycle_id,
+            )
+        except DecisionConflict as exc:  # lost a race: nothing was written
+            raise HTTPException(409, detail={"reason": exc.reason, "current": color}) from exc
         return decision
 
     def decisions(self) -> list[Decision]:

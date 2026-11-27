@@ -175,7 +175,9 @@ class WorkerRuntime:
             return
         try:
             repo = self.repo_factory()
-            created = repo.add_alerts(compute_alerts(previous, result, repo.held_flights()))
+            created = repo.add_alerts(
+                compute_alerts(previous, result, repo.held_flights(), repo.flight_states())
+            )
             if created:
                 LOG.info("alerts created: %s", [a.id for a in created])
         except Exception:
