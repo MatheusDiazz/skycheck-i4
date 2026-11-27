@@ -311,8 +311,10 @@ def test_traffic_older_than_max_age_is_red_everywhere(monkeypatch: pytest.Monkey
     patch_model(monkeypatch, FakeModel(lambda lead: 0.0))
     res = cycle(API_NOW)
     assert {s.traffic_color for s in res.statuses} == {"green"}
-    fresh = reage_result(res, res.written_at + timedelta(minutes=4))
+    fresh = reage_result(res, res.written_at + timedelta(minutes=1))
     assert {s.traffic_color for s in fresh.statuses} == {"green"}
+    gap = reage_result(res, res.written_at + timedelta(minutes=4))  # 120-360 s: coverage gap
+    assert {s.traffic_color for s in gap.statuses} == {"yellow"}
     late = reage_result(res, res.written_at + timedelta(minutes=7))  # > 360 s
     sts = all_statuses(late)
     assert sts and all(s.traffic_color == "red" and s.color == "red" for s in sts)

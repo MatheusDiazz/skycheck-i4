@@ -735,10 +735,13 @@ def _traffic_aged_hit(
     fs = next((f for f in result.feeds if f.feed == "traffic"), None)
     if fs is None or not fs.ok or fs.last_success_at is None:
         return None  # the cycle itself already made traffic red (traffic_down_hits)
-    age = (result.valid_at - fs.last_success_at).total_seconds() + max(0.0, since_written)
+    age_at_cycle = (result.valid_at - fs.last_success_at).total_seconds()
+    age = age_at_cycle + max(0.0, since_written)
     if age <= th.TRAFFIC_GAP_AGE.value:
         return None
     if age <= th.feed_max_age_s("traffic"):  # partial gap now: yellow (rule 2), like the cycle
+        if age_at_cycle > th.TRAFFIC_GAP_AGE.value:
+            return None  # the cycle already added the gap hit
         msg = f"gap in traffic coverage: newest snapshot {round(age)} s old"
         gap = RuleHit(
             rule_id="TRAFFIC_COVERAGE_GAP",
