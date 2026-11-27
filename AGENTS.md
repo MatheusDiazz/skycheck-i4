@@ -65,7 +65,7 @@ uv run pytest                      # all tests; must pass before any commit
 uv run pytest -m "not network"     # offline subset (default in CI)
 uv run ruff check . && uv run ruff format --check . && uv run mypy skycheck
 uv run uvicorn skycheck.api.main:app --reload
-uv run alembic upgrade head        # DATABASE_URL (SQLite default); the app also creates missing tables at start
+uv run alembic upgrade head        # DATABASE_URL (SQLite default); the app creates missing tables but refuses to start on an out-of-date schema (SchemaOutOfDate) — run this first
 SKYCHECK_ROLE=worker uv run python -m skycheck.cycle --once   # one local cycle (replay fixtures) -> data/cache/cycles/latest.json, so the API has data
 SKYCHECK_ROLE=worker SKYCHECK_LOCAL_SCHEDULER=1 uv run uvicorn skycheck.api.main:app --port 8001   # worker + a cycle every 5 min
 
@@ -91,6 +91,10 @@ uv run --project services/api python scripts/build_demo_day.py build --tracks <t
 SKYCHECK_REPLAY_DATE=2026-06-18 ...   # replays data/fixtures/demo-day/recordings
 # switch the replay day from the UI picker or: curl -X POST :8000/api/replay -H 'content-type: application/json' -d '{"date":"2026-06-18","speed":1}'
 # (stored in the cycle store, applied at the worker's next cycle; set WORKER_URL=http://localhost:8001 to apply it at once; ADR 0010)
+
+# staged close-call traffic eval (models lane, from services/api; ADR 0009)
+uv run python -m evals.run traffic             # -> evals/results/traffic.json (demo day only)
+SKYCHECK_LOCAL_RECORDINGS=<repo>/data/recordings uv run python -m evals.run traffic   # + local recorder days
 
 # history + demo day (models lane)
 uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
