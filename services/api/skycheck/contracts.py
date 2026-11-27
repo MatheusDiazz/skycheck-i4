@@ -129,6 +129,21 @@ class FlightSegmentTiming(Contract):
     exit_at: datetime
 
 
+class ApprovedAlternative(Contract):
+    """A suggested alternative a human approved, re-evaluated on every served cycle (M9).
+
+    `status` / `segment_colors` are what the server evaluates NOW; if they are no longer green
+    the UI shows that color and a weather_change alert fires. SIM only."""
+
+    departure_at: datetime
+    destination: str
+    route_id: str
+    timings: list[FlightSegmentTiming]
+    status: Color
+    segment_colors: dict[str, Color] = Field(default_factory=dict)
+    decision_id: str
+
+
 class Flight(Contract):
     id: str = Field(description='"SIM-102"')
     sim: Literal[True] = True
@@ -141,6 +156,11 @@ class Flight(Contract):
     timings: list[FlightSegmentTiming]
     status: Color = Field(description="Worst segment color at this flight's ETAs")
     state: Literal["scheduled", "approved", "held", "airborne", "landed"]
+    approved_alternative: ApprovedAlternative | None = Field(
+        default=None,
+        description="Set when the dispatcher approved a suggested alternative: the flight then "
+        "flies THIS departure/destination, not the scheduled one",
+    )
 
 
 class FlightDetail(Contract):
@@ -250,6 +270,29 @@ class AlternativeChoice(Contract):
     destination: str
 
 
+class AlternativeOption(Contract):
+    """One proposal that passes every check. The dispatcher chooses (rule 6)."""
+
+    departure_at: datetime
+    destination: str
+    route_id: str
+    shift_min: int = Field(description="Departure shift from the scheduled time, minutes")
+    status: Color
+    timings: list[FlightSegmentTiming]
+    summary: str = Field(description='Code-made: "depart 15:45 (+30 min): all segments green"')
+    fact_ids: list[str]
+
+
+class AlternativeEvaluation(Contract):
+    """What the server evaluated for the alternative at decision time (inside the hashed
+    snapshot, rule 7): the matched option and its per-segment colors."""
+
+    option: AlternativeOption
+    segment_colors: dict[str, Color]
+    cycle_id: str
+    evaluated_at: datetime
+
+
 class DecisionSnapshot(Contract):
     """Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing."""
 
@@ -259,6 +302,7 @@ class DecisionSnapshot(Contract):
     statuses: list[SegmentStatus]
     facts: list[Fact]
     briefing: Briefing | None
+    alternative: AlternativeEvaluation | None = None
 
 
 HoldReasonCode = Literal[
@@ -534,24 +578,15 @@ class ReplayState(Contract):
     available_dates: list[str]
 
 
-class AlternativeOption(Contract):
-    """One proposal that passes every check. The dispatcher chooses (rule 6)."""
-
-    departure_at: datetime
-    destination: str
-    route_id: str
-    shift_min: int = Field(description="Departure shift from the scheduled time, minutes")
-    status: Color
-    timings: list[FlightSegmentTiming]
-    summary: str = Field(description='Code-made: "depart 15:45 (+30 min): all segments green"')
-    fact_ids: list[str]
-
-
 class AlternativesResponse(Contract):
     flight_id: str
     options: list[AlternativeOption] = Field(max_length=2)
     searched: int = Field(description="Candidates checked")
     note: str | None = Field(default=None, description='"no option passes every check"')
+    facts: list[Fact] = Field(
+        default_factory=list,
+        description="Code-made facts (F-ALT-...) the options' fact_ids point at",
+    )
 
 
 class QuestionRequest(Contract):

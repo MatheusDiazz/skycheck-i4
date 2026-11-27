@@ -340,6 +340,44 @@
         "title": "AlternativeChoice",
         "type": "object"
       },
+      "AlternativeEvaluation": {
+        "additionalProperties": false,
+        "description": "What the server evaluated for the alternative at decision time (inside the hashed\nsnapshot, rule 7): the matched option and its per-segment colors.",
+        "properties": {
+          "cycle_id": {
+            "title": "Cycle Id",
+            "type": "string"
+          },
+          "evaluated_at": {
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "option": {
+            "$ref": "#/components/schemas/AlternativeOption"
+          },
+          "segment_colors": {
+            "additionalProperties": {
+              "enum": [
+                "green",
+                "yellow",
+                "red"
+              ],
+              "type": "string"
+            },
+            "title": "Segment Colors",
+            "type": "object"
+          }
+        },
+        "required": [
+          "option",
+          "segment_colors",
+          "cycle_id",
+          "evaluated_at"
+        ],
+        "title": "AlternativeEvaluation",
+        "type": "object"
+      },
       "AlternativeOption": {
         "additionalProperties": false,
         "description": "One proposal that passes every check. The dispatcher chooses (rule 6).",
@@ -407,6 +445,14 @@
       "AlternativesResponse": {
         "additionalProperties": false,
         "properties": {
+          "facts": {
+            "description": "Code-made facts (F-ALT-...) the options' fact_ids point at",
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
           "flight_id": {
             "title": "Flight Id",
             "type": "string"
@@ -517,6 +563,67 @@
           "model"
         ],
         "title": "Answer",
+        "type": "object"
+      },
+      "ApprovedAlternative": {
+        "additionalProperties": false,
+        "description": "A suggested alternative a human approved, re-evaluated on every served cycle (M9).\n\n`status` / `segment_colors` are what the server evaluates NOW; if they are no longer green\nthe UI shows that color and a weather_change alert fires. SIM only.",
+        "properties": {
+          "decision_id": {
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "route_id": {
+            "title": "Route Id",
+            "type": "string"
+          },
+          "segment_colors": {
+            "additionalProperties": {
+              "enum": [
+                "green",
+                "yellow",
+                "red"
+              ],
+              "type": "string"
+            },
+            "title": "Segment Colors",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timings": {
+            "items": {
+              "$ref": "#/components/schemas/FlightSegmentTiming"
+            },
+            "title": "Timings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "departure_at",
+          "destination",
+          "route_id",
+          "timings",
+          "status",
+          "decision_id"
+        ],
+        "title": "ApprovedAlternative",
         "type": "object"
       },
       "Briefing": {
@@ -1029,6 +1136,16 @@
         "additionalProperties": false,
         "description": "Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing.",
         "properties": {
+          "alternative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlternativeEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "briefing": {
             "anyOf": [
               {
@@ -1234,6 +1351,17 @@
       "Flight": {
         "additionalProperties": false,
         "properties": {
+          "approved_alternative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovedAlternative"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the dispatcher approved a suggested alternative: the flight then flies THIS departure/destination, not the scheduled one"
+          },
           "cruise_alt_ft": {
             "description": "FDOT plan p.3",
             "maximum": 3000.0,

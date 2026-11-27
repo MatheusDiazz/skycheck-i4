@@ -432,6 +432,25 @@ export interface components {
             destination: string;
         };
         /**
+         * AlternativeEvaluation
+         * @description What the server evaluated for the alternative at decision time (inside the hashed
+         *     snapshot, rule 7): the matched option and its per-segment colors.
+         */
+        AlternativeEvaluation: {
+            /** Cycle Id */
+            cycle_id: string;
+            /**
+             * Evaluated At
+             * Format: date-time
+             */
+            evaluated_at: string;
+            option: components["schemas"]["AlternativeOption"];
+            /** Segment Colors */
+            segment_colors: {
+                [key: string]: "green" | "yellow" | "red";
+            };
+        };
+        /**
          * AlternativeOption
          * @description One proposal that passes every check. The dispatcher chooses (rule 6).
          */
@@ -467,6 +486,11 @@ export interface components {
         };
         /** AlternativesResponse */
         AlternativesResponse: {
+            /**
+             * Facts
+             * @description Code-made facts (F-ALT-...) the options' fact_ids point at
+             */
+            facts?: components["schemas"]["Fact"][];
             /** Flight Id */
             flight_id: string;
             /**
@@ -504,6 +528,37 @@ export interface components {
             /** Sentences */
             sentences: components["schemas"]["BriefingSentence"][];
             what_if: components["schemas"]["WhatIf"] | null;
+        };
+        /**
+         * ApprovedAlternative
+         * @description A suggested alternative a human approved, re-evaluated on every served cycle (M9).
+         *
+         *     `status` / `segment_colors` are what the server evaluates NOW; if they are no longer green
+         *     the UI shows that color and a weather_change alert fires. SIM only.
+         */
+        ApprovedAlternative: {
+            /** Decision Id */
+            decision_id: string;
+            /**
+             * Departure At
+             * Format: date-time
+             */
+            departure_at: string;
+            /** Destination */
+            destination: string;
+            /** Route Id */
+            route_id: string;
+            /** Segment Colors */
+            segment_colors?: {
+                [key: string]: "green" | "yellow" | "red";
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "green" | "yellow" | "red";
+            /** Timings */
+            timings: components["schemas"]["FlightSegmentTiming"][];
         };
         /** Briefing */
         Briefing: {
@@ -730,6 +785,7 @@ export interface components {
          * @description Exactly what the dispatcher saw (safety rule 7). Hash with skycheck.hashing.
          */
         DecisionSnapshot: {
+            alternative?: components["schemas"]["AlternativeEvaluation"] | null;
             briefing: components["schemas"]["Briefing"] | null;
             /** Cycle Id */
             cycle_id: string;
@@ -812,6 +868,8 @@ export interface components {
         };
         /** Flight */
         Flight: {
+            /** @description Set when the dispatcher approved a suggested alternative: the flight then flies THIS departure/destination, not the scheduled one */
+            approved_alternative?: components["schemas"]["ApprovedAlternative"] | null;
             /**
              * Cruise Alt Ft
              * @description FDOT plan p.3
