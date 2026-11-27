@@ -87,6 +87,15 @@ GAIRMET_SNAPSHOT_SPAN = Threshold(3, "h", TEAM)
 # PIREP query box is widened by it). Must be >= TS_RADIUS in miles in BOTH directions (tested).
 BBOX_MARGIN_DEG = Threshold(0.5, "deg", TEAM)
 
+# --- PIREPs (M8, rule PIREP_MOD_PLUS: a validated moderate-or-worse report raises to yellow) ---
+PIREP_RADIUS = Threshold(20, "mi", TEAM)  # report within this of the segment line
+PIREP_MAX_AGE = Threshold(60, "min", TEAM)  # older reports no longer raise a segment
+# Air taxis cruise 1,000-3,000 ft (FDOT plan p.3); reports above this are not about their air.
+# PIREP altitudes are MSL; the corridor is near sea level, so MSL ~ AGL here.
+PIREP_MAX_ALT = Threshold(5000, "ft", TEAM)
+# Longest raw PIREP the reader accepts (real IEM summer-2025 PIREPs are under 300 chars).
+PIREP_MAX_CHARS = Threshold(600, "chars", TEAM)
+
 # --- SIM schedule (docs/decisions/0005-sim-schedule.md). Demo sizing, not an FDOT number. ---
 SIM_FLIGHTS_PER_DAY = Threshold(32, "flights", TEAM)  # demo-friendly; plan p.39 gives the mix
 

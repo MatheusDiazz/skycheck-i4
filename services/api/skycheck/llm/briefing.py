@@ -614,4 +614,9 @@ def mock_provider(**kw: Any) -> MockProvider:
 
     Pass ``bad_mode=...`` (and optionally ``bad_calls=1``) to force failing outputs.
     """
-    return MockProvider({(BriefingOutput.__name__, PROMPT_VERSION): mock_responder}, **kw)
+    return MockProvider(mock_responses(), **kw)
+
+
+def mock_responses() -> dict[tuple[str, str], Any]:
+    """The MockProvider registration for the briefing writer."""
+    return {(BriefingOutput.__name__, PROMPT_VERSION): mock_responder}
