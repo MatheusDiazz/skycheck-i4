@@ -82,7 +82,7 @@ def render_report(decision: Decision, generated_at: datetime) -> bytes:
 
     def line(text: str, size: float = 9, style: str = "", gap: float = 4.2) -> None:
         pdf.set_font("Helvetica", style, size)
-        pdf.multi_cell(width, gap, _t(text), new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(width, gap, _t(text), align="L", new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_fill_color(255, 224, 130)
     pdf.set_font("Helvetica", "B", 9)
