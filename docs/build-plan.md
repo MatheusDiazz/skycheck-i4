@@ -71,60 +71,68 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 
 ## M2: Weather colors from code (spec step 2)
 
-- [ ] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red.
-- [ ] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
-- [ ] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
-- [ ] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) and G-AIRMET polygons near the segment, measured by `core/geo.py` (haversine or shapely).
-- [ ] Clicking a segment opens **Segment detail**: the rules that fired, the raw reports (`GET /api/raw/{ref}`) and the station list, with a *borrowed station* flag for SunTrax.
-- [ ] Freshness tests: a METAR with missing or `M` visibility or sky fields is NO_DATA; **one** stale station of several on a segment is NO_DATA. Before M5, `p_below_limits` is `None`, so the best a segment can get is yellow `NO_PREDICTION`. The UI labels this "no forecast model yet".
-- [ ] Tests: a table-driven test for every row of the color table and the boundary values (exactly 3 mi, exactly 1,000 ft, and so on). A Hypothesis test that adding any AI hit never lowers severity. Unplugging each feed turns every affected segment red.
+- [x] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red.
+- [x] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
+- [x] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
+- [x] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) polygons near the segment (G-AIRMET has no thunderstorm product and is not a color input: ADR 0006), measured by `core/geo.py` (haversine or shapely).
+- [x] Clicking a segment opens **Segment detail**: the rules that fired, the raw reports (`GET /api/raw/{ref}`) and the station list, with a *borrowed station* flag for SunTrax.
+- [x] Freshness tests: a METAR with missing or `M` visibility or sky fields is NO_DATA; **one** stale station of several on a segment is NO_DATA. Before M5, `p_below_limits` is `None`, so the best a segment can get is yellow `NO_PREDICTION`. The UI labels this "no forecast model yet".
+- [x] Tests: a table-driven test for every row of the color table and the boundary values (exactly 3 mi, exactly 1,000 ft, and so on). A Hypothesis test that adding any AI hit never lowers severity. Unplugging each feed turns every affected segment red.
 
-- [ ] From the M0 review (rule 2):
+- [x] From the M0 review (rule 2):
   - The `SegmentStatus` validator also requires a `NO_DATA` hit and `weather_color=red` when `missing_stations` is set, `missing_stations ⊆ stations`, and a `NO_PREDICTION` hit when `p_below_limits` is None.
   - The cycle treats an upstream METAR answer that contains only non-assigned stations as missing.
   - A test keeps `aviationweather.STATIONS` equal to the stations in `data/corridor/stations.json`.
   - The docstrings say that ingest `missing_stations` means absent or disabled, while freshness (90 min, `M` fields) is decided in `core/freshness.py`.
-- [ ] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
+- [x] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
 
-- [ ] From the M1 review: `/api/corridor` re-ages the stored result. When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
+- [x] From the M1 review: `/api/corridor` re-ages the stored result. When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
+
+Closed on local/m2-m10 (2026-11-27). Safety review: BLOCK ×3, then PASS WITH NOTES. Decisions: ADR 0004 (TS buffers), 0006 (color-input feeds, needs owner confirmation).
 
 ## M3: Flight queue (simulated) (spec step 3)
 
-- [ ] `sim/schedule.py`: a seeded day of `SIM-1xx` flights across the 4 routes, sized from the plan's demand numbers (p. 39). Speed 120–200 mph, altitude 1,000–3,000 ft.
-- [ ] `core/timing.py`: enter and exit time for each flight over each segment.
-- [ ] A flight's status is the worst segment color **at that flight's ETAs** (not "now").
-- [ ] FE: a queue in departure order. Each card has a `SIM` tag, a status chip and the departure time. Clicking a card zooms the map to the route and loads the flight panel.
-- [ ] Tests: timing math against hand-calculated cases. A flight's colors are computed at its own segment ETAs. Testing that a flight 40 min out uses *predictions* is an M5 criterion.
+- [x] `sim/schedule.py`: a seeded day of `SIM-1xx` flights across the 4 routes, sized from the plan's demand numbers (p. 39). Speed 120–200 mph, altitude 1,000–3,000 ft.
+- [x] `core/timing.py`: enter and exit time for each flight over each segment.
+- [x] A flight's status is the worst segment color **at that flight's ETAs** (not "now").
+- [x] FE: a queue in departure order. Each card has a `SIM` tag, a status chip and the departure time. Clicking a card zooms the map to the route and loads the flight panel.
+- [x] Tests: timing math against hand-calculated cases. A flight's colors are computed at its own segment ETAs. Testing that a flight 40 min out uses *predictions* is an M5 criterion.
+
+Closed on local/m2-m10 (2026-11-27). ADR 0005 (SIM schedule + ETA hazard policy).
 
 ## M4: Briefing + decisions (spec step 4) ← **fallback-demo gate**
 
-- [ ] `llm/facts.py` builds the id-tagged `Fact` list from steps 1–7. This is **the only input to the briefing LLM**.
-- [ ] `llm/briefing.py` calls Gemini with structured output (`{sentences:[{text, fact_ids}]}`), with a low thinking level and **no sampling params** (AGENTS.md §5).
-- [ ] `llm/checker.py` enforces safety rule 4. If a check fails it falls back to the plain fact list with a visible "Showing raw facts (briefing failed check: …)".
-- [ ] FE briefing panel: 4–6 sentences, each with a clickable source tag and an age underneath. Clicking a tag shows the raw record.
-- [ ] Approve (on green, with a confirm step). Hold (with a reason picker). Approve on yellow needs a typed reason. Approve on red needs a typed reason and supervisor confirmation (a name + role picker; no real auth).
-- [ ] `store/` decision log in SQLite locally and Cloud SQL in the cloud, with the snapshot and SHA-256. Shown in the decision log panel.
-- [ ] Held flights are re-checked every cycle. An alert of kind `hold_cleared` appears when a held flight clears.
-- [ ] A `weather_change` alert appears when any remaining segment of an airborne flight gets worse.
-- [ ] The decision API returns **409** if the flight's current color differs from the snapshot. It rejects an approve on red unless `confirmed_by` is a different user with the supervisor role. There are API tests for both.
-- [ ] Evals: `evals/briefing_cases.jsonl` with **30** situations, including missing data. Target: 100% of sentences tagged, 0 wrong numbers, and a refusal or fallback whenever data is missing.
-- [ ] **Deployed to Cloud Run in replay mode on the demo day; Scheduler runs the cycle.**
+- [x] `llm/facts.py` builds the id-tagged `Fact` list from steps 1–7. This is **the only input to the briefing LLM**.
+- [x] `llm/briefing.py` calls Gemini with structured output (`{sentences:[{text, fact_ids}]}`), with a low thinking level and **no sampling params** (AGENTS.md §5).
+- [x] `llm/checker.py` enforces safety rule 4. If a check fails it falls back to the plain fact list with a visible "Showing raw facts (briefing failed check: …)".
+- [x] FE briefing panel: 4–6 sentences, each with a clickable source tag and an age underneath. Clicking a tag shows the raw record.
+- [x] Approve (on green, with a confirm step). Hold (with a reason picker). Approve on yellow needs a typed reason. Approve on red needs a typed reason and supervisor confirmation (a name + role picker; no real auth).
+- [x] `store/` decision log in SQLite locally and Cloud SQL in the cloud, with the snapshot and SHA-256. Shown in the decision log panel.
+- [x] Held flights are re-checked every cycle. An alert of kind `hold_cleared` appears when a held flight clears.
+- [x] A `weather_change` alert appears when any remaining segment of an airborne flight gets worse.
+- [x] The decision API returns **409** if the flight's current color differs from the snapshot. It rejects an approve on red unless `confirmed_by` is a different user with the supervisor role. There are API tests for both.
+- [x] Evals: `evals/briefing_cases.jsonl` with **30** situations, including missing data. Target: 100% of sentences tagged, 0 wrong numbers, and a refusal or fallback whenever data is missing.
+- [ ] **Deployed to Cloud Run in replay mode on the demo day; Scheduler runs the cycle.** *(open: the work is on a local branch; image, deploy script and dry-run tests are ready)*
 
-- [ ] From the M0 review (rule 6): the server **ignores** the `confirmed_by_role` that the client sends. It looks up `confirmed_by` in a **server-side roster** of demo users and roles, and rejects unknown names, non-supervisors and near-duplicates of the requester. The API tests cover:
+- [x] From the M0 review (rule 6): the server **ignores** the `confirmed_by_role` that the client sends. It looks up `confirmed_by` in a **server-side roster** of demo users and roles, and rejects unknown names, non-supervisors and near-duplicates of the requester. The API tests cover:
   - approve on yellow without a reason gives 4xx;
   - plain approve on red gives 4xx;
   - an override confirmed by a non-supervisor gives 4xx;
   - a stale `shown_snapshot_sha256` gives 409.
-- [ ] Infra: the API deploy uses `--set-secrets` (only the Gemini key and the DB URL), and a dry-run test checks that there is no `OPENSKY_` on the API. The bootstrap keeps the SQL user and the `database-url` secret in sync.
+- [x] Infra: the API deploy uses `--set-secrets` (only the Gemini key and the DB URL), and a dry-run test checks that there is no `OPENSKY_` on the API. The bootstrap keeps the SQL user and the `database-url` secret in sync.
+
+M4 built on local/m2-m10 (2026-11-27). Safety review: BLOCK (decision path), fixed, then PASS WITH NOTES. Real Gemini briefing eval: `evals/results/briefing_gemini.json`. Only the Cloud Run deploy is open.
 
 ## M5: Weather prediction model (spec step 5)
 
-- [ ] `models/weather/`: features per station and lead time (0–3 h), e.g. recent visibility/ceiling trends, dewpoint spread, wind, hour of day, month, TS in the last N hours and TAF hints. Label: below limits (vis < 3 mi, ceiling < 1,000 ft or TS) at t + lead.
-- [ ] Time-based split: train on earlier months, test on later ones, **including summer storm season**. Compare against the **persistence baseline**.
-- [ ] Metrics: **missed-danger rate** (false negatives on unsafe), false-alarm rate, Brier score. Written to `evals/results/weather.json` with the test dates and set sizes.
-- [ ] The artifact is versioned and stored in GCS. `ml/weather_model.py` loads it and produces `p_below_limits`. A value > 0.30 means yellow (rule `P_BELOW_GT_30`, from the spec). A value > 0.60 means red (rule `P_BELOW_GT_60`, **TEAM DEMO SETTING**). The model also reports the main cause (thunderstorm, visibility or ceiling) for the message.
-- [ ] Test: a flight departing in 40 min is colored from the predictions at its ETAs, not from the current METAR.
-- [ ] FE time slider: Now / +1 h / +2 h / +3 h redraws the colors. Segment detail shows "72% chance of below-limits weather (thunderstorm) at 3:10".
+- [x] `models/weather/`: features per station and lead time (0–3 h), e.g. recent visibility/ceiling trends, dewpoint spread, wind, hour of day, month, TS in the last N hours and TAF hints. Label: below limits (vis < 3 mi, ceiling < 1,000 ft or TS) at t + lead.
+- [x] Time-based split: train on earlier months, test on later ones, **including summer storm season**. Compare against the **persistence baseline**.
+- [x] Metrics: **missed-danger rate** (false negatives on unsafe), false-alarm rate, Brier score. Written to `evals/results/weather.json` with the test dates and set sizes.
+- [x] The artifact is versioned (SHA-256 checked) and shipped inside the image; `models/weather/upload.sh` copies it to GCS, but the app does not load it from GCS (ADR 0007). `ml/weather_model.py` loads it and produces `p_below_limits`. A value > 0.30 means yellow (rule `P_BELOW_GT_30`, from the spec). A value > 0.60 means red (rule `P_BELOW_GT_60`, **TEAM DEMO SETTING**). The model also reports the main cause (thunderstorm, visibility or ceiling) for the message.
+- [x] Test: a flight departing in 40 min is colored from the predictions at its ETAs, not from the current METAR.
+- [x] FE time slider: Now / +1 h / +2 h / +3 h redraws the colors. Segment detail shows "72% chance of below-limits weather (thunderstorm) at 3:10".
+
+Closed on local/m2-m10 (2026-11-27). The model alone does not beat persistence; the product uses max(model, observation rules), which does (ADR 0007).
 
 ## M6: Traffic layer (spec step 6)
 
