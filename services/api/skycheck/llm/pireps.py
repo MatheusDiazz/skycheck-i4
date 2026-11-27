@@ -27,7 +27,7 @@ import logging
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -54,6 +54,10 @@ from skycheck.llm.pirep_reader import (
 log = logging.getLogger("skycheck.llm.pireps")
 
 RULE_ID = "PIREP_MOD_PLUS"
+UNREADABLE_RULE_ID = "PIREP_UNREADABLE"
+#: ReaderResult.reason prefixes for a reader/provider ERROR (timeout, connection, quota ...),
+#: as opposed to output that arrived but failed validation.
+_READER_ERROR_PREFIXES = ("reader unavailable", "reader error", "assessment error")
 MOD_PLUS: frozenset[str] = frozenset({"moderate", "severe", "extreme"})
 APPLY_HAZARDS: frozenset[str] = frozenset(
     {"turbulence", "icing", "wind_shear", "thunderstorm", "low_visibility", "low_ceiling"}
@@ -94,6 +98,9 @@ class PirepAssessment:
     views: list[PirepView]
     hits: dict[str, list[RuleHit]]  # segment_id -> PIREP_MOD_PLUS hits (yellow)
     facts: list[Fact]  # one per applied PIREP, validated fields only
+    # ids of RELEVANT reports (fresh, near a segment) whose reader/provider failed: the caller
+    # must treat this as a feed failure (red NO_DATA), a fresh report may have been missed
+    reader_errors: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------- helpers
@@ -319,8 +326,9 @@ def _assess_one(
         else:
             reason = "injection suspected (reader model flagged it); never applied"
         ext = rr.extraction
-        if ext is not None and not ext.injection_suspected:
-            ext = ext.model_copy(update={"injection_suspected": True})
+        if ext is not None:
+            # model-written free text of a suspected injection is never stored or shown
+            ext = ext.model_copy(update={"injection_suspected": True, "location_ident": None})
         return _view(p, "flagged", reason, ext), {}, None
     if rr.status != "ok" or rr.extraction is None:
         return _view(p, "dropped", rr.reason), {}, None
@@ -360,6 +368,80 @@ def _assess_one(
     return _view(p, "applied", reason + f" of {', '.join(segs)}", ext, segs), near, pt
 
 
+def _is_reader_error(reason: str) -> bool:
+    return reason.startswith(_READER_ERROR_PREFIXES)
+
+
+def _dropped_relevant(
+    p: PirepInput,
+    view: PirepView,
+    segments: Mapping[str, Line],
+    valid_at: datetime,
+    hits: dict[str, list[RuleHit]],
+    facts: list[Fact],
+    reader_errors: list[str],
+) -> None:
+    """A dropped report is relevant: _assess_one only reads reports that are fresh and (when
+    the feed gave a position) within PIREP_RADIUS. A reader/provider ERROR means a fresh report
+    may have been missed: the caller fails the feed (red NO_DATA). Output that arrived but
+    failed validation raises the nearby segments to yellow PIREP_UNREADABLE. Without a feed
+    position every segment counts as near. Facts use code-only fields (time, distance)."""
+    if _is_reader_error(view.reason):
+        reader_errors.append(p.id)
+        return
+    pt = _valid_point(p.lat, p.lon)
+    radius = float(PIREP_RADIUS.value)
+    dists = _distances(pt, segments) if pt is not None else {}
+    near = (
+        {s: d for s, d in dists.items() if d <= radius}
+        if pt is not None
+        else dict.fromkeys(segments)
+    )
+    if not near:
+        return
+    when = hhmmz(p.observed_at)
+    age = max(0, int((valid_at - p.observed_at).total_seconds() // 60))
+    fid = pirep_fact_id(p.id)
+    values: dict[str, float | str] = {"status": "unreadable", "observed_z": when, "age_min": age}
+    parts = []
+    for sid in sorted(near):
+        d = near[sid]
+        if d is not None:
+            values[f"distance_{sid.replace('-', '_')}_mi"] = _mi(d)
+            parts.append(f"{_mi(d)} mi from {sid}")
+        else:
+            parts.append(sid)
+    facts.append(
+        Fact(
+            id=fid,
+            kind="pirep",
+            text=(
+                f"Pilot report at {when} ({age} min old) could not be read (reader output "
+                f"invalid); treated as a possible hazard: {', '.join(parts)}"
+            ),
+            values=values,
+            source=f"PIREP {when} (reader output invalid)",
+            observed_at=p.observed_at,
+            raw_ref=p.raw_ref,
+            sim=False,
+        )
+    )
+    for sid in sorted(near):
+        d = near[sid]
+        where = f"{_mi(d)} mi from {sid}" if d is not None else f"near {sid}"
+        hits.setdefault(sid, []).append(
+            RuleHit(
+                rule_id=UNREADABLE_RULE_ID,
+                color="yellow",
+                message=f"unreadable pilot report {where} (PIREP {when}): possible hazard",
+                observed="unreadable",
+                threshold="readable",
+                threshold_source=PIREP_RADIUS.source,
+                fact_ids=[fid],
+            )
+        )
+
+
 def assess_pireps_with_facts(
     pireps: Sequence[PirepInput],
     segments: Mapping[str, Line],
@@ -378,6 +460,7 @@ def assess_pireps_with_facts(
     views: list[PirepView] = []
     hits: dict[str, list[RuleHit]] = {}
     facts: list[Fact] = []
+    reader_errors: list[str] = []
     seen: set[str] = set()
     for p in pireps:
         if p.id in seen:
@@ -390,6 +473,8 @@ def assess_pireps_with_facts(
             view = _view(p, "dropped", f"assessment error ({type(e).__name__})")
             near, pt = {}, None
         views.append(view)
+        if view.status == "dropped":
+            _dropped_relevant(p, view, segments, valid_at, hits, facts, reader_errors)
         if view.status == "applied" and view.extraction is not None and near:
             facts.append(
                 build_pirep_fact(p, view.extraction, near, valid_at, point=pt, ident_coords=coords)
@@ -403,7 +488,7 @@ def assess_pireps_with_facts(
         sum(v.status == "flagged" for v in views),
         sum(v.status == "dropped" for v in views),
     )
-    return PirepAssessment(views, hits, facts)
+    return PirepAssessment(views, hits, facts, reader_errors)
 
 
 def assess_pireps(
