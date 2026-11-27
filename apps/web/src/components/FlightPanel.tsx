@@ -1,7 +1,7 @@
 import type { Fact, FlightDetail } from "../api";
 import { formatLocalTime } from "../lib/feedAge";
-import { etaRows, routeLabel } from "../lib/flightView";
-import { COLOR_ICON } from "../lib/segmentView";
+import { approvedAlt, approvedAltText, etaRows, routeLabel } from "../lib/flightView";
+import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 import { useBriefing } from "../hooks/useM4";
 import { BriefingPanel } from "./BriefingPanel";
 import { DecisionControls } from "./DecisionControls";
@@ -21,6 +21,7 @@ export function FlightPanel({
   lost?: boolean;
 }) {
   const f = detail.flight;
+  const alt = approvedAlt(f);
   const briefing = useBriefing(f.id);
   // Flight detail facts first, then the cycle's.
   const allFacts = [...(detail.facts ?? []), ...facts];
@@ -39,13 +40,22 @@ export function FlightPanel({
           NO DATA: connection lost, treated as red.
         </p>
       )}
+      {alt && (
+        <p data-testid="panel-approved-alt">
+          <strong>{approvedAltText(alt)}</strong>{" "}
+          <span className={`color-chip color-${alt.status}`}>
+            <span aria-hidden="true">{COLOR_ICON[alt.status]} </span>
+            {COLOR_LABEL[alt.status]}
+          </span>
+        </p>
+      )}
       <BriefingPanel
         view={briefing.data}
         pending={briefing.isPending}
         error={briefing.isError}
         extraFacts={allFacts}
       />
-      <h3>Status at this flight&apos;s ETAs</h3>
+      <h3>{alt ? "Status on the approved alternative" : "Status at this flight's ETAs"}</h3>
       <p className="muted">Not the status now.</p>
       <ol data-testid="eta-list">
         {etaRows(detail).map((r) => (
@@ -55,7 +65,7 @@ export function FlightPanel({
               <span aria-hidden="true">{COLOR_ICON[r.color]} </span>
               {r.label}
             </span>
-            {r.status === null ? (
+            {r.status === null && r.fromAlternative ? null : r.status === null ? (
               <p className="err">No data: no status at this ETA, treated as red.</p>
             ) : (
               <HitList status={r.status} facts={allFacts} />
