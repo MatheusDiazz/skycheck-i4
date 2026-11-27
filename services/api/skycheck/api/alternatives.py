@@ -114,8 +114,10 @@ class AlternativeEvaluator:
             )
         return self._ctx
 
-    def detail(self, candidate: Flight) -> tuple[Flight, dict[str, Color]]:
-        """The candidate with its own timings and worst status, and each segment's color."""
+    def _run(self, candidate: Flight, *, strict: bool) -> tuple[Flight, dict[str, Color]]:
+        """Timing + rules for the candidate. ``strict``: raise on any failure (suggest counts a
+        raise as red). Not strict: a segment that cannot be judged is red (never extrapolated,
+        never green by accident), for callers that must still show what happened."""
         ctx = self._context()
         ids = route_segments(ctx.corridor, candidate)
         timings: list[FlightSegmentTiming] = segment_timings(
@@ -127,21 +129,47 @@ class AlternativeEvaluator:
             update={"timings": timings, "status": "red", "state": "scheduled"}
         )
         now = self._res.valid_at
-        conflicts = conflict.check_conflicts(
-            [t for t in self._res.traffic if not t.sim],
-            [provisional],
-            ctx.lines,
-            ctx.entry_exit,
-            now,
-            learned=ctx.predictor,
-        )
-        per_segment: dict[str, Color] = {}
+        conflicts: list[conflict.Conflict] = []
+        traffic_error = False
+        try:
+            conflicts = conflict.check_conflicts(
+                [t for t in self._res.traffic if not t.sim],
+                [provisional],
+                ctx.lines,
+                ctx.entry_exit,
+                now,
+                learned=ctx.predictor,
+            )
+        except Exception:
+            if strict:
+                raise
+            LOG.exception("what-if traffic check failed; judged red")
+            traffic_error = True
+        by_segment: dict[str, Color] = {}
         for t in timings:
-            colors = [self._weather_color(t.segment_id, t.enter_at, t.exit_at)]
+            colors: list[Color] = ["red"] if traffic_error else []
+            try:
+                colors.append(self._weather_color(t.segment_id, t.enter_at, t.exit_at))
+            except Exception:
+                if strict:
+                    raise
+                colors.append("red")
             colors.extend(h.color for h in conflict.traffic_hits(conflicts, t.segment_id, now))
-            per_segment[t.segment_id] = worst(*colors)
-        status: Color = worst(*per_segment.values()) if per_segment else "red"
-        return candidate.model_copy(update={"timings": timings, "status": status}), per_segment
+            by_segment[t.segment_id] = worst(*colors)
+        status: Color = worst(*by_segment.values()) if by_segment else "red"
+        return (
+            candidate.model_copy(update={"timings": timings, "status": status}),
+            by_segment,
+        )
+
+    def detail(self, candidate: Flight) -> tuple[Flight, dict[str, Color]]:
+        """Strict: the candidate with its own timings and worst status, and each segment's
+        color. Raises on anything that cannot be judged."""
+        return self._run(candidate, strict=True)
 
     def __call__(self, candidate: Flight) -> Flight:
-        return self.detail(candidate)[0]
+        return self._run(candidate, strict=True)[0]
+
+    def with_segments(self, candidate: Flight) -> tuple[Flight, dict[str, Color]]:
+        """Like ``__call__`` but never raises for a segment: what cannot be judged is red."""
+        return self._run(candidate, strict=False)

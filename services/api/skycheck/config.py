@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     skycheck_role: Literal["api", "worker"] = "api"
     skycheck_source: Literal["live", "replay"] = "replay"
     skycheck_replay_date: str | None = None
+    # Demo step 6 only: add ONE staged (SIM, labelled) injection PIREP to the PIREP feed. ADR 0011.
+    skycheck_demo_injection: bool = False
     skycheck_replay_start: str | None = None  # ISO UTC; default = first recording of the day
     skycheck_store: Literal["local", "gcs"] = "local"
     skycheck_local_scheduler: bool = False  # APScheduler every 5 min (local dev only)

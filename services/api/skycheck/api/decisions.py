@@ -24,6 +24,7 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 
+from skycheck.api import question as question_mod
 from skycheck.api.alternatives import AlternativeEvaluator
 from skycheck.api.report import render_report
 from skycheck.api.roster import Roster, same_person
@@ -35,6 +36,7 @@ from skycheck.contracts import (
     AlternativeEvaluation,
     AlternativeOption,
     AlternativesResponse,
+    Answer,
     ApprovedAlternative,
     Briefing,
     BriefingView,
@@ -46,6 +48,7 @@ from skycheck.contracts import (
     Fact,
     Flight,
     FlightDetail,
+    QuestionRequest,
     RosterUser,
     SeenRequest,
     worst,
@@ -380,6 +383,46 @@ class DecisionService:
             allowed_actions=allowed_actions(color) if decidable else [],
             approve_needs_reason=color == "yellow",
         )
+
+    # ------------------------------------------------------------ question
+    def question(self, flight_id: str, req: QuestionRequest) -> Answer:
+        """Answer a question from the same facts and colors the briefing shows. Never writes a
+        decision or changes a flight (rule 6)."""
+        res, detail = self._find(flight_id)
+        now = self.data_now(res)
+        try:
+            facts = facts_for_flight(res, detail.flight, detail.statuses_at_eta)
+        except Exception as exc:  # no evidence, no answer
+            LOG.exception("facts for %s failed", flight_id)
+            raise HTTPException(503, detail="facts unavailable for this flight") from exc
+        color = current_color(detail)
+        seg_colors: dict[str, Color] = {s.segment_id: s.color for s in detail.statuses_at_eta}
+        try:
+            return question_mod.answer(
+                detail,
+                req.question,
+                result=res,
+                facts=facts,
+                color=color,
+                segment_colors=seg_colors,
+                provider=self._provider_factory(),
+                cache=self.repo.response_cache(self._clock.now),
+                now=now,
+                data_dir=self._data_dir,
+            )
+        except Exception as exc:  # any failure -> the plain fact list (rule 4)
+            LOG.warning("answer for %s failed (%s); fact list only", flight_id, type(exc).__name__)
+            return Answer(
+                flight_id=flight_id,
+                question=req.question,
+                generated_at=now,
+                sentences=[],
+                facts=facts,
+                what_if=None,
+                fallback=True,
+                fallback_reason=f"answer unavailable ({type(exc).__name__})",
+                model="none",
+            )
 
     # ------------------------------------------------------------ decisions
     def _identity(self, req: DecisionRequest) -> tuple[RosterUser, RosterUser | None]:

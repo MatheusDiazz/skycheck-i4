@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from skycheck.alerts import alternative_weather_change, compute_alerts
 from skycheck.api.alternatives import AlternativeEvaluator
@@ -28,9 +28,11 @@ from skycheck.contracts import (
     SegmentInfo,
     SwitchState,
 )
-from skycheck.cycle import assigned_stations, load_segments, run_cycle
+from skycheck.cycle import assigned_stations, load_segments, run_cycle, unavailable_reader
 from skycheck.ingest.source import Source
 from skycheck.ingest.sources import ICAO_RE, LiveSource, ReplaySource, Switchable
+from skycheck.llm.gemini import LLMProvider, LLMResult, get_provider
+from skycheck.llm.pireps import Reader, make_reader
 from skycheck.replay_control import apply_selection, load_selection
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 from skycheck.store.repo import FlightDecisionState, Repository
@@ -49,6 +51,22 @@ def previous_or_none(store: CycleStore) -> CycleResult | None:
     except (ValidationError, ValueError) as e:
         LOG.warning("previous CycleResult unreadable (%s); starting without it", type(e).__name__)
         return None
+
+
+class CountingProvider:
+    """Wraps a provider and counts model calls (cache hits never reach it): the cycle logs it."""
+
+    def __init__(self, inner: LLMProvider) -> None:
+        self.inner = inner
+        self.calls = 0
+
+    def generate_structured[T: BaseModel](
+        self, *, prompt: str, schema: type[T], model: str, prompt_version: str
+    ) -> LLMResult[T]:
+        self.calls += 1
+        return self.inner.generate_structured(
+            prompt=prompt, schema=schema, model=model, prompt_version=prompt_version
+        )
 
 
 def replay_roots(settings: Settings) -> list[Path]:
@@ -130,6 +148,8 @@ class WorkerRuntime:
     # (POST /api/replay, ADR 0010). `applied` is the selection the source/clock were built from.
     active: Settings | None = None
     applied: ReplayRequest | None = None
+    # Test/ops hook: the provider the PIREP reader uses (default: get_provider(settings)).
+    provider: LLMProvider | None = None
 
     @classmethod
     def from_settings(
@@ -202,6 +222,7 @@ class WorkerRuntime:
             LOG.info("live cycle skipped: the last one is under %d s old", MIN_LIVE_GAP_S)
             return previous  # feed etiquette / OpenSky credits: one live pull per minute at most
         self._forget_future_decisions(previous)
+        counter, reader = self._pirep_reader()
         result = run_cycle(
             self.source,
             self.clock,
@@ -211,6 +232,10 @@ class WorkerRuntime:
             replay_date=replay_date,
             data_dir=self.settings.data_dir,
             wall_clock=self.wall_clock,
+            pirep_reader=reader,
+        )
+        LOG.info(
+            "cycle %s llm_calls=%s", result.cycle_id, counter.calls if counter is not None else 0
         )
         self.store.put(result)
         self._publish_alerts(previous, result)
@@ -229,6 +254,20 @@ class WorkerRuntime:
             LOG.info("replay went back to %s: %d flight state(s) cleared", now, n)
         except Exception:
             LOG.exception("could not clear flight states after a replay rewind")
+
+    def _pirep_reader(self) -> tuple[CountingProvider | None, Reader | None]:
+        """The PIREP reader with the DB response cache (a second cycle at the same replay time
+        makes no model call). Any setup failure -> None: the cycle then makes the pirep feed
+        failed (red NO_DATA), never "no PIREPs"."""
+        try:
+            counter = CountingProvider(self.provider or get_provider(self.active or self.settings))
+            cache = None
+            if self.repo_factory is not None:
+                cache = self.repo_factory().response_cache(self.clock.now)
+            return counter, make_reader(counter, cache=cache)
+        except Exception:
+            LOG.exception("PIREP reader setup failed")
+            return None, unavailable_reader
 
     def _publish_alerts(self, previous: CycleResult | None, result: CycleResult) -> None:
         """Alerts go to the DB. A DB outage must not stop the cycle (the colors are already

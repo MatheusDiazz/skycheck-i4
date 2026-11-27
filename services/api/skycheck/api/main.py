@@ -26,6 +26,7 @@ from skycheck.contracts import (
     AccuracyReport,
     Alert,
     AlternativesResponse,
+    Answer,
     BriefingView,
     CycleResult,
     CycleSummary,
@@ -35,6 +36,7 @@ from skycheck.contracts import (
     FeedStatus,
     FlightDetail,
     Health,
+    QuestionRequest,
     RawRecordOut,
     ReplayRequest,
     ReplayState,
@@ -206,6 +208,9 @@ def create_app(
         def briefing(flight_id: str) -> BriefingView:
             return service.briefing_view(flight_id)
 
+        def question(flight_id: str, body: QuestionRequest) -> Answer:
+            return service.question(flight_id, body)
+
         def decide(flight_id: str, body: DecisionRequest) -> Decision:
             return service.decide(flight_id, body)
 
@@ -297,6 +302,9 @@ def create_app(
         )
         public.add_api_route(
             "/flights/{flight_id}/briefing", briefing, methods=["GET"], response_model=BriefingView
+        )
+        public.add_api_route(
+            "/flights/{flight_id}/question", question, methods=["POST"], response_model=Answer
         )
         public.add_api_route(
             "/flights/{flight_id}/decisions", decide, methods=["POST"], response_model=Decision

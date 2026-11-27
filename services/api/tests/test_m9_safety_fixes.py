@@ -367,3 +367,25 @@ def test_alternative_weather_change_alert_only_for_a_worse_segment_not_yet_flown
         "SIM-121", timings, {"B-C": "yellow"}, {"B-C": "yellow"}, now, "c"
     )
     assert same == []
+
+
+# --- hashing stays backward compatible
+def test_pre_alternative_snapshot_still_verifies(cycle: CycleResult) -> None:
+    """A snapshot stored before `alternative` / `approved_alternative` existed re-hashes to the
+    digest stored with its decision (shape: neither key present)."""
+    from skycheck.contracts import DecisionSnapshot
+    from skycheck.hashing import canonical_json, sha256_hex
+
+    c, _, repo, _ = api(cycle)
+    flight, _ = yellow_flight_with_options(c)
+    fid = flight["flight"]["id"]
+    d = decide(c, fid, brief(c, fid), reason="fine").json()
+    snap = repo.list_decisions()[0].snapshot
+    old = snap.model_dump(mode="json")
+    old.pop("alternative")
+    old["flight"].pop("approved_alternative")
+    old_digest = sha256_hex(
+        __import__("json").dumps(old, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    )
+    assert old_digest == sha256_of(DecisionSnapshot.model_validate(old)) == d["snapshot_sha256"]
+    assert '"alternative"' not in canonical_json(snap)
