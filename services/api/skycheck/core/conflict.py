@@ -499,7 +499,7 @@ def conflict_fact(c: Conflict, now: datetime) -> Fact:
     if c.near_entry_exit:
         values["entry_exit"] = c.near_entry_exit
     return Fact(
-        id=fact_ids.traffic(c.icao24, now),
+        id=fact_ids.traffic(c.icao24, now, c.flight_id),
         kind="traffic",
         text=conflict_message(c),
         values=values,
@@ -527,7 +527,7 @@ def traffic_hits(conflicts: Sequence[Conflict], segment_id: str, now: datetime) 
                 observed=_r1(c.lateral_mi),
                 threshold=_r1(c.zone_lateral_mi),
                 threshold_source=th.ALERT_LATERAL.source,
-                fact_ids=[fact_ids.traffic(c.icao24, now)],
+                fact_ids=[fact_ids.traffic(c.icao24, now, c.flight_id)],
             )
         )
     return hits

@@ -630,3 +630,14 @@ def test_traffic_hits_monotone(a: list[str], b: list[str]) -> None:
     seg_big = evaluate_segment(inputs(traffic_hits=cf.traffic_hits(big, "ISM-STX", NOW)))
     assert SEVERITY[seg_small.color] >= SEVERITY[base.color]
     assert SEVERITY[seg_big.color] >= SEVERITY[seg_small.color]
+
+
+def test_conflict_fact_ids_are_distinct_per_flight() -> None:
+    from datetime import UTC, datetime
+
+    from skycheck.core import fact_ids
+
+    t = datetime(2026, 6, 18, 18, 30, tzinfo=UTC)
+    a = fact_ids.traffic("abc123", t, "SIM-116")
+    b = fact_ids.traffic("abc123", t, "SIM-117")
+    assert a != b and a.startswith(fact_ids.traffic("abc123", t))
