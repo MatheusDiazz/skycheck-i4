@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/corridor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Corridor */
+        get: operations["corridor_api_corridor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/freshness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Freshness */
+        get: operations["freshness_api_freshness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -13,6 +47,23 @@ export interface paths {
         };
         /** Health */
         get: operations["health_api_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/layers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Layer */
+        get: operations["layer_api_layers__name__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -121,6 +172,78 @@ export interface components {
             fact_ids: string[];
             /** Text */
             text: string;
+        };
+        /**
+         * CycleResult
+         * @description What one worker cycle produced; the public API only ever serves this.
+         */
+        CycleResult: {
+            /** Cycle Id */
+            cycle_id: string;
+            /** Feeds */
+            feeds: components["schemas"]["FeedStatus"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Replay Date */
+            replay_date?: string | null;
+            /** Segments */
+            segments: components["schemas"]["SegmentInfo"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "replay";
+            /** Stations */
+            stations: components["schemas"]["StationObs"][];
+            /**
+             * Statuses
+             * @description Empty until M2 (rules); never assume green
+             */
+            statuses?: components["schemas"]["SegmentStatus"][];
+            /**
+             * Valid At
+             * Format: date-time
+             * @description The (replay) time the data describes
+             */
+            valid_at: string;
+            /**
+             * Written At
+             * Format: date-time
+             * @description WALL-clock time the worker wrote this result (differs from valid_at in replay). Consumers age data as (valid_at - t) + (wall_now - written_at).
+             */
+            written_at: string;
+        };
+        /**
+         * CycleSummary
+         * @description What `POST /internal/cycle` answers (the full result goes to the CycleStore).
+         */
+        CycleSummary: {
+            /** Cycle Id */
+            cycle_id: string;
+            /** Feeds Failed */
+            feeds_failed: ("metar" | "taf" | "pirep" | "cwa" | "gairmet" | "traffic" | "airspace")[];
+            /** Feeds Ok */
+            feeds_ok: ("metar" | "taf" | "pirep" | "cwa" | "gairmet" | "traffic" | "airspace")[];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "replay";
+            /** Stations Missing */
+            stations_missing: string[];
+            /**
+             * Valid At
+             * Format: date-time
+             */
+            valid_at: string;
         };
         /**
          * Decision
@@ -259,11 +382,8 @@ export interface components {
         FeedStatus: {
             /** Age S */
             age_s: number | null;
-            /**
-             * Error
-             * @default null
-             */
-            error: string | null;
+            /** Error */
+            error?: string | null;
             /**
              * Feed
              * @enum {string}
@@ -337,6 +457,11 @@ export interface components {
             exit_at: string;
             /** Segment Id */
             segment_id: string;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
         };
         /** Health */
         Health: {
@@ -427,26 +552,32 @@ export interface components {
              * @description "visibility 2 mi, minimum 3 mi"
              */
             message: string;
-            /**
-             * Observed
-             * @default null
-             */
-            observed: number | string | null;
+            /** Observed */
+            observed?: number | string | null;
             /**
              * Rule Id
              * @enum {string}
              */
             rule_id: "VIS_LT_3" | "VIS_3_5" | "CEIL_LT_1000" | "CEIL_1000_3000" | "TS_WITHIN_20" | "NO_DATA" | "NO_PREDICTION" | "P_BELOW_GT_30" | "P_BELOW_GT_60" | "PIREP_MOD_PLUS" | "TRAFFIC_NEAR" | "TRAFFIC_IN_ZONE" | "TRAFFIC_COVERAGE_GAP";
-            /**
-             * Threshold
-             * @default null
-             */
-            threshold: number | string | null;
+            /** Threshold */
+            threshold?: number | string | null;
             /**
              * Threshold Source
              * @description From core/thresholds.py, shown in the UI
              */
             threshold_source: string;
+        };
+        /** SegmentInfo */
+        SegmentInfo: {
+            /**
+             * Borrowed Station
+             * @default false
+             */
+            borrowed_station: boolean;
+            /** Segment Id */
+            segment_id: string;
+            /** Stations */
+            stations: string[];
         };
         /** SegmentStatus */
         SegmentStatus: {
@@ -471,9 +602,8 @@ export interface components {
             /**
              * P Below Limits
              * @description Model #1. None -> NO_PREDICTION (at best yellow)
-             * @default null
              */
-            p_below_limits: number | null;
+            p_below_limits?: number | null;
             /**
              * Segment Id
              * @description Undirected, alphabetical idents: "LAL-TPA"
@@ -496,6 +626,61 @@ export interface components {
              * @enum {string}
              */
             weather_color: "green" | "yellow" | "red";
+        };
+        /**
+         * StationObs
+         * @description Latest observation per station, straight from the feed (no color logic).
+         */
+        StationObs: {
+            /** Age S */
+            age_s?: number | null;
+            /**
+             * Ceiling Ft
+             * @description Lowest BKN/OVC/VV; None = none
+             */
+            ceiling_ft?: number | null;
+            /** Icao */
+            icao: string;
+            /**
+             * Missing
+             * @description No usable METAR in the feed -> NO_DATA downstream
+             */
+            missing: boolean;
+            /** Observed At */
+            observed_at?: string | null;
+            /**
+             * Present Weather
+             * @description e.g. ["+TSRA"]
+             */
+            present_weather?: string[];
+            /** Raw Ref */
+            raw_ref?: string | null;
+            /** Raw Text */
+            raw_text?: string | null;
+            /**
+             * Sky Reported
+             * @description False -> sky condition missing
+             * @default false
+             */
+            sky_reported: boolean;
+            /** Visibility Mi */
+            visibility_mi?: number | null;
+        };
+        /**
+         * SwitchState
+         * @description Simulated outages (demo step 5). Persisted next to the CycleResult.
+         */
+        SwitchState: {
+            /**
+             * Feeds
+             * @description Disabled feeds
+             */
+            feeds?: string[];
+            /**
+             * Stations
+             * @description Disabled station ICAOs
+             */
+            stations?: string[];
         };
         /** TrackPoint */
         TrackPoint: {
@@ -534,6 +719,19 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -543,6 +741,46 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    corridor_api_corridor_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CycleResult"];
+                };
+            };
+        };
+    };
+    freshness_api_freshness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedStatus"][];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -559,6 +797,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    layer_api_layers__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

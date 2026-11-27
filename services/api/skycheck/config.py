@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     skycheck_role: Literal["api", "worker"] = "api"
     skycheck_source: Literal["live", "replay"] = "replay"
     skycheck_replay_date: str | None = None
+    skycheck_replay_start: str | None = None  # ISO UTC; default = first recording of the day
+    skycheck_store: Literal["local", "gcs"] = "local"
+    skycheck_local_scheduler: bool = False  # APScheduler every 5 min (local dev only)
     skycheck_replay_speed: float = Field(default=1.0, gt=0, le=10)
     database_url: str = "sqlite:///./skycheck.db"
     feed_user_agent: str = "SkyCheck-I4-prototype"

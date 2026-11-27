@@ -209,6 +209,171 @@
         "title": "BriefingSentence",
         "type": "object"
       },
+      "CycleResult": {
+        "additionalProperties": false,
+        "description": "What one worker cycle produced; the public API only ever serves this.",
+        "properties": {
+          "cycle_id": {
+            "title": "Cycle Id",
+            "type": "string"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/FeedStatus"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "replay_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Date"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentInfo"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/StationObs"
+            },
+            "title": "Stations",
+            "type": "array"
+          },
+          "statuses": {
+            "description": "Empty until M2 (rules); never assume green",
+            "items": {
+              "$ref": "#/components/schemas/SegmentStatus"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "valid_at": {
+            "description": "The (replay) time the data describes",
+            "format": "date-time",
+            "title": "Valid At",
+            "type": "string"
+          },
+          "written_at": {
+            "description": "WALL-clock time the worker wrote this result (differs from valid_at in replay). Consumers age data as (valid_at - t) + (wall_now - written_at).",
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle_id",
+          "generated_at",
+          "valid_at",
+          "written_at",
+          "source",
+          "feeds",
+          "stations",
+          "segments"
+        ],
+        "title": "CycleResult",
+        "type": "object"
+      },
+      "CycleSummary": {
+        "additionalProperties": false,
+        "description": "What `POST /internal/cycle` answers (the full result goes to the CycleStore).",
+        "properties": {
+          "cycle_id": {
+            "title": "Cycle Id",
+            "type": "string"
+          },
+          "feeds_failed": {
+            "items": {
+              "enum": [
+                "metar",
+                "taf",
+                "pirep",
+                "cwa",
+                "gairmet",
+                "traffic",
+                "airspace"
+              ],
+              "type": "string"
+            },
+            "title": "Feeds Failed",
+            "type": "array"
+          },
+          "feeds_ok": {
+            "items": {
+              "enum": [
+                "metar",
+                "taf",
+                "pirep",
+                "cwa",
+                "gairmet",
+                "traffic",
+                "airspace"
+              ],
+              "type": "string"
+            },
+            "title": "Feeds Ok",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stations_missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stations Missing",
+            "type": "array"
+          },
+          "valid_at": {
+            "format": "date-time",
+            "title": "Valid At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle_id",
+          "generated_at",
+          "valid_at",
+          "source",
+          "feeds_ok",
+          "feeds_failed",
+          "stations_missing"
+        ],
+        "title": "CycleSummary",
+        "type": "object"
+      },
       "Decision": {
         "additionalProperties": false,
         "description": "Server-side record. Never accepted from the client as-is.",
@@ -512,7 +677,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Error"
           },
           "feed": {
@@ -663,6 +827,19 @@
           "exit_at"
         ],
         "title": "FlightSegmentTiming",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
         "type": "object"
       },
       "Health": {
@@ -893,7 +1070,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Observed"
           },
           "rule_id": {
@@ -927,7 +1103,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Threshold"
           },
           "threshold_source": {
@@ -943,6 +1118,34 @@
           "threshold_source"
         ],
         "title": "RuleHit",
+        "type": "object"
+      },
+      "SegmentInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "borrowed_station": {
+            "default": false,
+            "title": "Borrowed Station",
+            "type": "boolean"
+          },
+          "segment_id": {
+            "title": "Segment Id",
+            "type": "string"
+          },
+          "stations": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Stations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "segment_id",
+          "stations"
+        ],
+        "title": "SegmentInfo",
         "type": "object"
       },
       "SegmentStatus": {
@@ -981,15 +1184,14 @@
           "p_below_limits": {
             "anyOf": [
               {
-                "maximum": 1,
-                "minimum": 0,
+                "maximum": 1.0,
+                "minimum": 0.0,
                 "type": "number"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "Model #1. None -> NO_PREDICTION (at best yellow)",
             "title": "P Below Limits"
           },
@@ -1039,6 +1241,133 @@
           "stations"
         ],
         "title": "SegmentStatus",
+        "type": "object"
+      },
+      "StationObs": {
+        "additionalProperties": false,
+        "description": "Latest observation per station, straight from the feed (no color logic).",
+        "properties": {
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age S"
+          },
+          "ceiling_ft": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lowest BKN/OVC/VV; None = none",
+            "title": "Ceiling Ft"
+          },
+          "icao": {
+            "title": "Icao",
+            "type": "string"
+          },
+          "missing": {
+            "description": "No usable METAR in the feed -> NO_DATA downstream",
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "present_weather": {
+            "description": "e.g. [\"+TSRA\"]",
+            "items": {
+              "type": "string"
+            },
+            "title": "Present Weather",
+            "type": "array"
+          },
+          "raw_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Ref"
+          },
+          "raw_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Text"
+          },
+          "sky_reported": {
+            "default": false,
+            "description": "False -> sky condition missing",
+            "title": "Sky Reported",
+            "type": "boolean"
+          },
+          "visibility_mi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility Mi"
+          }
+        },
+        "required": [
+          "icao",
+          "missing"
+        ],
+        "title": "StationObs",
+        "type": "object"
+      },
+      "SwitchState": {
+        "additionalProperties": false,
+        "description": "Simulated outages (demo step 5). Persisted next to the CycleResult.",
+        "properties": {
+          "feeds": {
+            "description": "Disabled feeds",
+            "items": {
+              "type": "string"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
+          "stations": {
+            "description": "Disabled station ICAOs",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stations",
+            "type": "array"
+          }
+        },
+        "title": "SwitchState",
         "type": "object"
       },
       "TrackPoint": {
@@ -1134,6 +1463,46 @@
         ],
         "title": "TrafficTrack",
         "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     }
   },
@@ -1144,6 +1513,52 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/corridor": {
+      "get": {
+        "operationId": "corridor_api_corridor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CycleResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Corridor",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/freshness": {
+      "get": {
+        "operationId": "freshness_api_freshness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FeedStatus"
+                  },
+                  "title": "Response Freshness Api Freshness Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Freshness",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "health_api_health_get",
@@ -1160,6 +1575,50 @@
           }
         },
         "summary": "Health",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/layers/{name}": {
+      "get": {
+        "operationId": "layer_api_layers__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Layer Api Layers  Name  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Layer",
         "tags": [
           "public"
         ]

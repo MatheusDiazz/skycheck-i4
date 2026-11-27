@@ -1,0 +1,223 @@
+"""The 5-minute cycle (AGENTS.md §10). M1 scope: collect + freshness + latest obs.
+
+`run_cycle` reads every feed through the Source, builds a `FeedStatus` per feed and a
+`StationObs` for EVERY assigned station, and describes the segments. It decides no colors
+(`statuses=[]`; M2 adds the rules). A failure is always explicit: a feed that raises or
+fails is `ok=False` and every station it feeds is `missing` (safety rule 2).
+
+    uv run python -m skycheck.cycle --once     # one local cycle, written to the CycleStore
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Literal, get_args
+
+from skycheck.clock import Clock
+from skycheck.config import Settings, get_settings
+from skycheck.contracts import (
+    CycleResult,
+    CycleSummary,
+    FeedName,
+    FeedStatus,
+    SegmentInfo,
+    StationObs,
+)
+from skycheck.core import thresholds as th
+from skycheck.ingest.obs import latest_obs, missing_obs
+from skycheck.ingest.source import FeedResult, Source
+
+LOG = logging.getLogger(__name__)
+
+FEEDS: tuple[FeedName, ...] = get_args(FeedName)
+
+
+def load_segments(data_dir: Path) -> list[SegmentInfo]:
+    """Segments and their assigned stations, from data/corridor/stations.json."""
+    doc = json.loads((data_dir / "corridor" / "stations.json").read_text())
+    return [
+        SegmentInfo(
+            segment_id=seg_id,
+            stations=list(entry["stations"]),
+            borrowed_station=bool(entry.get("borrowed", False)),
+        )
+        for seg_id, entry in doc["segments"].items()
+    ]
+
+
+def assigned_stations(segments: list[SegmentInfo]) -> list[str]:
+    seen: dict[str, None] = {}
+    for seg in segments:
+        for icao in seg.stations:
+            seen.setdefault(icao, None)
+    return list(seen)
+
+
+def _fetch(source: Source, feed: FeedName, now: datetime) -> FeedResult:
+    try:
+        return source.fetch(feed, now)
+    except Exception as exc:  # a crash must never look like "fine" (rule 2)
+        LOG.exception("feed %s raised", feed)
+        return FeedResult(
+            feed=feed,
+            ok=False,
+            fetched_at=now,
+            error=f"{feed}: unexpected {type(exc).__name__}: {exc}",
+        )
+
+
+def _feed_status(
+    feed: FeedName, result: FeedResult, previous: CycleResult | None, now: datetime
+) -> FeedStatus:
+    last_success = result.fetched_at if result.ok else None
+    if last_success is None and previous is not None:
+        prev = next((f for f in previous.feeds if f.feed == feed), None)
+        last_success = prev.last_success_at if prev else None
+    age = (now - last_success).total_seconds() if last_success else None
+    return status_from_age(
+        feed, ok=result.ok, last_success_at=last_success, error=result.error, age_s=age
+    )
+
+
+def status_from_age(
+    feed: FeedName,
+    *,
+    ok: bool,
+    last_success_at: datetime | None,
+    error: str | None,
+    age_s: float | None,
+) -> FeedStatus:
+    """stale = not ok, or age over the feed's limit, or a timestamp from the future."""
+    if age_s is not None and age_s < 0 and age_s >= -th.FUTURE_AGE_TOLERANCE_S:
+        age_s = 0.0
+    stale = (
+        (not ok)
+        or age_s is None
+        or age_s < 0  # beyond the tolerance: a timestamp from the future is not fresh
+        or age_s > th.feed_max_age_s(feed)
+    )
+    return FeedStatus(
+        feed=feed,
+        ok=ok,
+        last_success_at=last_success_at,
+        age_s=age_s,
+        stale=stale,
+        error=None if ok else (error or "feed failed"),
+    )
+
+
+def feed_status(
+    feed: FeedName,
+    *,
+    ok: bool,
+    last_success_at: datetime | None,
+    error: str | None,
+    now: datetime,
+) -> FeedStatus:
+    age = (now - last_success_at).total_seconds() if last_success_at else None
+    return status_from_age(feed, ok=ok, last_success_at=last_success_at, error=error, age_s=age)
+
+
+def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
+    """Feed statuses aged for a reader: (valid_at - t) + (wall_now - written_at).
+
+    In live mode valid_at == written_at so this is plain `wall_now - t`. In replay the first
+    term is replay-time age at the cycle and the second is real time elapsed since.
+    """
+    since_written = (wall_now - result.written_at).total_seconds()
+    # Reader clock behind the writer: a tiny gap is jitter (0); a larger one must not hide
+    # age, so it makes every feed stale (negative age beyond tolerance -> stale).
+    clock_skewed = since_written < -th.FUTURE_AGE_TOLERANCE_S
+    since_written = max(0.0, since_written)
+    out: list[FeedStatus] = []
+    for f in result.feeds:
+        age = None
+        if f.last_success_at is not None:
+            age = (result.valid_at - f.last_success_at).total_seconds() + since_written
+            if clock_skewed:
+                age = -(th.FUTURE_AGE_TOLERANCE_S + 1)
+        out.append(
+            status_from_age(
+                f.feed, ok=f.ok, last_success_at=f.last_success_at, error=f.error, age_s=age
+            )
+        )
+    return out
+
+
+def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
+    if not metar.ok or icao in metar.missing_stations:
+        return missing_obs(icao)
+    obs = latest_obs(icao, metar.records, at=now)  # a report from the future is ignored
+    if obs.observed_at is None:
+        return obs
+    return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
+
+
+def run_cycle(
+    source: Source,
+    clock: Clock,
+    segments: list[SegmentInfo] | None = None,
+    previous: CycleResult | None = None,
+    *,
+    source_kind: Literal["live", "replay"] = "replay",
+    replay_date: str | None = None,
+    data_dir: Path | None = None,
+    wall_clock: Clock | None = None,
+) -> CycleResult:
+    now = clock.now()
+    written_at = (wall_clock or clock).now()
+    if segments is None:
+        segments = load_segments(data_dir or get_settings().data_dir)
+    results = {feed: _fetch(source, feed, now) for feed in FEEDS}
+    feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
+    stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
+    return CycleResult(
+        cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
+        generated_at=now,
+        valid_at=now,
+        written_at=written_at,
+        source=source_kind,
+        replay_date=replay_date,
+        feeds=feeds,
+        stations=stations,
+        segments=segments,
+        statuses=[],
+    )
+
+
+def summarize(result: CycleResult) -> CycleSummary:
+    return CycleSummary(
+        cycle_id=result.cycle_id,
+        generated_at=result.generated_at,
+        valid_at=result.valid_at,
+        source=result.source,
+        feeds_ok=[f.feed for f in result.feeds if f.ok],
+        feeds_failed=[f.feed for f in result.feeds if not f.ok],
+        stations_missing=[s.icao for s in result.stations if s.missing],
+    )
+
+
+def run_and_store(settings: Settings | None = None) -> CycleResult:
+    """One full worker cycle with the configured source/store/clock (CLI and scheduler)."""
+    from skycheck.api.runtime import WorkerRuntime
+
+    return WorkerRuntime.from_settings(settings or get_settings()).run_once()
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run SkyCheck cycles locally")
+    parser.add_argument("--once", action="store_true", help="run one cycle and exit")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO)
+    if not args.once:
+        parser.error("only --once is supported (use SKYCHECK_LOCAL_SCHEDULER=1 for a loop)")
+    summary = summarize(run_and_store())
+    print(summary.model_dump_json(indent=2))  # noqa: T201
+
+
+if __name__ == "__main__":
+    main()

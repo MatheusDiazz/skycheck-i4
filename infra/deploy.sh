@@ -89,16 +89,18 @@ if want services || want job; then
   WORKER_SECRET_ARGS="$(build_secret_args worker)"
 fi
 
-COMMON_ENV="GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCS_BUCKET=${BUCKET},SKYCHECK_SOURCE=${SOURCE_MODE},LLM_PROVIDER=gemini,DATA_DIR=/app/data"
+COMMON_ENV="GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCS_BUCKET=${BUCKET},SKYCHECK_SOURCE=${SOURCE_MODE},LLM_PROVIDER=gemini,DATA_DIR=/app/data,SKYCHECK_STORE=gcs"
 SQL_ARGS=()
 if [[ "$WITH_SQL" == "1" ]]; then
   COMMON_ENV+=",CLOUDSQL_INSTANCE=${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}"
   SQL_ARGS=(--add-cloudsql-instances="${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}")
 fi
-API_SECRET_FLAG=()
-[[ -n "$API_SECRET_ARGS" ]] && API_SECRET_FLAG=(--update-secrets="$API_SECRET_ARGS")
-WORKER_SECRET_FLAG=()
-[[ -n "$WORKER_SECRET_ARGS" ]] && WORKER_SECRET_FLAG=(--update-secrets="$WORKER_SECRET_ARGS")
+# --set-secrets REPLACES the whole mount list, so the public api can never keep an OPENSKY_*
+# secret from an earlier deploy. With nothing to mount, clear instead.
+API_SECRET_FLAG=(--clear-secrets)
+[[ -n "$API_SECRET_ARGS" ]] && API_SECRET_FLAG=(--set-secrets="$API_SECRET_ARGS")
+WORKER_SECRET_FLAG=(--clear-secrets)
+[[ -n "$WORKER_SECRET_ARGS" ]] && WORKER_SECRET_FLAG=(--set-secrets="$WORKER_SECRET_ARGS")
 
 service_url() {
   if [[ "$DRY_RUN" == "1" ]]; then printf 'https://%s-HASH-ue.a.run.app' "$1"; return 0; fi

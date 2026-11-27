@@ -1,6 +1,6 @@
 # AGENTS.md: instructions for AI coding agents on SkyCheck I-4
 
-You are building the **first prototype of SkyCheck I-4** for a **hackathon (about 1 week, 4 people, each driving AI agents)**. SkyCheck is a go/no-go weather briefer and corridor conflict monitor for an air-taxi dispatcher on Florida's I-4 corridor. Read this whole file before you change anything.
+You are building the **first prototype of SkyCheck I-4** for a **hackathon (4 people, each driving AI agents; work is planned by milestone, not by day)**. SkyCheck is a go/no-go weather briefer and corridor conflict monitor for an air-taxi dispatcher on Florida's I-4 corridor. Read this whole file before you change anything.
 
 **Sources of truth, in order:**
 1. This file: the rules and contracts.
@@ -65,6 +65,8 @@ uv run pytest                      # all tests; must pass before any commit
 uv run pytest -m "not network"     # offline subset (default in CI)
 uv run ruff check . && uv run ruff format --check . && uv run mypy skycheck
 uv run uvicorn skycheck.api.main:app --reload
+SKYCHECK_ROLE=worker uv run python -m skycheck.cycle --once   # one local cycle (replay fixtures) -> data/cache/cycles/latest.json, so the API has data
+SKYCHECK_ROLE=worker SKYCHECK_LOCAL_SCHEDULER=1 uv run uvicorn skycheck.api.main:app --port 8001   # worker + a cycle every 5 min
 
 # front end (from apps/web)
 pnpm install
