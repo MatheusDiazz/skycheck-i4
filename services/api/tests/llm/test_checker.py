@@ -230,7 +230,6 @@ def test_fraction_wrong_fails() -> None:
         ("A probability of 0.72.", {"probability_pct": 72}),
         ("A 72% chance.", {"p_below_limits": 0.72}),
         ("A probability of 0.72.", {"p_below_limits": 0.72}),
-        ("A probability of 0.7.", {"p_below_limits": 0.72}),  # decimal within 5 %
     ],
 )
 def test_percent_probability_pass(text: str, values: dict[str, float | str]) -> None:
@@ -243,6 +242,7 @@ def test_percent_probability_pass(text: str, values: dict[str, float | str]) -> 
     [
         ("A 70% chance.", {"probability_pct": 72}),  # integers are exact
         ("A probability of 0.6.", {"p_below_limits": 0.72}),
+        ("A probability of 0.7.", {"p_below_limits": 0.72}),  # decimals are exact (review)
         ("A 0.72% chance.", {"p_below_limits": 0.72}),  # 0.72 % is not 72 %
     ],
 )

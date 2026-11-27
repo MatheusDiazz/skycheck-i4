@@ -40,7 +40,9 @@ def _lakeland() -> tuple[CycleResult, SegmentStatus]:
         )
     )
     facts, _raw = build_facts(T, list(obs.values()), [], [st], {}, {})
-    info = SegmentInfo(segment_id="LAL-STX", stations=["KLAL", "KGIF", "KBOW"], borrowed_station=True)
+    info = SegmentInfo(
+        segment_id="LAL-STX", stations=["KLAL", "KGIF", "KBOW"], borrowed_station=True
+    )
     cr = CycleResult(
         cycle_id="x",
         generated_at=T,

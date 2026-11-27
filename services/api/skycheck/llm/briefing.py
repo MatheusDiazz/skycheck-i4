@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, Field
 
@@ -214,10 +214,10 @@ def prepare_input(
         for s in flight_detail.statuses_at_eta:
             merge(s.segment_id, s.color)
     for f in facts:
-        c = f.values.get("color")
-        if not isinstance(c, str) or c not in _COLORS:
+        raw = f.values.get("color")
+        if not isinstance(raw, str) or raw not in _COLORS:
             continue
-        color: Color = c  # type: ignore[assignment]
+        color = cast(Color, raw)
         if f.id.startswith("F-SEG-") and isinstance(f.values.get("segment_id"), str):
             merge(str(f.values["segment_id"]), color)
         elif f.id.startswith("F-FLIGHT-"):
@@ -272,9 +272,7 @@ def _log_attempt(flight_id: str, n: int, r: LLMResult[Any], ok: bool, n_reasons:
 
 def _check(out: BriefingOutput, inp: BriefingInput) -> list[str]:
     try:
-        res = checker.check_briefing(
-            out.sentences, inp.facts, inp.flight_color, inp.segment_colors
-        )
+        res = checker.check_briefing(out.sentences, inp.facts, inp.flight_color, inp.segment_colors)
     except Exception as e:  # noqa: BLE001 - a checker crash is a failed check, never a pass
         return [f"checker error ({type(e).__name__})"]
     return [] if res.ok else list(res.reasons)
@@ -583,9 +581,8 @@ def mock_sentences(
             extras.append((t + ".", [f["id"]]))
         elif kind == "freshness" and isinstance(v.get("station"), str):
             age = _fmt("age_min", v.get("age_min"))
-            t = f"The {v['station']} METAR is {age} old." if age else None
-            if t:
-                extras.append((t, [f["id"]]))
+            if age:
+                extras.append((f"The {v['station']} METAR is {age} old.", [f["id"]]))
         else:
             extras.append((f"A {kind} record is on file.", [f["id"]]))
     for text, ids in extras:
