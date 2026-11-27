@@ -31,6 +31,16 @@ const wrap = (a: Answer) =>
   );
 
 describe("AnswerView", () => {
+  it("always shows a what-if-not-computed fact as a notice, even when uncited", () => {
+    const nc = { ...fact, id: "F-Q-WHATIF-NOT-COMPUTED", kind: "rule" as const, text: "What-if not computed: out of range" };
+    wrap({ ...base, facts: [fact, nc] });
+    expect(screen.getByTestId("whatif-not-computed")).toHaveTextContent("What-if not computed: out of range");
+    expect(screen.getByText("Visibility is 2 miles.")).toBeInTheDocument();
+  });
+  it("shows no notice when there is no such fact", () => {
+    wrap(base);
+    expect(screen.queryByTestId("whatif-not-computed")).toBeNull();
+  });
   it("shows sentences with chips", () => {
     wrap(base);
     expect(screen.getByText("Visibility is 2 miles.")).toBeInTheDocument();

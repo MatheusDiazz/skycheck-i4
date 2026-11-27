@@ -1,6 +1,6 @@
 import type { Fact, FlightDetail } from "../api";
 import { formatLocalTime } from "../lib/feedAge";
-import { approvedAlt, approvedAltText, etaRows, routeLabel } from "../lib/flightView";
+import { altStateText, approvedAlt, cardRouteLabel, etaRows } from "../lib/flightView";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 import { useBriefing } from "../hooks/useM4";
 import { BriefingPanel } from "./BriefingPanel";
@@ -29,7 +29,7 @@ export function FlightPanel({
     <section className="flight-panel" data-testid="flight-panel" aria-label={`Flight ${f.id} panel`}>
       <header>
         <h2>
-          {f.id} <span className="sim-tag">SIM</span> {routeLabel(f)}
+          {f.id} <span className="sim-tag">SIM</span> {cardRouteLabel(f)}
         </h2>
         <button type="button" onClick={onClose} aria-label="Close flight panel">
           ×
@@ -42,7 +42,7 @@ export function FlightPanel({
       )}
       {alt && (
         <p data-testid="panel-approved-alt">
-          <strong>{approvedAltText(alt)}</strong>{" "}
+          <strong>{altStateText(alt, f.state)}</strong>{" "}
           <span className={`color-chip color-${alt.status}`}>
             <span aria-hidden="true">{COLOR_ICON[alt.status]} </span>
             {COLOR_LABEL[alt.status]}

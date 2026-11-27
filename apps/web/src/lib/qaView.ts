@@ -17,3 +17,8 @@ export function answerView(a: Answer): { mode: "sentences" | "facts"; reasonText
   }
   return { mode: "sentences", reasonText: null };
 }
+
+/** Code-made notice that a requested what-if could not be computed; shown whether or not a sentence cites it. */
+export function whatIfNotComputed(facts: { id: string; text: string }[]): string[] {
+  return facts.filter((f) => f.id.endsWith("-WHATIF-NOT-COMPUTED")).map((f) => f.text);
+}

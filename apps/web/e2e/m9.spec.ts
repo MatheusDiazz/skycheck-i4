@@ -300,3 +300,23 @@ test("red flight: Approve alternative sends the alternative; Hold after choosing
   await expect(page.getByTestId("decision-modal")).toHaveCount(0);
   expect(posted.decision).toMatchObject({ action: "approve", alternative: ALT });
 });
+
+test("ask a question: a what-if that was not computed is always shown as a notice", async ({ page }) => {
+  const notComputed = {
+    id: "F-Q-SIM-102-WHATIF-NOT-COMPUTED",
+    kind: "rule",
+    text: "What-if not computed: the requested time is outside the forecast horizon.",
+    values: {},
+    source: "SkyCheck rules",
+    observed_at: DEP,
+    sim: false,
+  };
+  await setup(page, { answer: { ...answerBase, facts: [metar, notComputed], what_if: null } });
+  await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
+  await page.getByTestId("question-input").fill("What if I leave at midnight?");
+  await page.getByTestId("question-submit").click();
+  const notice = page.getByTestId("answer").getByTestId("whatif-not-computed");
+  await expect(notice).toContainText("What-if not computed");
+  // no sentence cites it, and the notice is still there
+  await expect(page.getByTestId("answer").getByTestId("sentence")).toHaveCount(1);
+});
