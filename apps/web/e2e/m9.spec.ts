@@ -111,7 +111,7 @@ const accuracy = {
   ],
 };
 
-async function setup(page: Page, opts: { answer?: unknown } = {}) {
+async function setup(page: Page, opts: { answer?: unknown; red?: boolean } = {}) {
   const replay = { available_dates: ["2026-06-18"], date: null as string | null, mode: "live", now, speed: 1 };
   const posted: Record<string, unknown> = {};
   await page.route("https://tiles.openfreemap.org/**", (r) =>
@@ -130,7 +130,13 @@ async function setup(page: Page, opts: { answer?: unknown } = {}) {
   await page.route("**/api/raw/**", (r) =>
     r.fulfill({ json: { feed: "metar", observed_at: metar.observed_at, payload: "KLAL 011748Z 2SM BR" } }),
   );
-  await page.route("**/api/flights/*/briefing", (r) => r.fulfill({ json: briefingView }));
+  await page.route("**/api/flights/*/briefing", (r) =>
+    r.fulfill({
+      json: opts.red
+        ? { ...briefingView, allowed_actions: ["hold", "override_approve"], approve_needs_reason: false }
+        : briefingView,
+    }),
+  );
   await page.route("**/api/accuracy", (r) => r.fulfill({ json: accuracy }));
   await page.route("**/api/replay", async (r) => {
     if (r.request().method() === "POST") {
@@ -236,7 +242,7 @@ test("suggest alternative, choose it, the decision request carries it", async ({
   await opt.getByTestId("alt-choose").click();
   await expect(page.getByTestId("chosen-alternative")).toBeVisible();
   expect(posted.decision).toBeUndefined();
-  await page.getByTestId("btn-approve").click();
+  await page.getByTestId("btn-approve-alternative").click();
   await page.getByTestId("decision-reason").fill("alternative window is clear");
   await page.getByTestId("decision-submit").click();
   await expect(page.getByTestId("decision-modal")).toHaveCount(0);
@@ -267,4 +273,30 @@ test("ask a question: fallback shows facts and the reason, not sentences", async
   await expect(page.getByTestId("answer-fallback")).toContainText("answer could not be verified: number mismatch");
   await expect(page.getByTestId("answer").getByTestId("fact-list")).toContainText("KLAL visibility 2 mi");
   await expect(page.getByTestId("answer").getByText("Visibility is 2 miles.")).toHaveCount(0);
+});
+
+test("red flight: Approve alternative sends the alternative; Hold after choosing sends none", async ({ page }) => {
+  const posted = await setup(page, { red: true });
+  await page.getByTestId("user-picker").selectOption("Dana");
+  await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
+  await page.getByTestId("btn-alternatives").click();
+  await expect(page.getByTestId("alt-option")).toContainText("SIM");
+  await page.getByTestId("alt-choose").click();
+  await expect(page.getByTestId("btn-approve")).toHaveCount(0);
+
+  // Hold still works and carries no alternative.
+  await page.getByTestId("btn-hold").click();
+  await page.getByTestId("hold-code").selectOption("traffic");
+  await page.getByTestId("decision-submit").click();
+  await expect(page.getByTestId("decision-modal")).toHaveCount(0);
+  expect((posted.decision as Record<string, unknown>).alternative).toBeNull();
+  expect((posted.decision as Record<string, unknown>).action).toBe("hold");
+
+  // A recorded decision clears the chosen option; choose again, then approve it.
+  await expect(page.getByTestId("btn-approve-alternative")).toHaveCount(0);
+  await page.getByTestId("alt-choose").click();
+  await page.getByTestId("btn-approve-alternative").click();
+  await page.getByTestId("decision-submit").click();
+  await expect(page.getByTestId("decision-modal")).toHaveCount(0);
+  expect(posted.decision).toMatchObject({ action: "approve", alternative: ALT });
 });
