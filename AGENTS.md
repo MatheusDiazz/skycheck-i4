@@ -77,6 +77,14 @@ pnpm gen:api                       # regenerate src/api/types.ts from the API's 
 # evals (from repo root)
 uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
 
+# weather model (models lane, from repo root)
+uv run --project services/api python -m models.weather.train      # -> models/artifacts/weather-v1*
+uv run --project services/api python -m models.weather.evaluate   # -> evals/results/weather.json
+
+# demo-day replay pack (data lane, from repo root; see ADR 0003)
+uv run --project services/api python scripts/build_demo_day.py build --tracks <tracks.json.gz>
+SKYCHECK_REPLAY_DATE=2026-06-18 ...   # replays data/fixtures/demo-day/recordings
+
 # history + demo day (models lane)
 uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
 uv run --project services/api python -m models.demo_day.screen [--fixture YYYY-MM-DD]   # from repo root
