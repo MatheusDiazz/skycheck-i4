@@ -19,9 +19,9 @@ html, body, #root { height: 100%; margin: 0; }
 .legend-note { color: #555; max-width: 220px; }
 .map-error { position: absolute; top: 8px; left: 8px; background: #a50026; color: #fff; padding: 4px 8px; border-radius: 4px; z-index: 5; }
 .main { flex: 1; display: flex; min-height: 0; }
-.map-pane { flex: 0 0 65%; position: relative; }
+.map-pane { flex: 1 1 0; min-width: 0; position: relative; }
 .map { position: absolute; inset: 0; }
-.side-pane { flex: 1; border-left: 1px solid #ccc; padding: 8px; }
+.side-pane { flex: 0 0 min(35%, 460px); min-width: 320px; overflow-y: auto; border-left: 1px solid #ccc; padding: 8px; box-sizing: border-box; }
 .color-chip { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 12px; font-weight: 600; border: 2px solid; background: #fff; }
 .color-green { border-color: #009e73; color: #00513c; }
 .color-yellow { border-color: #f0b400; color: #6b4e00; border-style: dashed; }
@@ -41,3 +41,17 @@ html, body, #root { height: 100%; margin: 0; }
 .link { background: none; border: 0; color: #0b5cad; text-decoration: underline; cursor: pointer; padding: 0; font-size: 12px; }
 .seg-detail pre { white-space: pre-wrap; word-break: break-all; background: #f3f3f3; padding: 4px; font-size: 11px; }
 .footer { padding: 4px 16px; font-size: 12px; border-top: 1px solid #ccc; color: #444; }
+.sim-tag { display: inline-block; padding: 0 5px; border: 1px solid #333; background: #222; color: #fff; border-radius: 3px; font-size: 11px; font-weight: 700; }
+.flight-queue h2, .flight-panel h2 { font-size: 15px; margin: 4px 0; }
+.flight-queue ul { list-style: none; margin: 0; padding: 0; }
+.flight-card { margin: 4px 0; }
+.flight-card > button { width: 100%; text-align: left; padding: 6px 8px; border: 1px solid #888; border-radius: 4px; background: #fff; cursor: pointer; font-size: 13px; }
+.flight-card > button[aria-pressed="true"] { border: 2px solid #0b5cad; background: #eef5fc; }
+.flight-card.landed { opacity: 0.55; }
+.fc-head { display: flex; gap: 8px; align-items: center; }
+.strip { display: flex; gap: 3px; margin-top: 4px; }
+.flight-panel { border-top: 2px solid #666; margin-top: 8px; font-size: 13px; }
+.flight-panel header { display: flex; align-items: center; }
+.flight-panel header h2 { flex: 1; }
+.flight-panel ol { padding-left: 18px; }
+.flight-panel li { margin-bottom: 8px; }

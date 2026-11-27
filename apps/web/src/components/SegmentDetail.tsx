@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { CycleResult } from "../api";
+import type { CycleResult, Fact, SegmentStatus } from "../api";
 import { useRaw } from "../hooks/useCycle";
 import { formatLocalTime } from "../lib/feedAge";
 import {
@@ -25,6 +25,34 @@ function RawViewer({ refId }: { refId: string }) {
       {open && q.isError && <span className="err"> raw report unavailable</span>}
       {open && q.data && <pre data-testid="raw-payload">{q.data.payload}</pre>}
     </span>
+  );
+}
+
+export function HitList({ status, facts }: { status: SegmentStatus | null; facts: Fact[] }) {
+  if ((status?.hits ?? []).length === 0) return <p className="muted">None.</p>;
+  return (
+    <ul data-testid="hits">
+      {status?.hits?.map((h, i) => {
+        const badge = sourceBadge(h.threshold_source);
+        const refs = rawRefsForHit(h, facts);
+        return (
+          <li key={`${h.rule_id}-${i}`}>
+            <span className={`color-chip color-${h.color}`}>
+              {COLOR_ICON[h.color]} {h.rule_id}
+            </span>{" "}
+            {h.message}
+            <div className="muted">
+              observed {formatValue(h.observed)} · threshold {formatValue(h.threshold)} · source{" "}
+              {h.threshold_source}
+              {badge && <span className="badge">{badge}</span>}
+            </div>
+            {refs.map((r) => (
+              <RawViewer key={r} refId={r} />
+            ))}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -79,32 +107,7 @@ export function SegmentDetail({
       )}
 
       <h3>Rules that fired</h3>
-      {(v.status?.hits ?? []).length === 0 ? (
-        <p className="muted">None.</p>
-      ) : (
-        <ul data-testid="hits">
-          {v.status?.hits?.map((h, i) => {
-            const badge = sourceBadge(h.threshold_source);
-            const refs = rawRefsForHit(h, facts);
-            return (
-              <li key={`${h.rule_id}-${i}`}>
-                <span className={`color-chip color-${h.color}`}>
-                  {COLOR_ICON[h.color]} {h.rule_id}
-                </span>{" "}
-                {h.message}
-                <div className="muted">
-                  observed {formatValue(h.observed)} · threshold {formatValue(h.threshold)} · source{" "}
-                  {h.threshold_source}
-                  {badge && <span className="badge">{badge}</span>}
-                </div>
-                {refs.map((r) => (
-                  <RawViewer key={r} refId={r} />
-                ))}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <HitList status={v.status} facts={facts} />
 
       {v.status && noForecast(v.status) && (
         <p className="muted" data-testid="no-forecast">

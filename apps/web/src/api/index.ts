@@ -13,6 +13,7 @@ export type DecisionSnapshot = components["schemas"]["DecisionSnapshot"];
 export type Fact = S["Fact"];
 export type FeedStatus = S["FeedStatus"];
 export type Flight = S["Flight"];
+export type FlightDetail = S["FlightDetail"];
 export type FlightSegmentTiming = S["FlightSegmentTiming"];
 export type Health = S["Health"];
 export type PirepExtraction = S["PirepExtraction"];
@@ -59,4 +60,10 @@ export async function fetchHealth(): Promise<Health> {
   const res = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`health: HTTP ${res.status}`);
   return (await res.json()) as Health;
+}
+
+export async function fetchFlights(): Promise<FlightDetail[]> {
+  const data = await getJson<unknown>("/flights");
+  if (!Array.isArray(data)) throw new ApiError(502, "/flights: not a list");
+  return data as FlightDetail[];
 }
