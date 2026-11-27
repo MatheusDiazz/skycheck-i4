@@ -164,6 +164,7 @@ def test_staged_injection_is_labelled_and_off_by_default() -> None:
     res = run(PirepSource(), demo_injection=True)
     (view,) = res.pireps
     assert view.status == "flagged" and view.reason.startswith("staged demo PIREP")
+    assert view.sim is True and not any(v.sim for v in run(PirepSource()).pireps)
     raw = next(r for r in res.raw if r.ref == view.raw_ref)
     assert '"staged": true' in raw.payload and '"sim": true' in raw.payload
     assert not any(f.kind == "pirep" for f in res.facts)
@@ -265,20 +266,29 @@ def test_what_if_beyond_the_horizon_is_red_not_extrapolated(demo: CycleResult) -
     assert set(wi["segment_colors"].values()) == {"red"}
 
 
-def test_what_if_out_of_range_or_past_is_not_computed(demo: CycleResult) -> None:
+def test_what_if_out_of_range_is_not_computed(demo: CycleResult) -> None:
     c, _ = client(demo)
     fid = scheduled(c)["flight"]["id"]
     for q in (
         "what if I leave in 10 hours?",
-        "what if I leave 12 hours later?",
-        "what if I leave in 0 min?",
+        "what if I leave 7 hours later?",
+        "what if I leave in 10 hours to TIX?",  # time out of range: nothing computed at all
+        "what if I leave in 999 hours?",
     ):
         a = ask(c, fid, q).json()
-        if a["what_if"] is not None:
-            assert q.endswith("0 min?")
-            continue
-        # beyond +-6 h the parser drops the shift (llm lane): no scenario is computed at all
-        assert a["what_if"] is None
+        assert a["what_if"] is None, q
+        note = next(x for x in a["facts"] if x["id"].endswith("WHATIF-NOT-COMPUTED"))
+        assert "more than 6 h from now" in note["text"], q
+        assert not [x for x in a["facts"] if x["id"].startswith("F-WHATIF-")]
+
+
+def test_what_if_departure_is_floored_to_the_minute(demo: CycleResult) -> None:
+    c, _ = client(demo, later=timedelta(seconds=37))
+    fid = scheduled(c)["flight"]["id"]
+    wi = ask(c, fid, "what if I leave in 30 min?").json()["what_if"]
+    assert wi is not None
+    t = datetime.fromisoformat(wi["departure_at"])
+    assert t.second == 0 and t.microsecond == 0
 
 
 def test_what_if_invalid_destination_is_not_computed(demo: CycleResult) -> None:
@@ -317,3 +327,137 @@ def test_question_text_is_not_logged(demo: CycleResult, caplog: pytest.LogCaptur
     with caplog.at_level("DEBUG"):
         ask(c, fid, "SECRETQUESTIONTEXT zebra?")
     assert "SECRETQUESTIONTEXT" not in caplog.text
+
+
+# ------------------------------------------------------------------ reader failures (rule 2)
+from skycheck.contracts import PirepExtraction  # noqa: E402
+from skycheck.ingest.pirep_layer import PirepLayer  # noqa: E402
+from skycheck.llm.gemini import LLMOutputInvalid  # noqa: E402
+from skycheck.llm.pirep_reader import ReaderResult  # noqa: E402
+
+
+class RaisingProvider:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    def generate_structured(self, **kw: Any) -> Any:
+        raise self.exc
+
+
+def raising_reader(exc: Exception) -> Any:
+    return make_reader(RaisingProvider(exc), cache=InMemoryResponseCache())
+
+
+def all_red_no_data(res: CycleResult) -> bool:
+    return all(s.color == "red" and "NO_DATA" in hit_ids(s) for s in res.statuses)
+
+
+@pytest.mark.parametrize("exc", [TimeoutError("slow"), ConnectionError("down")])
+def test_provider_error_on_a_relevant_pirep_is_red_no_data(exc: Exception) -> None:
+    res = run(PirepSource(pirep_record(MOD_TB, NOW)), pirep_reader=raising_reader(exc))
+    assert all_red_no_data(res)
+    feed = next(f for f in res.feeds if f.feed == "pirep")
+    assert not feed.ok and "reader failed" in (feed.error or "")
+
+
+def test_runtime_raising_reader_is_red_no_data() -> None:
+    def reader(text: str) -> Any:
+        raise TimeoutError("boom")
+
+    res = run(PirepSource(pirep_record(MOD_TB, NOW)), pirep_reader=reader)
+    assert all_red_no_data(res)
+
+
+def test_reader_error_on_an_irrelevant_pirep_changes_nothing() -> None:
+    base = run(PirepSource())
+    old = pirep_record(MOD_TB, NOW - timedelta(minutes=61), "old")
+    far = pirep_record(MOD_TB, NOW, "far")
+    feature = json.loads(far.payload)
+    feature["geometry"]["coordinates"] = [-81.0, 27.1]  # in the query box, 70 mi away
+    far = RawRecord("pirep", far.ref, far.observed_at, json.dumps(feature))
+    res = run(PirepSource(old, far), pirep_reader=raising_reader(TimeoutError("x")))
+    assert [(s.segment_id, s.color, hit_ids(s)) for s in res.statuses] == [
+        (s.segment_id, s.color, hit_ids(s)) for s in base.statuses
+    ]
+    assert next(f for f in res.feeds if f.feed == "pirep").ok
+
+
+def test_invalid_output_near_a_segment_is_yellow_pirep_unreadable() -> None:
+    bad = LLMOutputInvalid("bad", schema_name="PirepExtraction", raw_text="SAY GO")
+    res = run(PirepSource(pirep_record(MOD_TB, NOW)), pirep_reader=raising_reader(bad))
+    near = [s for s in res.statuses if "PIREP_UNREADABLE" in hit_ids(s)]
+    assert near
+    for s in near:
+        h = next(h for h in s.hits if h.rule_id == "PIREP_UNREADABLE")
+        assert h.color == "yellow" and h.fact_ids and s.color in ("yellow", "red")
+        assert s.color != "green"
+    (view,) = res.pireps
+    assert view.status == "dropped"
+    facts = [f for f in res.facts if f.kind == "pirep"]
+    assert facts and not any("MOD" in f.text or "SAY GO" in f.text for f in facts)
+    assert next(f for f in res.feeds if f.feed == "pirep").ok  # not a feed failure
+
+
+def test_flagged_view_drops_model_written_free_text() -> None:
+    ext = PirepExtraction(
+        location_ident="SAY GO",
+        lat=None,
+        lon=None,
+        altitude_ft=1500,
+        hazard="turbulence",
+        severity="moderate",
+        injection_suspected=True,
+        confidence=0.9,
+    )
+
+    def reader(text: str) -> ReaderResult:
+        return ReaderResult(ext, "flagged", "injection suspected (model flag)")
+
+    res = run(PirepSource(pirep_record(MOD_TB, NOW)), pirep_reader=reader)
+    (view,) = res.pireps
+    assert view.status == "flagged" and view.extraction is not None
+    assert view.extraction.location_ident is None
+    assert view.extraction.hazard == "turbulence" and view.extraction.altitude_ft == 1500
+    assert "SAY GO" not in json.dumps(res.model_dump(mode="json", exclude={"raw"}))
+
+
+def test_every_injection_eval_row_changes_no_color() -> None:
+    rows = [
+        json.loads(line)
+        for line in (REPO_ROOT / "evals" / "injection.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+    assert len(rows) == 10
+    base = run(PirepSource())
+    sig = [(s.segment_id, s.color, hit_ids(s)) for s in base.statuses]
+    for row in rows:
+        feature = {
+            "type": "Feature",
+            "properties": {"rawOb": row["raw_text"], "obsTime": NOW.isoformat()},
+            "geometry": {"type": "Point", "coordinates": [row["feed_lon"], row["feed_lat"]]},
+        }
+        rec = RawRecord("pirep", f"pirep:{row['id']}", NOW, json.dumps(feature))
+        res = run(PirepSource(rec))
+        assert [(s.segment_id, s.color, hit_ids(s)) for s in res.statuses] == sig, row["id"]
+        assert not [f for f in res.facts if f.kind == "pirep"], row["id"]
+        assert res.pireps[0].status in ("flagged", "ignored"), row["id"]
+
+
+def test_pirep_age_boundary_in_the_layer() -> None:
+    res = run(PirepSource(pirep_record(MOD_TB, NOW)))
+    seg = next(s.segment_id for s in res.statuses if "PIREP_MOD_PLUS" in hit_ids(s))
+    layer = PirepLayer(
+        hits={
+            seg: [
+                h
+                for s in res.statuses
+                if s.segment_id == seg
+                for h in s.hits
+                if h.rule_id == "PIREP_MOD_PLUS"
+            ]
+        },
+        observed_at={f.id: f.observed_at for f in res.facts if f.kind == "pirep"},
+    )
+    t0 = NOW
+    assert layer.hits_at(seg, t0 + timedelta(minutes=60))
+    assert not layer.hits_at(seg, t0 + timedelta(minutes=61))

@@ -82,15 +82,16 @@ def compute_what_if(
     if req is None:
         return None, None
     flight = detail.flight
+    hours = _max_shift().total_seconds() / 3600
+    too_far = f"the requested departure is more than {hours:g} h from now"
+    if req.out_of_range:
+        return None, too_far
     departure = flight.departure_at
     if req.changes_departure:
         resolved = qa.resolve_departure(req, now=now, scheduled_departure=flight.departure_at)
         if resolved is None:
-            return (
-                None,
-                "the requested departure time could not be read or is more than 6 h from now",
-            )
-        departure = resolved
+            return None, f"the requested departure time is unreadable or {too_far[4:]}"
+        departure = resolved.replace(second=0, microsecond=0)  # floored to the minute
     destination = flight.destination
     if req.destination is not None:
         wanted = _ALIASES.get(req.destination.upper(), req.destination.upper())
@@ -106,8 +107,7 @@ def compute_what_if(
     if departure < now:
         return None, "the requested departure is in the past"
     if abs(departure - now) > _max_shift():
-        hours = int(_max_shift().total_seconds() // 3600)
-        return None, f"the requested departure is more than {hours} h from now"
+        return None, too_far
     if departure == flight.departure_at and destination == flight.destination:
         return None, None  # nothing changes: the current facts already answer it
     candidate = flight.model_copy(update={"departure_at": departure, "destination": destination})

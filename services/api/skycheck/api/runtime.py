@@ -233,6 +233,7 @@ class WorkerRuntime:
             data_dir=self.settings.data_dir,
             wall_clock=self.wall_clock,
             pirep_reader=reader,
+            demo_injection=(self.active or self.settings).skycheck_demo_injection,
         )
         LOG.info(
             "cycle %s llm_calls=%s", result.cycle_id, counter.calls if counter is not None else 0

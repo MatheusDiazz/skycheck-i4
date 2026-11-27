@@ -416,9 +416,11 @@ def test_ordinary_whitespace_is_fine() -> None:
 
 
 def test_what_if_bounded_to_six_hours() -> None:
-    assert Q.parse_what_if("what if we leave in 999 hours") is None
-    assert Q.parse_what_if("+400 min") is None
-    assert Q.parse_what_if("in 999 hours to TIX") == Q.WhatIfRequest(destination="TIX")
+    assert Q.parse_what_if("what if we leave in 999 hours") == Q.WhatIfRequest(out_of_range=True)
+    assert Q.parse_what_if("+400 min") == Q.WhatIfRequest(out_of_range=True)
+    assert Q.parse_what_if("in 999 hours to TIX") == Q.WhatIfRequest(
+        destination="TIX", out_of_range=True
+    )
     k = {"now": NOW, "scheduled_departure": DEP}
     late = Q.WhatIfRequest(offset_min=340, offset_from="departure")
     assert Q.resolve_departure(late, **k) is None
