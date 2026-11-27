@@ -155,16 +155,38 @@ if [[ "$WITH_SQL" == "1" ]]; then
     [[ -n "$(gcloud sql users list --instance="$SQL_INSTANCE" --project="$GCP_PROJECT" \
       --filter='name=skycheck' --format='value(name)' 2>/dev/null)" ]]
   }
-  if [[ "$DRY_RUN" != "1" ]] && sql_user_exists; then
-    say "sql user skycheck exists"
+  # Update the password of an existing user (users.update = PUT ...users?name=NAME); same stdin trick.
+  set_sql_password() { # name password
+    printf '+ curl -K - PUT sqladmin v1 projects/%s/instances/%s/users?name=%s  (token + password via stdin, not shown)\n' \
+      "$GCP_PROJECT" "$SQL_INSTANCE" "$1"
+    if [[ "$DRY_RUN" == "1" ]]; then return 0; fi
+    local token
+    token="$(gcloud auth print-access-token)"
+    printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"name\\":\\"%s\\",\\"password\\":\\"%s\\"}"\n' \
+      "$token" "$1" "$2" |
+      curl --fail-with-body -sS -X PUT -K - \
+        "https://sqladmin.googleapis.com/v1/projects/${GCP_PROJECT}/instances/${SQL_INSTANCE}/users?name=$1" >/dev/null
+  }
+  # The SQL user and the database-url secret must always agree, in both directions:
+  #   user + secret both exist -> nothing to do (re-running never rotates a working password)
+  #   user missing             -> create it, then write a new secret version with that password
+  #   user exists, no secret   -> RESET its password (the old one is unknown), then write the secret
+  # Deployed services pin the secret version, so after a new version re-run deploy.sh.
+  USER_EXISTS=0
+  if [[ "$DRY_RUN" != "1" ]] && sql_user_exists; then USER_EXISTS=1; fi
+  if [[ "$USER_EXISTS" == "1" && -n "$(secret_latest_version database-url)" ]]; then
+    say "sql user skycheck and secret database-url exist and are assumed in sync"
   else
     DB_PASSWORD="$(openssl rand -hex 16)"
-    create_sql_user skycheck "$DB_PASSWORD"
-    if [[ "$DRY_RUN" == "1" || -z "$(secret_latest_version database-url)" ]]; then
-      # Assumption (confirm with the store lane): SQLAlchemy URL used with cloud-sql-python-connector.
-      DB_URL="postgresql+pg8000://skycheck:${DB_PASSWORD}@/skycheck"
-      add_secret_version database-url "$DB_URL"
+    if [[ "$USER_EXISTS" == "1" ]]; then
+      say "sql user exists but secret database-url does not: resetting the password to match"
+      set_sql_password skycheck "$DB_PASSWORD"
+    else
+      create_sql_user skycheck "$DB_PASSWORD"
     fi
+    # SQLAlchemy URL; with CLOUDSQL_INSTANCE set, store/db.py opens it via cloud-sql-python-connector.
+    DB_URL="postgresql+pg8000://skycheck:${DB_PASSWORD}@/skycheck"
+    add_secret_version database-url "$DB_URL"
   fi
 else
   say "-- Cloud SQL skipped (pass --with-sql to create $SQL_INSTANCE; the app falls back to SQLite)"

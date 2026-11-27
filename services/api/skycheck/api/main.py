@@ -12,23 +12,35 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
+from skycheck.api.decisions import BriefingWriter, DecisionService, _make_briefing
+from skycheck.api.roster import DEMO_ROSTER, Roster
 from skycheck.clock import Clock, SystemClock
 from skycheck.config import Settings, get_settings
 from skycheck.contracts import (
+    Alert,
+    BriefingView,
     CycleResult,
     CycleSummary,
+    Decision,
+    DecisionRequest,
     FeedName,
     FeedStatus,
     FlightDetail,
     Health,
     RawRecordOut,
+    RosterUser,
+    SeenRequest,
     SwitchState,
 )
 from skycheck.cycle import reage, reage_result, summarize
 from skycheck.ingest.source import Source
+from skycheck.llm.gemini import LLMProvider, get_provider
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
+from skycheck.store.repo import Repository
 
 LOG = logging.getLogger(__name__)
 
@@ -69,14 +81,28 @@ def create_app(
     store: CycleStore | None = None,
     source: Source | None = None,
     wall_clock: Clock | None = None,
+    repo: Repository | None = None,
+    provider: LLMProvider | None = None,
+    briefing_writer: BriefingWriter = _make_briefing,
+    roster: Roster | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     worker = settings.skycheck_role == "worker"
     runtime = None
+    repo_holder: list[Repository] = [repo] if repo is not None else []
+
+    def get_repo() -> Repository:
+        """The shared DB, opened on first use (so offline tests and the worker boot cheaply)."""
+        if not repo_holder:
+            repo_holder.append(Repository.from_settings(settings))
+        return repo_holder[0]
+
     if worker:
         from skycheck.api.runtime import WorkerRuntime
 
-        runtime = WorkerRuntime.from_settings(settings, clock, source, store, wall_clock)
+        runtime = WorkerRuntime.from_settings(
+            settings, clock, source, store, wall_clock, repo_factory=get_repo
+        )
         store = runtime.store
         clock = runtime.clock
     else:
@@ -102,6 +128,11 @@ def create_app(
     app = FastAPI(
         title="SkyCheck I-4", version="0.1.0", description=PROTOTYPE_NOTICE, lifespan=lifespan
     )
+
+    @app.exception_handler(SQLAlchemyError)
+    async def db_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:
+        LOG.error("database error: %s", type(exc).__name__)  # no SQL/params in logs
+        return JSONResponse({"detail": "database unavailable"}, status_code=503)
 
     def health() -> Health:
         return Health(
@@ -131,16 +162,42 @@ def create_app(
             # instead of freezing the last colors on screen (ADR 0002).
             return reage_result(latest_or_503(), clock.now())
 
+        service = DecisionService(
+            repo_factory=get_repo,
+            latest=latest_or_503,
+            clock=clock,
+            roster=roster or Roster(),
+            provider_factory=lambda: provider or get_provider(settings),
+            briefing_writer=briefing_writer,
+        )
+
         def flights() -> list[FlightDetail]:
-            """The SIM day's flights in departure order (landed ones flagged), re-aged."""
-            res = reage_result(latest_or_503(), clock.now())
-            return sorted(res.flights, key=lambda d: (d.flight.departure_at, d.flight.id))
+            """The SIM day's flights in departure order, re-aged, with decisions overlaid."""
+            return service.flights()[1]
 
         def flight(flight_id: str) -> FlightDetail:
-            for d in flights():
+            for d in service.flights()[1]:
                 if d.flight.id == flight_id:
                     return d
             raise HTTPException(404, detail=f"unknown flight {flight_id!r}")
+
+        def briefing(flight_id: str) -> BriefingView:
+            return service.briefing_view(flight_id)
+
+        def decide(flight_id: str, body: DecisionRequest) -> Decision:
+            return service.decide(flight_id, body)
+
+        def decisions() -> list[Decision]:
+            return service.decisions()
+
+        def alerts() -> list[Alert]:
+            return service.alerts()
+
+        def alert_seen(alert_id: str, body: SeenRequest) -> Alert:
+            return service.mark_seen(alert_id, body)
+
+        def roster_list() -> list[RosterUser]:
+            return list((roster or Roster(DEMO_ROSTER)).users)
 
         def raw_record(ref: str) -> RawRecordOut:
             """The original record behind a fact (evidence), from the latest cycle."""
@@ -177,6 +234,22 @@ def create_app(
         )
         public.add_api_route(
             "/flights/{flight_id}", flight, methods=["GET"], response_model=FlightDetail
+        )
+        public.add_api_route(
+            "/flights/{flight_id}/briefing", briefing, methods=["GET"], response_model=BriefingView
+        )
+        public.add_api_route(
+            "/flights/{flight_id}/decisions", decide, methods=["POST"], response_model=Decision
+        )
+        public.add_api_route(
+            "/decisions", decisions, methods=["GET"], response_model=list[Decision]
+        )
+        public.add_api_route("/alerts", alerts, methods=["GET"], response_model=list[Alert])
+        public.add_api_route(
+            "/alerts/{alert_id}/seen", alert_seen, methods=["POST"], response_model=Alert
+        )
+        public.add_api_route(
+            "/roster", roster_list, methods=["GET"], response_model=list[RosterUser]
         )
         public.add_api_route(
             "/raw/{ref:path}", raw_record, methods=["GET"], response_model=RawRecordOut

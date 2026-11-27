@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alerts */
+        get: operations["alerts_api_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Alert Seen */
+        post: operations["alert_seen_api_alerts__alert_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/corridor": {
         parameters: {
             query?: never;
@@ -21,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Decisions */
+        get: operations["decisions_api_decisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flights": {
         parameters: {
             query?: never;
@@ -30,7 +81,7 @@ export interface paths {
         };
         /**
          * Flights
-         * @description The SIM day's flights in departure order (landed ones flagged), re-aged.
+         * @description The SIM day's flights in departure order, re-aged, with decisions overlaid.
          */
         get: operations["flights_api_flights_get"];
         put?: never;
@@ -52,6 +103,40 @@ export interface paths {
         get: operations["flight_api_flights__flight_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flights/{flight_id}/briefing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Briefing */
+        get: operations["briefing_api_flights__flight_id__briefing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flights/{flight_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_flights__flight_id__decisions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -129,6 +214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Roster List */
+        get: operations["roster_list_api_roster_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -142,11 +244,8 @@ export interface components {
             created_at: string;
             /** Fact Ids */
             fact_ids?: string[];
-            /**
-             * Flight Id
-             * @default null
-             */
-            flight_id: string | null;
+            /** Flight Id */
+            flight_id?: string | null;
             /** Id */
             id: string;
             /**
@@ -156,21 +255,12 @@ export interface components {
             kind: "traffic" | "weather_change" | "feed_stale" | "hold_cleared";
             /** Message */
             message: string;
-            /**
-             * Seen At
-             * @default null
-             */
-            seen_at: string | null;
-            /**
-             * Seen By
-             * @default null
-             */
-            seen_by: string | null;
-            /**
-             * Segment Id
-             * @default null
-             */
-            segment_id: string | null;
+            /** Seen At */
+            seen_at?: string | null;
+            /** Seen By */
+            seen_by?: string | null;
+            /** Segment Id */
+            segment_id?: string | null;
             /**
              * Sim
              * @description True when the alert concerns a SIM aircraft or flight
@@ -196,11 +286,8 @@ export interface components {
              * @description True -> UI shows the fact list, not the sentences
              */
             fallback: boolean;
-            /**
-             * Fallback Reason
-             * @default null
-             */
-            fallback_reason: string | null;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
             /** Flight Id */
             flight_id: string;
             /**
@@ -371,28 +458,15 @@ export interface components {
              * @enum {string}
              */
             action: "approve" | "hold" | "override_approve";
-            /** @default null */
-            alternative: components["schemas"]["AlternativeChoice"] | null;
-            /**
-             * Confirmed By
-             * @default null
-             */
-            confirmed_by: string | null;
-            /**
-             * Confirmed By Role
-             * @default null
-             */
-            confirmed_by_role: "supervisor" | null;
-            /**
-             * Hold Reason Code
-             * @default null
-             */
-            hold_reason_code: ("weather_at_eta" | "no_data" | "traffic" | "aircraft_or_crew" | "vertiport" | "other") | null;
-            /**
-             * Reason
-             * @default null
-             */
-            reason: string | null;
+            alternative?: components["schemas"]["AlternativeChoice"] | null;
+            /** Confirmed By */
+            confirmed_by?: string | null;
+            /** Confirmed By Role */
+            confirmed_by_role?: "supervisor" | null;
+            /** Hold Reason Code */
+            hold_reason_code?: ("weather_at_eta" | "no_data" | "traffic" | "aircraft_or_crew" | "vertiport" | "other") | null;
+            /** Reason */
+            reason?: string | null;
             /**
              * Role
              * @enum {string}
@@ -945,6 +1019,61 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    alerts_api_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alert"][];
+                };
+            };
+        };
+    };
+    alert_seen_api_alerts__alert_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alert"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     corridor_api_corridor_get: {
         parameters: {
             query?: never;
@@ -961,6 +1090,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CycleResult"];
+                };
+            };
+        };
+    };
+    decisions_api_decisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"][];
                 };
             };
         };
@@ -1003,6 +1152,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FlightDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    briefing_api_flights__flight_id__briefing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefingView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_flights__flight_id__decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"];
                 };
             };
             /** @description Validation Error */
@@ -1116,6 +1331,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    roster_list_api_roster_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterUser"][];
                 };
             };
         };
