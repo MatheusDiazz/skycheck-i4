@@ -334,3 +334,53 @@ def test_traffic_down_is_red_and_has_no_tracks_from_the_feed() -> None:
     assert {s.traffic_color for s in res.statuses} == {"red"}
     assert all(t.sim for t in res.traffic)  # SIM taxis only; never a drawn "empty sky"
     assert not [a for a in compute_alerts(None, res, {}, {}) if a.kind == "traffic"]
+
+
+# ------------------------------------------------------------------ safety review (M6/M7)
+def _run_demo() -> CycleResult:
+    src = ReplaySource(PACK, data_dir=DATA)
+    return run_cycle(
+        src, FixedClock(AT), data_dir=DATA, source_kind="replay", replay_date="2026-06-18"
+    )
+
+
+def _all_traffic_red(res: CycleResult) -> None:
+    assert {s.traffic_color for s in res.statuses} == {"red"}
+    assert all(any(h.rule_id == "NO_DATA" for h in s.hits) for s in res.statuses)
+    assert {d.flight.status for d in res.flights} <= {"red"}
+
+
+def test_track_building_failure_is_red_not_an_empty_sky(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_a: object, **_k: object) -> object:
+        raise OSError("listing failed")
+
+    monkeypatch.setattr(ReplaySource, "traffic_history", boom)
+    _all_traffic_red(_run_demo())
+
+
+def test_conflict_check_failure_is_red(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cyc
+
+    def boom(*_a: object, **_k: object) -> object:
+        raise RuntimeError("bad geometry")
+
+    monkeypatch.setattr(cyc.conflict, "check_conflicts", boom)
+    _all_traffic_red(_run_demo())
+
+
+def test_reaged_traffic_in_the_gap_band_turns_yellow(demo: CycleResult) -> None:
+    from skycheck.cycle import reage_result
+
+    fs = next(f for f in demo.feeds if f.feed == "traffic")
+    assert fs.ok and fs.last_success_at is not None
+    age0 = (demo.valid_at - fs.last_success_at).total_seconds()
+    wall = demo.written_at + timedelta(seconds=th.TRAFFIC_GAP_AGE.value + 60 - age0)
+    out = reage_result(demo, wall)
+    for s in out.statuses:
+        assert s.traffic_color in ("yellow", "red")
+        assert any(h.rule_id in ("TRAFFIC_COVERAGE_GAP", "TRAFFIC_IN_ZONE") for h in s.hits) or (
+            s.traffic_color == "red"
+        )
+    assert any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for s in out.statuses for h in s.hits), (
+        "a snapshot past TRAFFIC_GAP_AGE must show the coverage gap"
+    )

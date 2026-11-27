@@ -646,7 +646,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
         ]
         add_fact(subject, msg, values)
     horizons = _age_horizons(result, infos, replaced)
-    if traffic_aged is not None:  # traffic older than TRAFFIC_MAX_AGE now: red NO_DATA (rule 2)
+    if traffic_aged is not None:  # traffic older now: yellow gap or red NO_DATA (rule 2)
         hit, msg, values = traffic_aged
         statuses = [_with_traffic_red(x, hit) for x in statuses]
         horizons = [
@@ -736,8 +736,20 @@ def _traffic_aged_hit(
     if fs is None or not fs.ok or fs.last_success_at is None:
         return None  # the cycle itself already made traffic red (traffic_down_hits)
     age = (result.valid_at - fs.last_success_at).total_seconds() + max(0.0, since_written)
-    if age <= th.feed_max_age_s("traffic"):
+    if age <= th.TRAFFIC_GAP_AGE.value:
         return None
+    if age <= th.feed_max_age_s("traffic"):  # partial gap now: yellow (rule 2), like the cycle
+        msg = f"gap in traffic coverage: newest snapshot {round(age)} s old"
+        gap = RuleHit(
+            rule_id="TRAFFIC_COVERAGE_GAP",
+            color="yellow",
+            message=msg,
+            observed=round(age),
+            threshold=th.TRAFFIC_GAP_AGE.value,
+            threshold_source=th.TRAFFIC_GAP_AGE.source,
+            fact_ids=[fact_ids.freshness("traffic", result.valid_at)],
+        )
+        return gap, msg, {"age_s": round(age)}
     mins = round(age / 60)
     msg = f"traffic data too old ({mins} min old)"
     hit = RuleHit(
@@ -753,9 +765,14 @@ def _traffic_aged_hit(
 
 
 def _with_traffic_red(st: SegmentStatus, hit: RuleHit) -> SegmentStatus:
-    if any(h.rule_id == "NO_DATA" and h.fact_ids == hit.fact_ids for h in st.hits):
+    """Add a re-aged traffic hit (red NO_DATA or yellow gap). It can only raise (rule 3)."""
+    if any(h.rule_id == hit.rule_id and h.fact_ids == hit.fact_ids for h in st.hits):
         return st
-    upd = {"hits": [*st.hits, hit], "traffic_color": "red", "color": "red"}
+    upd = {
+        "hits": [*st.hits, hit],
+        "traffic_color": worst(st.traffic_color, hit.color),
+        "color": worst(st.color, hit.color),
+    }
     return SegmentStatus.model_validate(st.model_copy(update=upd).model_dump())
 
 
@@ -1008,8 +1025,9 @@ def _traffic_layer(
     predictor: Predictor | None = None
     try:
         lines = load_segment_lines(data_dir)
-    except Exception:
+    except Exception as exc:
         LOG.exception("segment lines unavailable for the traffic layer")
+        error = f"segment lines unavailable: {type(exc).__name__}"
     if result.ok:
         try:
             predictor = trajectory_predictor(get_settings().trajectory_model_path)
@@ -1031,8 +1049,9 @@ def _traffic_layer(
                 lines=lines,
             )
             label = traffic_label(source_kind, hist.origin_url, result.fetched_at)
-        except Exception:
+        except Exception as exc:  # unknown traffic is red, never "no aircraft" (rule 2)
             LOG.exception("traffic tracks failed")
+            error = f"traffic tracks failed: {type(exc).__name__}"
     try:
         corridor = load_corridor(data_dir)
         planned = build_schedule(sim_day(now).isoformat(), corridor)
