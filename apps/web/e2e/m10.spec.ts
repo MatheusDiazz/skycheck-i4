@@ -117,7 +117,7 @@ const briefingView = (id: string) => ({
 
 const isLocal = (url: string) => /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|data:|blob:)/.test(url);
 
-async function setup(page: Page, opts: { feeds?: unknown[]; offline?: boolean } = {}) {
+async function setup(page: Page, opts: { feeds?: unknown[]; offline?: boolean; flights?: unknown[] } = {}) {
   const external: string[] = [];
   page.on("request", (r) => {
     if (!isLocal(r.url())) external.push(r.url());
@@ -134,7 +134,7 @@ async function setup(page: Page, opts: { feeds?: unknown[]; offline?: boolean } 
   await page.route("**/api/freshness", (r) => r.fulfill({ json: opts.feeds ?? mkFeeds() }));
   await page.route("**/api/replay", (r) => r.fulfill({ json: replayState }));
   await page.route("**/api/corridor", (r) => r.fulfill({ json: cycle }));
-  await page.route("**/api/flights", (r) => r.fulfill({ json: flights }));
+  await page.route("**/api/flights", (r) => r.fulfill({ json: opts.flights ?? flights }));
   await page.route("**/api/roster", (r) => r.fulfill({ json: [{ name: "Dana", role: "dispatcher" }] }));
   await page.route("**/api/alerts", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/decisions", (r) => r.fulfill({ json: [] }));
@@ -255,4 +255,45 @@ test("offline mode (?offline=1) makes no external request at all", async ({ page
   await expect(page.getByTestId("corridor-map")).toHaveAttribute("data-ready", "true");
   await expect(page.getByTestId("flight-card")).toHaveCount(8);
   expect(external).toEqual([]);
+});
+
+test("a flight approved for an alternative says so on the card, the panel and the decision log", async ({ page }) => {
+  const alt = {
+    departure_at: iso(75),
+    destination: "MCO",
+    route_id: "ORL-TPA",
+    status: "yellow",
+    decision_id: "d-alt",
+    timings: [{ segment_id: "ISM-MCO", enter_at: iso(80), exit_at: iso(90) }],
+    segment_colors: { "ISM-MCO": "yellow" },
+  };
+  const approved = { ...mkFlight("SIM-101", "red"), state: "approved", approved_alternative: alt };
+  const list = [{ flight: approved, statuses_at_eta: [mkStatus("red")], facts: [] }];
+  await setup(page, { flights: list });
+  await page.route("**/api/decisions", (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: "d-alt",
+          flight_id: "SIM-101",
+          request: { action: "approve", user: "Dana", role: "dispatcher", reason: null },
+          created_at: iso(-1),
+          snapshot: { ...briefingView("SIM-101").snapshot, flight: approved },
+          snapshot_sha256: "a".repeat(64),
+        },
+      ],
+    }),
+  );
+  await page.goto("/");
+  const c = card(page, "SIM-101");
+  await expect(c.getByTestId("approved-alt")).toContainText("approved for alternative");
+  await expect(c.getByTestId("approved-alt")).toContainText("to MCO");
+  await expect(c.getByTestId("flight-chip")).toContainText("CAUTION");
+  await expect(c).not.toContainText("scheduled");
+  await c.getByRole("button").click();
+  await expect(page.getByTestId("panel-approved-alt")).toContainText("to MCO");
+  await expect(page.getByTestId("eta-row")).toContainText("ISM-MCO");
+  await expect(page.getByTestId("eta-row")).toContainText("CAUTION");
+  await page.getByTestId("tab-log").click();
+  await expect(page.getByTestId("decision-alt")).toContainText("approved for alternative");
 });

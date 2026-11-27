@@ -1,7 +1,7 @@
 import type { FlightDetail } from "../api";
 import { formatLocalTime } from "../lib/feedAge";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
-import { etaRows, orderQueue, routeLabel } from "../lib/flightView";
+import { approvedAlt, approvedAltText, etaRows, orderQueue, routeLabel } from "../lib/flightView";
 import { useUi } from "../store/ui";
 
 export function FlightCard({ detail, lost = false }: { detail: FlightDetail; lost?: boolean }) {
@@ -9,6 +9,7 @@ export function FlightCard({ detail, lost = false }: { detail: FlightDetail; los
   const select = useUi((s) => s.selectFlight);
   const f = detail.flight;
   const label = routeLabel(f);
+  const alt = approvedAlt(f);
   return (
     <li className={`flight-card${f.state === "landed" ? " landed" : ""}`} data-testid="flight-card">
       <button
@@ -24,13 +25,20 @@ export function FlightCard({ detail, lost = false }: { detail: FlightDetail; los
               SIM
             </span>
           )}
-          <span className={`color-chip color-${f.status}`} data-testid="flight-chip">
-            <span aria-hidden="true">{COLOR_ICON[f.status]} </span>
-            {lost ? "NO DATA" : COLOR_LABEL[f.status]}
+          <span className={`color-chip color-${alt?.status ?? f.status}`} data-testid="flight-chip">
+            <span aria-hidden="true">{COLOR_ICON[alt?.status ?? f.status]} </span>
+            {lost ? "NO DATA" : COLOR_LABEL[alt?.status ?? f.status]}
           </span>
         </div>
         <div>
-          {label} · departs {formatLocalTime(f.departure_at)} · {f.state}
+          {label} ·{" "}
+          {alt ? (
+            <span data-testid="approved-alt">{approvedAltText(alt)}</span>
+          ) : (
+            <>
+              departs {formatLocalTime(f.departure_at)} · {f.state}
+            </>
+          )}
         </div>
         <div className="strip" aria-label="Segment colors at ETA">
           {etaRows(detail).map((r) => (

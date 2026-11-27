@@ -5,11 +5,13 @@ import { shortSha } from "../lib/decisionView";
 import { HOLD_LABELS } from "../lib/decisionView";
 import { formatLocalTime } from "../lib/feedAge";
 import { SourcesInUse } from "./ThresholdSource";
+import { approvedAltText, decisionAlt } from "../lib/flightView";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 
 export function DecisionRow({ d }: { d: Decision }) {
   const r = d.request;
   const color = d.snapshot.flight.status;
+  const alt = decisionAlt(d);
   return (
     <li data-testid="decision-row">
       <div>
@@ -21,6 +23,15 @@ export function DecisionRow({ d }: { d: Decision }) {
         </span>{" "}
         {r.action === "override_approve" ? "OVERRIDE APPROVE" : r.action.toUpperCase()} · {formatLocalTime(d.created_at)}
       </div>
+      {alt && (
+        <div data-testid="decision-alt">
+          {approvedAltText(alt)}{" "}
+          <span className={`color-chip color-${alt.status}`}>
+            <span aria-hidden="true">{COLOR_ICON[alt.status]} </span>
+            {COLOR_LABEL[alt.status]}
+          </span>
+        </div>
+      )}
       <div>
         by {r.user} ({r.role})
         {r.confirmed_by && ` · confirmed by ${r.confirmed_by}`}
