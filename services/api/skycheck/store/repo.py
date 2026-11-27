@@ -258,11 +258,11 @@ class Repository:
     @staticmethod
     def _decision(row: DecisionRow, *, verify: bool = True) -> Decision:
         snap = DecisionSnapshot.model_validate(row.snapshot)
-        if verify and sha256_of(snap) != row.snapshot_sha256:
-            raise SnapshotMismatch(row.id)
+        hash_ok = sha256_of(snap) == row.snapshot_sha256
         chosen = AlternativeChoice.model_validate(row.alternative) if row.alternative else None
-        if verify and not alternative_consistent(chosen, snap):
-            raise SnapshotMismatch(row.id)  # the alternative column was edited after the fact
+        ok = hash_ok and alternative_consistent(chosen, snap)  # column edited after the fact?
+        if verify and not ok:
+            raise SnapshotMismatch(row.id)
         return Decision(
             id=row.id,
             flight_id=row.flight_id,
@@ -284,6 +284,7 @@ class Repository:
             created_at=row.created_at,
             snapshot=snap,
             snapshot_sha256=row.snapshot_sha256,
+            integrity_ok=ok,
         )
 
     def list_decisions(self, flight_id: str | None = None) -> list[Decision]:
@@ -292,16 +293,22 @@ class Repository:
         if flight_id:
             q = q.where(DecisionRow.flight_id == flight_id)
         with self.session() as s:
-            return [self._decision(r) for r in s.scalars(q)]
+            # verify off: a tampered row is listed with integrity_ok=False, never a 500
+            return [self._decision(r, verify=False) for r in s.scalars(q)]
 
     # ------------------------------------------------------------ flight state
     def flight_states(
-        self, flights: Sequence[Flight], run_id: str
+        self,
+        flights: Sequence[Flight],
+        run_id: str,
+        tampered: list[str] | None = None,
     ) -> dict[str, FlightDecisionState]:
         """flight id -> its human decision in run `run_id`, for the given scheduled flights.
 
         An approved alternative is read from the VERIFIED snapshot (hash and alternative column
-        checked): a decision row that was altered raises `SnapshotMismatch` (never trusted)."""
+        checked): a decision row that was altered raises `SnapshotMismatch` (never trusted). With
+        `tampered` given, such a flight is instead treated as UNDECIDED and its decision id is
+        appended to the list (the alert job must not go blind for every other flight)."""
         keys = {state_key(f): f.id for f in flights}
         out: dict[str, FlightDecisionState] = {}
         if not keys:
@@ -316,7 +323,13 @@ class Repository:
                 if r.state == "approved":
                     d = s.get(DecisionRow, r.decision_id)
                     if d is not None:
-                        ev = self._decision(d).snapshot.alternative
+                        try:
+                            ev = self._decision(d).snapshot.alternative
+                        except SnapshotMismatch:
+                            if tampered is None:
+                                raise
+                            tampered.append(d.id)
+                            continue
                         if ev is not None:
                             alt = AlternativeChoice(
                                 departure_at=ev.option.departure_at,

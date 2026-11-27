@@ -23,6 +23,11 @@ export function DecisionRow({ d }: { d: Decision }) {
         </span>{" "}
         {r.action === "override_approve" ? "OVERRIDE APPROVE" : r.action.toUpperCase()} · {formatLocalTime(d.created_at)}
       </div>
+      {d.integrity_ok === false && (
+        <div role="alert" className="muted" data-testid="decision-integrity-failed">
+          <strong>Integrity check failed:</strong> this record no longer matches its stored hash.
+        </div>
+      )}
       {alt && (
         <div data-testid="decision-alt">
           {approvedAltText(alt)}{" "}

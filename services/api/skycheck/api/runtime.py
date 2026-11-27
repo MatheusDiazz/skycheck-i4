@@ -297,7 +297,13 @@ class WorkerRuntime:
         try:
             repo = self.repo_factory()
             flights = [d.flight for d in result.flights]
-            states = repo.flight_states(flights, result.run_id or "")
+            tampered: list[str] = []
+            states = repo.flight_states(flights, result.run_id or "", tampered)
+            for decision_id in tampered:  # evidence broken: that flight counts as undecided
+                LOG.error(
+                    "decision %s failed its integrity check; alerts treat it as undecided",
+                    decision_id,
+                )
             held = {f: st.decision_id for f, st in states.items() if st.state == "held"}
             decided = {
                 f: st.state for f, st in states.items() if st.alternative is None

@@ -653,6 +653,30 @@ def test_learned_never_reduces_conflicts(tracks, learned) -> None:  # type: igno
         assert cf._SEV_RANK[both[key].severity] >= cf._SEV_RANK[c.severity]
 
 
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    tracks=st.lists(st.tuples(coords, coords, speeds, speeds, alts), min_size=1, max_size=3),
+    dep_min=st.integers(-8, 4),
+)
+def test_lookahead_from_zero_never_loses_or_softens_a_conflict(tracks, dep_min) -> None:  # type: ignore[no-untyped-def]
+    """Checking from now (lookahead min 0) finds every pair the old 2-minute start found, at
+    least as severe: widening the window can only add alerts (rule 3 spirit)."""
+    from unittest import mock
+
+    trs = [track(x, y, ve, vn, alt=a, icao=f"t{i}") for i, (x, y, ve, vn, a) in enumerate(tracks)]
+    flights = [
+        flight(dep=T0 + timedelta(minutes=dep_min), lines=LINES3, segs=SEGS3, dest="DDD"),
+        flight(fid="SIM-117", alt=2500, lines=LINES3, segs=SEGS3, dest="DDD"),
+    ]
+    with mock.patch.object(th, "TRAFFIC_LOOKAHEAD_MIN", Threshold(0, "min", th.TEAM)):
+        from_now = {(c.flight_id, c.icao24): c for c in run(trs, flights, lines=LINES3)}
+    with mock.patch.object(th, "TRAFFIC_LOOKAHEAD_MIN", Threshold(2, "min", th.TEAM)):
+        from_two = {(c.flight_id, c.icao24): c for c in run(trs, flights, lines=LINES3)}
+    for key, c in from_two.items():
+        assert key in from_now
+        assert cf._SEV_RANK[from_now[key].severity] >= cf._SEV_RANK[c.severity]
+
+
 def worst_on(conflicts: Sequence[cf.Conflict], seg: str) -> int:
     return SEVERITY[worst(*(h.color for h in cf.traffic_hits(conflicts, seg, T0)))]
 
