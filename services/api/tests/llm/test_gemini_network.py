@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import logging
-import subprocess
-from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, Field
@@ -21,25 +19,10 @@ class CityCount(BaseModel):
 
 
 def _settings_with_key() -> Settings | None:
-    """Settings from env / repo .env; in a git worktree also try the main checkout's .env."""
+    """Settings from the environment / this checkout's .env only (never another checkout's)."""
     s = Settings()
     if s.gemini_api_key and s.gemini_api_key.get_secret_value():
         return s
-    try:
-        common = subprocess.run(
-            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            capture_output=True,
-            text=True,
-            check=True,
-            cwd=Path(__file__).parent,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    env = Path(common).parent / ".env"
-    if env.is_file():
-        s = Settings(_env_file=env)  # type: ignore[call-arg]
-        if s.gemini_api_key and s.gemini_api_key.get_secret_value():
-            return s
     return None
 
 
