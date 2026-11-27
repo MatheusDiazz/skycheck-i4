@@ -679,6 +679,11 @@ export interface components {
             raw?: components["schemas"]["RawRecordOut"][];
             /** Replay Date */
             replay_date?: string | null;
+            /**
+             * Run Id
+             * @description Identity of the run (a replay start, a restart, a rewind) this result belongs to. Human decisions apply only within the run they were made in (ADR 0010).
+             */
+            run_id?: string | null;
             /** Segments */
             segments: components["schemas"]["SegmentInfo"][];
             /**

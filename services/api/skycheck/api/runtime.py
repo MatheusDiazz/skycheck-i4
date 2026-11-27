@@ -7,6 +7,7 @@ set is loaded from the CycleStore at the start of every cycle and saved on every
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -67,6 +68,26 @@ class CountingProvider:
         return self.inner.generate_structured(
             prompt=prompt, schema=schema, model=model, prompt_version=prompt_version
         )
+
+
+def new_run_id() -> str:
+    return f"R{uuid.uuid4().hex[:12]}"
+
+
+def continued_run(store: CycleStore, active: Settings) -> str | None:
+    """The run a (re)starting worker belongs to. It continues the stored result's run only when
+    its clock continues too (live, or a replay of the same day resumed from the result). An
+    explicit `SKYCHECK_REPLAY_START` restarts the clock at that moment, so it is a NEW run: a
+    rehearsal's decisions are never inherited, however short the rehearsal was."""
+    previous = previous_or_none(store)
+    if previous is None or not previous.run_id or previous.source != active.skycheck_source:
+        return None
+    if active.skycheck_source == "live":
+        return previous.run_id
+    resumes = (
+        previous.replay_date == active.skycheck_replay_date and not active.skycheck_replay_start
+    )
+    return previous.run_id if resumes else None
 
 
 def replay_roots(settings: Settings) -> list[Path]:
@@ -150,6 +171,9 @@ class WorkerRuntime:
     applied: ReplayRequest | None = None
     # Test/ops hook: the provider the PIREP reader uses (default: get_provider(settings)).
     provider: LLMProvider | None = None
+    # The run this worker is in (a replay start, a restart, a selection change, a clock rewind).
+    # Stamped on every CycleResult; human decisions apply only within their run (ADR 0010).
+    run_id: str | None = None
 
     @classmethod
     def from_settings(
@@ -173,6 +197,7 @@ class WorkerRuntime:
             if previous is not None and previous.replay_date == selection.date:
                 active = active.model_copy(update={"skycheck_replay_start": None})
         clock = clock or build_clock(active, store, wall_clock)
+        run_id = continued_run(store, active)
         return cls(
             settings=settings,
             source=source or build_source(active, clock),
@@ -183,6 +208,7 @@ class WorkerRuntime:
             repo_factory=repo_factory,
             active=active,
             applied=selection,
+            run_id=run_id,
         )
 
     def _refresh_selection(self) -> None:
@@ -196,6 +222,7 @@ class WorkerRuntime:
         self.source = build_source(active, self.clock)
         self.active = active
         self.applied = selection
+        self.run_id = new_run_id()  # a chosen day/speed starts a new run
         LOG.info("replay selection applied: date=%s speed=%s", selection.date, selection.speed)
 
     def _sync_source(self, state: SwitchState) -> None:
@@ -221,7 +248,12 @@ class WorkerRuntime:
         ):
             LOG.info("live cycle skipped: the last one is under %d s old", MIN_LIVE_GAP_S)
             return previous  # feed etiquette / OpenSky credits: one live pull per minute at most
-        self._forget_future_decisions(previous)
+        if self.run_id is None and previous is not None and previous.run_id:
+            self.run_id = previous.run_id
+        if previous is not None and self.clock.now() < previous.valid_at:
+            self.run_id = None  # the clock went back: a new run, decisions do not carry over
+        if self.run_id is None:
+            self.run_id = new_run_id()
         counter, reader = self._pirep_reader()
         result = run_cycle(
             self.source,
@@ -238,23 +270,10 @@ class WorkerRuntime:
         LOG.info(
             "cycle %s llm_calls=%s", result.cycle_id, counter.calls if counter is not None else 0
         )
+        result = result.model_copy(update={"run_id": self.run_id})
         self.store.put(result)
         self._publish_alerts(previous, result)
         return result
-
-    def _forget_future_decisions(self, previous: CycleResult | None) -> None:
-        """The replay clock went back (restart, new day, earlier start): decisions made at a
-        later data time no longer apply (ADR 0010). Decision rows stay; only state is cleared."""
-        if previous is None or self.repo_factory is None:
-            return
-        now = self.clock.now()
-        if now >= previous.valid_at:
-            return
-        try:
-            n = self.repo_factory().clear_states_after(now)
-            LOG.info("replay went back to %s: %d flight state(s) cleared", now, n)
-        except Exception:
-            LOG.exception("could not clear flight states after a replay rewind")
 
     def _pirep_reader(self) -> tuple[CountingProvider | None, Reader | None]:
         """The PIREP reader with the DB response cache (a second cycle at the same replay time
@@ -278,7 +297,7 @@ class WorkerRuntime:
         try:
             repo = self.repo_factory()
             flights = [d.flight for d in result.flights]
-            states = repo.flight_states(flights, result.valid_at)
+            states = repo.flight_states(flights, result.run_id or "")
             held = {f: st.decision_id for f, st in states.items() if st.state == "held"}
             decided = {
                 f: st.state for f, st in states.items() if st.alternative is None

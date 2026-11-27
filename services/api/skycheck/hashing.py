@@ -30,7 +30,9 @@ def _legacy_shape(snapshot: dict[str, Any]) -> dict[str, Any]:
 def canonical_json(value: Any) -> str:
     """Stable JSON: sorted keys, no whitespace, UTF-8, ISO datetimes, Pydantic aware."""
     data = value.model_dump(mode="json") if isinstance(value, BaseModel) else value
-    if isinstance(value, BaseModel) and type(value).__name__ == "DecisionSnapshot":
+    from skycheck.contracts import DecisionSnapshot  # local: contracts must not import us
+
+    if isinstance(value, DecisionSnapshot):
         data = _legacy_shape(data)
     return json.dumps(
         to_jsonable_python(data), sort_keys=True, separators=(",", ":"), ensure_ascii=False

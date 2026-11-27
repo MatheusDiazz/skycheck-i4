@@ -140,11 +140,6 @@ def time_state(detail: FlightDetail, data_now: datetime) -> str:
     return "airborne" if data_now <= last_exit_of(fl) else "landed"
 
 
-def departed(detail: FlightDetail, data_now: datetime) -> bool:
-    """True once data time reaches the departure: nothing can be decided any more."""
-    return data_now >= departure_of(detail.flight)
-
-
 def evaluate_approved(
     flight: Flight, state: FlightDecisionState, evaluator: AlternativeEvaluator
 ) -> ApprovedAlternative | None:
@@ -156,7 +151,8 @@ def evaluate_approved(
         update={"departure_at": choice.departure_at, "destination": choice.destination}
     )
     try:
-        evaluated, colors = evaluator.detail(candidate)
+        # non-strict: a segment that cannot be judged is red, the timings stay the real ones
+        evaluated, colors = evaluator.with_segments(candidate)
         return ApprovedAlternative(
             departure_at=choice.departure_at,
             destination=choice.destination,
@@ -172,9 +168,11 @@ def evaluate_approved(
             departure_at=choice.departure_at,
             destination=choice.destination,
             route_id=flight.route_id,
-            timings=[],
+            # only the COLOR goes red: the timings evaluated at decision time (verified
+            # snapshot) keep an airborne alternative airborne and a flown one landed
+            timings=list(state.alternative_timings),
             status="red",
-            segment_colors={},
+            segment_colors={t.segment_id: "red" for t in state.alternative_timings},
             decision_id=state.decision_id,
         )
 
@@ -266,7 +264,11 @@ class DecisionService:
                 LOG.error("flights unavailable: %s", reason)
                 raise HTTPException(503, detail=f"flights unavailable: {reason}")
         now = self.data_now(res)
-        states = self.repo.flight_states([d.flight for d in res.flights], now)
+        try:
+            states = self.repo.flight_states([d.flight for d in res.flights], res.run_id or "")
+        except SnapshotMismatch as exc:  # a decision record was altered: never serve its state
+            LOG.error("decision integrity failure: %s", exc)
+            raise HTTPException(503, detail="a stored decision failed its integrity check") from exc
         evaluator = AlternativeEvaluator(res, self._data_dir)
         details = [overlay_state(d, states, now, evaluator) for d in res.flights]
         details.sort(key=lambda d: (d.flight.departure_at, d.flight.id))
@@ -310,15 +312,9 @@ class DecisionService:
             for shift, dest, _route in candidates(base, now)
         )
         if valid:
-            cand = base.model_copy(
-                update={"departure_at": chosen.departure_at, "destination": chosen.destination}
-            )
-            try:
-                green = evaluator(cand).status == "green"
-            except Exception:
-                green = False
-            if not green:
-                raise HTTPException(409, detail={"reason": "alternative_changed", "current": color})
+            # valid but no longer among the suggestions (not green, or pushed out of the top
+            # two by a better one): the UI re-asks, whatever the reason
+            raise HTTPException(409, detail={"reason": "alternative_changed", "current": color})
         raise HTTPException(
             422, detail="alternative is not one of the options currently suggested for this flight"
         )
@@ -371,16 +367,12 @@ class DecisionService:
             briefing=briefing,
         )
         digest = sha256_of(snapshot)
-        self.repo.put_snapshot(digest, snapshot, now)
-        decidable = not departed(detail, now) and detail.flight.state in (
-            "scheduled",
-            "approved",
-            "held",
-        )
+        self.repo.put_snapshot(digest, snapshot, now, res.run_id or "")
+        actions = self._decidable_actions(detail, now, color)
         return BriefingView(
             snapshot=snapshot,
             snapshot_sha256=digest,
-            allowed_actions=allowed_actions(color) if decidable else [],
+            allowed_actions=actions,
             approve_needs_reason=color == "yellow",
         )
 
@@ -425,6 +417,21 @@ class DecisionService:
             )
 
     # ------------------------------------------------------------ decisions
+    @staticmethod
+    def _alternative_pending(flight: Flight, now: datetime) -> bool:
+        alt = flight.approved_alternative
+        return alt is not None and now < alt.departure_at
+
+    def _decidable_actions(self, detail: FlightDetail, now: datetime, color: Color) -> list[Action]:
+        """What the dispatcher may still do. The ORIGINAL plan is locked at its own departure:
+        approve/override end there. If an approved alternative has not left yet, Hold stays."""
+        fl = detail.flight
+        if fl.state not in ("scheduled", "approved", "held"):
+            return []
+        if now < fl.departure_at:
+            return allowed_actions(color)
+        return ["hold"] if self._alternative_pending(fl, now) else []
+
     def _identity(self, req: DecisionRequest) -> tuple[RosterUser, RosterUser | None]:
         user = self.roster.lookup(req.user)
         if user is None:
@@ -461,8 +468,13 @@ class DecisionService:
         color = current_color(detail)
         if snapshot is None:
             raise HTTPException(409, detail={"reason": "unknown_snapshot", "current": color})
-        if departed(detail, self.data_now(res)):  # whatever the overlaid state
-            raise HTTPException(409, detail={"reason": "departure_passed", "current": color})
+        now = self.data_now(res)
+        if req.alternative is None and now >= detail.flight.departure_at:
+            # the ORIGINAL plan is locked at its own departure; only a Hold may follow while an
+            # approved alternative is still waiting to leave
+            hold_ok = req.action == "hold" and self._alternative_pending(detail.flight, now)
+            if not hold_ok:
+                raise HTTPException(409, detail={"reason": "departure_passed", "current": color})
         if detail.flight.state not in ("scheduled", "approved", "held"):
             raise HTTPException(409, detail={"reason": "flight_departed", "current": color})
         if snapshot_color(snapshot) != color:
@@ -486,7 +498,7 @@ class DecisionService:
             )
         seen = repo.snapshot_seen_decision(req.shown_snapshot_sha256) or ""
         if (
-            repo.current_decision_id(detail.flight, self.data_now(res)) != seen
+            repo.current_decision_id(detail.flight, res.run_id or "") != seen
         ):  # decided since this was served
             raise HTTPException(409, detail={"reason": "decided_since", "current": color})
         reason = (req.reason or "").strip() or None
@@ -557,7 +569,7 @@ class DecisionService:
                 seen_decision_id=seen,
                 snapshot_cycle_id=snapshot.cycle_id,
                 latest_cycle_id=lambda: self._latest().cycle_id,
-                as_of=self.data_now(res),
+                run_id=res.run_id or "",
             )
         except DecisionConflict as exc:  # lost a race: nothing was written
             raise HTTPException(409, detail={"reason": exc.reason, "current": color}) from exc

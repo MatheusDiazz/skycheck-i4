@@ -20,6 +20,7 @@ from fpdf import FPDF
 
 from skycheck.contracts import Decision, Fact
 from skycheck.hashing import sha256_of
+from skycheck.store.repo import alternative_consistent
 
 BANNER = "PROTOTYPE - NOT FOR REAL FLIGHT DECISIONS - SIMULATED FLIGHT (SIM)"
 MAX_SOURCES = 10
@@ -83,6 +84,7 @@ def render_report(decision: Decision, generated_at: datetime) -> bytes:
     flight = snap.flight
     recomputed = sha256_of(snap)
     matches = recomputed == decision.snapshot_sha256
+    consistent = alternative_consistent(req.alternative, snap)
 
     pdf = FPDF(format="A4", unit="mm")
     pdf.set_compression(False)
@@ -123,7 +125,10 @@ def render_report(decision: Decision, generated_at: datetime) -> bytes:
     line(f"Snapshot SHA-256 (stored): {decision.snapshot_sha256}", 8, "", 4)
     line(f"Snapshot SHA-256 (recomputed): {recomputed}", 8, "", 4)
     line(
-        "Recomputed hash matches: YES" if matches else "Recomputed hash matches: NO - MISMATCH",
+        "Recomputed hash matches: YES"
+        if matches and consistent
+        else "Recomputed hash matches: NO - MISMATCH"
+        + ("" if consistent else " (alternative edited)"),
         9,
         "B",
     )
