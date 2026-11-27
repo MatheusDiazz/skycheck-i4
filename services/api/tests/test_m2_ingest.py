@@ -498,7 +498,7 @@ def make_api(result: CycleResult | None, wall: datetime) -> TestClient:
 
 def test_corridor_is_served_as_is_while_the_worker_is_alive() -> None:
     res = replay_cycle().model_copy(update={"written_at": NOW})
-    body = make_api(res, NOW + timedelta(minutes=15)).get("/api/corridor").json()
+    body = make_api(res, NOW + timedelta(minutes=1)).get("/api/corridor").json()
     assert CycleResult.model_validate(body).statuses == res.statuses
 
 

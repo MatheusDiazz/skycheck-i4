@@ -19,12 +19,14 @@ import logging
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import HTTPException
 
 from skycheck.api.roster import Roster, same_person
 from skycheck.clock import Clock
+from skycheck.config import get_settings
 from skycheck.contracts import (
     Alert,
     Briefing,
@@ -39,7 +41,7 @@ from skycheck.contracts import (
     RosterUser,
     SeenRequest,
 )
-from skycheck.cycle import reage_result
+from skycheck.cycle import reage_result, schedule_error
 from skycheck.hashing import sha256_of
 from skycheck.llm.facts import facts_for_flight, flight_color
 from skycheck.store.repo import Repository, SnapshotMismatch
@@ -135,7 +137,9 @@ class DecisionService:
         roster: Roster,
         provider_factory: Callable[[], Any],
         briefing_writer: BriefingWriter = _make_briefing,
+        data_dir: Path | None = None,
     ) -> None:
+        self._data_dir = data_dir or get_settings().data_dir
         self._repo_factory = repo_factory
         self._latest = latest
         self._clock = clock
@@ -151,6 +155,12 @@ class DecisionService:
     def flights(self) -> tuple[CycleResult, list[FlightDetail]]:
         """Re-aged result and its flights with human decisions overlaid, in departure order."""
         res = reage_result(self._latest(), self._clock.now())
+        if not res.flights:
+            # An empty list must never mean "the schedule broke": say so (503) and log it.
+            reason = schedule_error(res.valid_at, self._data_dir)
+            if reason is not None:
+                LOG.error("flights unavailable: %s", reason)
+                raise HTTPException(503, detail=f"flights unavailable: {reason}")
         states = self.repo.flight_states()
         details = [overlay_state(d, states) for d in res.flights]
         details.sort(key=lambda d: (d.flight.departure_at, d.flight.id))

@@ -488,6 +488,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
     have = {s.segment_id: s for s in result.statuses}
     infos = {i.segment_id: i for i in result.segments}
     flights_ok = all(t.segment_id in infos for d in result.flights for t in d.flight.timings)
+    traffic_aged = _traffic_aged_hit(result, since)
     # A METAR that was fresh when the worker ran may be too old now: its age keeps growing by the
     # wall time since the result was written (ADR 0002). Those stations' segments go red NO_DATA.
     elapsed = max(0.0, since)
@@ -506,6 +507,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
         not worker_stale
         and flights_ok
         and not stale_seg
+        and traffic_aged is None
         and all(i.segment_id in have for i in result.segments)
     ):
         return result.model_copy(update={"stations": aged}) if elapsed else result
@@ -539,6 +541,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
     age_min = round(since / 60)
     stale_msg = f"worker result is {age_min} min old (limit {limit / 60:.0f} min)"
     values: Mapping[str, float | str]
+    replaced: dict[str, SegmentStatus] = {}
     for info in result.segments:
         if not worker_stale and info.segment_id in have and info.segment_id not in stale_seg:
             statuses.append(have[info.segment_id])
@@ -549,19 +552,18 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
             msg, subject, values = stale_station_msg(stale_seg[info.segment_id])
         else:
             msg, subject, values = "no status was computed for this segment", "INTERNAL", {}
-        statuses.append(
-            no_data_status(
-                info,
-                result.valid_at,
-                msg,
-                subject=subject,
-                threshold_source=th.METAR_MAX_AGE.source
-                if info.segment_id in stale_seg and not worker_stale
-                else th.FEED_FETCH_MAX_AGE.source,
-                missing_all=worker_stale or info.segment_id not in stale_seg,
-                missing=stale_seg.get(info.segment_id),
-            )
+        replaced[info.segment_id] = no_data_status(
+            info,
+            result.valid_at,
+            msg,
+            subject=subject,
+            threshold_source=th.METAR_MAX_AGE.source
+            if info.segment_id in stale_seg and not worker_stale
+            else th.FEED_FETCH_MAX_AGE.source,
+            missing_all=worker_stale or info.segment_id not in stale_seg,
+            missing=stale_seg.get(info.segment_id),
         )
+        statuses.append(replaced[info.segment_id])
         add_fact(subject, msg, values)
     flights = result.flights
     if stale_seg and not worker_stale and flights_ok:
@@ -595,14 +597,126 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
             for d in result.flights
         ]
         add_fact(subject, msg, values)
+    horizons = _age_horizons(result, infos, replaced)
+    if traffic_aged is not None:  # traffic older than TRAFFIC_MAX_AGE now: red NO_DATA (rule 2)
+        hit, msg, values = traffic_aged
+        statuses = [_with_traffic_red(x, hit) for x in statuses]
+        horizons = [
+            h.model_copy(update={"statuses": [_with_traffic_red(x, hit) for x in h.statuses]})
+            for h in horizons
+        ]
+        flights = [_traffic_red_flight(d, hit) for d in flights]
+        add_fact("TRAFFIC", msg, values)
     return result.model_copy(
         update={
             "statuses": statuses,
+            "horizons": horizons,
             "facts": list(facts.values()),
             "flights": attach_flight_facts(flights, list(facts.values())),
             "stations": aged,
         }
     )
+
+
+def select_horizon(result: CycleResult, at: str | None) -> CycleResult:
+    """The result with `statuses` replaced by the slider horizon `at` selects.
+
+    `at` is an offset in minutes (0..180) or an ISO time within 3 h after the result's
+    valid_at; it picks the nearest of Now/+60/+120/+180 (a tie goes to the later, more
+    cautious one). Raises ValueError for anything else (the API answers 422), and LookupError
+    if the result has no such horizon (503: never serve "now" colors for a later time).
+    """
+    if at is None or not at.strip():
+        return result
+    text = at.strip()
+    try:
+        if text.lstrip("+").isdigit():
+            offset = float(int(text))
+        else:
+            t = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if t.tzinfo is None:
+                raise ValueError("an ISO time needs a time zone")
+            offset = (t - result.valid_at).total_seconds() / 60.0
+    except (ValueError, OverflowError) as exc:
+        raise ValueError(f"`at` must be minutes 0..180 or an ISO UTC time: {exc}") from exc
+    if not 0 <= offset <= 180:
+        raise ValueError("`at` must be 0..180 minutes after the cycle's valid_at")
+    chosen = min((0, *HORIZON_OFFSETS_MIN), key=lambda o: (abs(o - offset), -o))
+    if chosen == 0:
+        return result
+    horizon = next((h for h in result.horizons if h.offset_min == chosen), None)
+    if horizon is None:
+        raise LookupError(f"no +{chosen} min horizon in the latest cycle")
+    return result.model_copy(update={"statuses": horizon.statuses})
+
+
+def _age_horizons(
+    result: CycleResult, infos: dict[str, SegmentInfo], replaced: dict[str, SegmentStatus]
+) -> list[HorizonStatuses]:
+    """Horizons follow the same re-aging as `statuses`: a segment that went red NO_DATA now is
+    red NO_DATA at every horizon; a segment a horizon lacks is red too."""
+    out: list[HorizonStatuses] = []
+    for h in result.horizons:
+        have = {x.segment_id: x for x in h.statuses}
+        sts: list[SegmentStatus] = []
+        for seg_id, info in infos.items():
+            if seg_id in replaced:
+                sts.append(replaced[seg_id].model_copy(update={"valid_at": h.valid_at}))
+            elif seg_id in have:
+                sts.append(have[seg_id])
+            else:
+                sts.append(
+                    no_data_status(
+                        info,
+                        h.valid_at,
+                        "no status was computed for this segment",
+                        subject="INTERNAL",
+                        threshold_source=th.FEED_FETCH_MAX_AGE.source,
+                        missing_all=True,
+                    )
+                )
+        out.append(h.model_copy(update={"statuses": sts}))
+    return out
+
+
+def _traffic_aged_hit(
+    result: CycleResult, since_written: float
+) -> tuple[RuleHit, str, dict[str, float | str]] | None:
+    """Red NO_DATA hit when the traffic data has grown older than TRAFFIC_MAX_AGE since the
+    cycle: age = (traffic age at the cycle) + (wall time since the result was written)."""
+    fs = next((f for f in result.feeds if f.feed == "traffic"), None)
+    if fs is None or not fs.ok or fs.last_success_at is None:
+        return None  # the cycle itself already made traffic red (traffic_down_hits)
+    age = (result.valid_at - fs.last_success_at).total_seconds() + max(0.0, since_written)
+    if age <= th.feed_max_age_s("traffic"):
+        return None
+    mins = round(age / 60)
+    msg = f"traffic data too old ({mins} min old)"
+    hit = RuleHit(
+        rule_id="NO_DATA",
+        color="red",
+        message=f"traffic data too old ({mins} min old)",
+        observed="traffic feed",
+        threshold=th.TRAFFIC_MAX_AGE.value,
+        threshold_source=th.TRAFFIC_MAX_AGE.source,
+        fact_ids=[fact_ids.freshness("traffic", result.valid_at)],
+    )
+    return hit, msg, {"age_min": mins}
+
+
+def _with_traffic_red(st: SegmentStatus, hit: RuleHit) -> SegmentStatus:
+    if any(h.rule_id == "NO_DATA" and h.fact_ids == hit.fact_ids for h in st.hits):
+        return st
+    upd = {"hits": [*st.hits, hit], "traffic_color": "red", "color": "red"}
+    return SegmentStatus.model_validate(st.model_copy(update=upd).model_dump())
+
+
+def _traffic_red_flight(d: FlightDetail, hit: RuleHit) -> FlightDetail:
+    out = [_with_traffic_red(x, hit) for x in d.statuses_at_eta]
+    flight = d.flight.model_copy(
+        update={"status": worst(*(x.color for x in out)) if out else "red"}
+    )
+    return FlightDetail(flight=flight, statuses_at_eta=out, facts=d.facts)
 
 
 def _age_flight(

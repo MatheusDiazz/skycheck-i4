@@ -36,7 +36,7 @@ from skycheck.contracts import (
     SeenRequest,
     SwitchState,
 )
-from skycheck.cycle import reage, reage_result, summarize
+from skycheck.cycle import reage, reage_result, select_horizon, summarize
 from skycheck.ingest.source import Source
 from skycheck.llm.gemini import LLMProvider, get_provider
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
@@ -157,10 +157,17 @@ def create_app(
                 raise HTTPException(503, detail="no cycle has run yet")
             return result
 
-        def corridor() -> CycleResult:
+        def corridor(at: str | None = None) -> CycleResult:
+            """`at`: minutes 0..180 or an ISO time: the slider horizon (statuses replaced)."""
             # Re-aged against the wall clock: a dead worker turns every segment red NO_DATA
-            # instead of freezing the last colors on screen (ADR 0002).
-            return reage_result(latest_or_503(), clock.now())
+            # instead of freezing the last colors on screen (ADR 0002). Horizons are re-aged too.
+            aged = reage_result(latest_or_503(), clock.now())
+            try:
+                return select_horizon(aged, at)
+            except ValueError as exc:
+                raise HTTPException(422, detail=str(exc)) from exc
+            except LookupError as exc:
+                raise HTTPException(503, detail=str(exc)) from exc
 
         service = DecisionService(
             repo_factory=get_repo,
@@ -169,6 +176,7 @@ def create_app(
             roster=roster or Roster(),
             provider_factory=lambda: provider or get_provider(settings),
             briefing_writer=briefing_writer,
+            data_dir=settings.data_dir,
         )
 
         def flights() -> list[FlightDetail]:
