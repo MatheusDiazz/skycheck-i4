@@ -4,33 +4,38 @@ Steps (build plan M7, AGENTS.md rules 1-3, 9):
   1. Straight-line dead reckoning of every real (``sim=False``) track with a fresh fix
      (newest fix no older than TRAFFIC_MAX_AGE before ``now``): constant ground velocity and
      vertical rate from the last ~60 s of fixes, radius DR_RADIUS_BASE + DR_RADIUS_PER_MIN x h.
+     A fresh track with no usable velocity (one fix, fixes too far apart) is NOT skipped: it is
+     held at its newest fix with radius TRAFFIC_UNKNOWN_SPEED_MI_MIN x minutes (capped like a
+     learned radius), so near a taxi it is at least "near" (rule 2: unknown is cautious).
   2. Optionally the learned trajectory model (``learned`` callable). If it raises, it is
      ignored: dead reckoning alone still runs, so there are never fewer alerts than with dead
      reckoning only.
   3. Each SIM flight's scheduled position (timing math, constant cruise altitude) at
      now + 2, 3, ... 10 min. Between steps every position is linear, so the closest point of
      approach (CPA) inside each 1-min interval is solved exactly (local flat frame, miles).
-  4. Classification per predictor, with r = that prediction's radius (max of the interval's
-     two ends, cautious) and zone = ALERT_LATERAL (x ENTRY_EXIT_ZONE_FACTOR within
-     ENTRY_EXIT_WEIGHT_RADIUS of an entry/exit point):
-       in_zone : lateral - r_in   <= zone                and vertical <= ALERT_VERTICAL
-       near    : lateral - r_near <= ALERT_NEAR_FACTOR x zone and vertical <= factor x vertical
+  4. Classification per predictor and 1-min interval, with r = that prediction's radius (max
+     of the interval's two ends, cautious) and zone = ALERT_LATERAL (x ENTRY_EXIT_ZONE_FACTOR
+     within ENTRY_EXIT_WEIGHT_RADIUS of an entry/exit point):
+       in_zone : lateral <= zone + r_in somewhere in the interval, and the MINIMUM vertical
+                 separation over that stretch <= ALERT_VERTICAL
+       near    : the same with ALERT_NEAR_FACTOR x zone + r_near and factor x ALERT_VERTICAL
      Unknown altitude on either side = assumed co-altitude (vertical passes; conservative).
      Learned radii are capped (r_in <= CONFLICT_RADIUS_CAP, r_near <= CONFLICT_NEAR_RADIUS_CAP)
      so a huge uncertainty is advisory "near" instead of flooding red. Dead-reckoning radii are
      never capped (they stay below the cap by construction anyway).
-  5. The MORE CAUTIOUS predictor wins: a pair's severity is the max over both predictors
-     (union). ``predictor="both"`` when both reach that severity.
+  5. The MORE CAUTIOUS predictor wins, PER SEGMENT: one Conflict per (flight, aircraft,
+     segment), its severity the max over both predictors (union), so adding the learned model
+     can never move or remove a dead-reckoning hit on any segment. ``predictor="both"`` when
+     both reach that severity. An interval spanning two segments counts for both.
 
-The vertical separation of an interval is taken at its lateral CPA. Feed staleness (rule 2,
-traffic feed down -> red NO_DATA) is handled by the cycle, not here.
+Feed staleness (rule 2, traffic feed down -> red NO_DATA) is handled by the cycle, not here.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -67,6 +72,10 @@ class Conflict:
     severity: Severity
     zone_lateral_mi: float  # the lateral zone actually applied (entry/exit weighting included)
     radius_mi: float  # the prediction radius used for the reported severity
+    # --- added after the M7 safety review; defaults keep hand-built Conflicts working
+    observed_at: datetime | None = None  # the aircraft's newest fix
+    source: str | None = None  # the traffic track's source ("OpenSky", "adsb.lol", ...)
+    more_near: int = 0  # worst "near" per (flight, segment): how many other aircraft are near
 
 
 # ------------------------------------------------------------------ dead reckoning
@@ -256,15 +265,12 @@ def _interp_pred(preds: Sequence[PredictedPoint], last: TrackPoint, t: datetime)
 class _Hit:
     severity: Severity
     t_cpa: datetime
-    lat: float
-    lon: float
     lateral_mi: float
     vertical_ft: float | None
     near_entry_exit: str | None
     zone_mi: float
     radius_mi: float
     margin: float  # lateral - radius - zone (smaller = worse)
-    segment_id: str | None
 
 
 def _xy(lat: float, lon: float, lat0: float, lon0: float) -> tuple[float, float]:
@@ -287,35 +293,52 @@ def _near_entry(
     return None if best is None else best[1]
 
 
-def _classify(
-    lateral: float,
-    vertical: float | None,
-    radius: float,
-    zone: float,
-    *,
-    capped: bool,
-) -> Severity | None:
-    r_in = min(radius, th.CONFLICT_RADIUS_CAP.value) if capped else radius
-    r_near = min(radius, th.CONFLICT_NEAR_RADIUS_CAP.value) if capped else radius
-    vert_ok = vertical is None or vertical <= th.ALERT_VERTICAL.value
-    if lateral - r_in <= zone and vert_ok:
-        return "in_zone"
-    k = th.ALERT_NEAR_FACTOR.value
-    near_vert = vertical is None or vertical <= k * th.ALERT_VERTICAL.value
-    if lateral - r_near <= k * zone and near_vert:
-        return "near"
-    return None
+def _within(
+    d0: tuple[float, float], v: tuple[float, float], limit: float
+) -> tuple[float, float] | None:
+    """Sub-interval [lo, hi] of s in [0, 1] where |d0 + v s| <= limit (flat miles), or None."""
+    a = v[0] * v[0] + v[1] * v[1]
+    c = d0[0] * d0[0] + d0[1] * d0[1] - limit * limit
+    if a == 0:
+        return (0.0, 1.0) if c <= 0 else None
+    b = 2 * (d0[0] * v[0] + d0[1] * v[1])
+    disc = b * b - 4 * a * c
+    if disc < 0:
+        return None
+    r = math.sqrt(disc)
+    lo, hi = max(0.0, (-b - r) / (2 * a)), min(1.0, (-b + r) / (2 * a))
+    return (lo, hi) if lo <= hi else None
 
 
-def _pair_worst(
+def _min_abs(e0: float, e1: float, lo: float, hi: float) -> float:
+    """min |e(s)| over [lo, hi] for the linear e(s) = e0 + (e1 - e0) s."""
+    x0, x1 = _lerp(e0, e1, lo), _lerp(e0, e1, hi)
+    return 0.0 if x0 * x1 <= 0 else min(abs(x0), abs(x1))
+
+
+def _vmin(alts: tuple[float | None, ...], win: tuple[float, float]) -> float | None:
+    """Minimum vertical separation over `win`; None (= assumed co-altitude, conservative) when
+    any altitude is unknown. alts = (traffic start, traffic end, SIM start, SIM end)."""
+    a0, a1, s0, s1 = alts
+    if a0 is None or a1 is None or s0 is None or s1 is None:
+        return None
+    return _min_abs(a0 - s0, a1 - s1, *win)
+
+
+def _pair_hits(
     traffic: Sequence[Pos3R | None],
     sim: Sequence[tuple[Pos3, str] | None],
     times: Sequence[datetime],
     entry_exit: Mapping[str, tuple[float, float]],
     *,
     capped: bool,
-) -> _Hit | None:
-    best: _Hit | None = None
+) -> dict[str, _Hit]:
+    """Worst hit per SIM segment for one predictor (an interval spanning two segments counts
+    for both). Laterally: inside zone + radius somewhere in the interval; vertically: the
+    minimum separation over that same stretch (not only at the lateral CPA)."""
+    best: dict[str, _Hit] = {}
+    k = th.ALERT_NEAR_FACTOR.value
+    vlim = th.ALERT_VERTICAL.value
     for i in range(len(times) - 1):
         a0, a1, b0, b1 = traffic[i], traffic[i + 1], sim[i], sim[i + 1]
         if a0 is None or a1 is None or b0 is None or b1 is None:
@@ -323,40 +346,53 @@ def _pair_worst(
         (s0, seg0), (s1, seg1) = b0, b1
         lat0, lon0 = s0[0], s0[1]
         p0, p1 = _xy(a0[0], a0[1], lat0, lon0), _xy(a1[0], a1[1], lat0, lon0)
-        q0, q1 = (0.0, 0.0), _xy(s1[0], s1[1], lat0, lon0)
-        d0 = (p0[0] - q0[0], p0[1] - q0[1])
-        d1 = (p1[0] - q1[0], p1[1] - q1[1])
-        v = (d1[0] - d0[0], d1[1] - d0[1])
+        q1 = _xy(s1[0], s1[1], lat0, lon0)
+        d0 = p0
+        v = (p1[0] - q1[0] - d0[0], p1[1] - q1[1] - d0[1])
         vv = v[0] * v[0] + v[1] * v[1]
         s = 0.0 if vv == 0 else max(0.0, min(1.0, -(d0[0] * v[0] + d0[1] * v[1]) / vv))
-        t_cpa = times[i] + (times[i + 1] - times[i]) * s
         alat, alon = _lerp(a0[0], a1[0], s), _lerp(a0[1], a1[1], s)
         slat, slon = _lerp(s0[0], s1[0], s), _lerp(s0[1], s1[1], s)
-        lateral = geo.haversine_mi(alat, alon, slat, slon)
-        vertical: float | None = None
-        if a0[2] is not None and a1[2] is not None and s0[2] is not None and s1[2] is not None:
-            vertical = abs(_lerp(a0[2], a1[2], s) - _lerp(s0[2], s1[2], s))
-        radius = max(a0[3], a1[3])
         ident = _near_entry([(alat, alon), (slat, slon)], entry_exit)
         zone = th.ALERT_LATERAL.value * (th.ENTRY_EXIT_ZONE_FACTOR.value if ident else 1.0)
-        sev = _classify(lateral, vertical, radius, zone, capped=capped)
+        radius = max(a0[3], a1[3])
+        r_in = min(radius, th.CONFLICT_RADIUS_CAP.value) if capped else radius
+        r_near = min(radius, th.CONFLICT_NEAR_RADIUS_CAP.value) if capped else radius
+        alts = (a0[2], a1[2], s0[2], s1[2])
+        sev: Severity | None = None
+        vert: float | None = None
+        used = r_in
+        win = _within(d0, v, zone + r_in)
+        if win is not None:
+            vert = _vmin(alts, win)
+            if vert is None or vert <= vlim:
+                sev = "in_zone"
+        if sev is None:
+            win = _within(d0, v, k * zone + r_near)
+            if win is not None:
+                vert = _vmin(alts, win)
+                if vert is None or vert <= k * vlim:
+                    sev, used = "near", r_near
         if sev is None:
             continue
+        lateral = geo.haversine_mi(alat, alon, slat, slon)
         hit = _Hit(
             severity=sev,
-            t_cpa=t_cpa,
-            lat=slat,
-            lon=slon,
+            t_cpa=times[i] + (times[i + 1] - times[i]) * s,
             lateral_mi=lateral,
-            vertical_ft=vertical,
+            vertical_ft=vert,
             near_entry_exit=ident,
             zone_mi=zone,
-            radius_mi=radius,
-            margin=lateral - radius - zone,
-            segment_id=seg0 if s < 0.5 else seg1,
+            radius_mi=used,
+            margin=lateral - used - zone,
         )
-        if best is None or (_SEV_RANK[sev], -hit.margin) > (_SEV_RANK[best.severity], -best.margin):
-            best = hit
+        for seg in dict.fromkeys((seg0, seg1)):
+            old = best.get(seg)
+            if old is None or (_SEV_RANK[sev], -hit.margin) > (
+                _SEV_RANK[old.severity],
+                -old.margin,
+            ):
+                best[seg] = hit
     return best
 
 
@@ -365,6 +401,12 @@ def _lookahead_times(now: datetime) -> list[datetime]:
     step = th.TRAFFIC_LOOKAHEAD_STEP.value
     n = int(round((hi - lo) / step))
     return [now + timedelta(minutes=lo + k * step) for k in range(n + 1)]
+
+
+def _hold_at(last: TrackPoint, t: datetime) -> Pos3R:
+    """No usable velocity: held at the newest fix, radius growing at the unknown-speed rate."""
+    minutes = max(0.0, _seconds(last.t, t) / 60.0)
+    return (last.lat, last.lon, last.alt_ft, th.TRAFFIC_UNKNOWN_SPEED_MI_MIN.value * minutes)
 
 
 def check_conflicts(
@@ -377,8 +419,10 @@ def check_conflicts(
 ) -> list[Conflict]:
     """Predicted conflicts between real traffic and SIM taxis, now + 2..10 min.
 
-    One Conflict per (flight, aircraft) pair at its worst severity, sorted by t_cpa, flight id,
-    icao24. A learned-model exception means dead reckoning only for that track.
+    One Conflict per (flight, aircraft, segment) at its worst severity over both predictors,
+    sorted by t_cpa, flight id, icao24, segment id. A learned-model exception means dead
+    reckoning only for that track. A fresh track without a velocity is held at its newest fix
+    with a growing radius (TRAFFIC_UNKNOWN_SPEED_MI_MIN), never skipped.
     """
     times = _lookahead_times(now)
     max_age = th.TRAFFIC_MAX_AGE.value
@@ -404,11 +448,14 @@ def check_conflicts(
         if not pts or _seconds(pts[-1].t, now) > max_age:
             continue
         v = _velocity(pts)
-        dr: list[Pos3R | None] = [None] * len(times)
+        base: list[Pos3R | None]
         if v is not None:
-            for i, t in enumerate(times):
+            base = []
+            for t in times:
                 p = _dr_at(v, t)
-                dr[i] = (p.lat, p.lon, p.alt_ft, p.radius_mi)
+                base.append((p.lat, p.lon, p.alt_ft, p.radius_mi))
+        else:
+            base = [_hold_at(pts[-1], t) for t in times]
         ml: list[Pos3R | None] | None = None
         if learned is not None:
             try:
@@ -417,16 +464,38 @@ def check_conflicts(
             except Exception:  # noqa: BLE001 - any learned failure -> dead reckoning only
                 ml = None
         for f, path in sims:
-            h_dr = _pair_worst(dr, path, times, entry_exit, capped=False)
-            h_ml = None if ml is None else _pair_worst(ml, path, times, entry_exit, capped=True)
-            c = _merge(tr, f, h_dr, h_ml)
-            if c is not None:
-                out.append(c)
-    out.sort(key=lambda c: (c.t_cpa, c.flight_id, c.icao24))
-    return out
+            h_dr = _pair_hits(base, path, times, entry_exit, capped=v is None)
+            h_ml = {} if ml is None else _pair_hits(ml, path, times, entry_exit, capped=True)
+            for seg in sorted(set(h_dr) | set(h_ml)):
+                out.append(_merge(tr, pts[-1].t, f, seg, h_dr.get(seg), h_ml.get(seg)))
+    return _count_near(
+        sorted(out, key=lambda c: (c.t_cpa, c.flight_id, c.icao24, c.segment_id or ""))
+    )
 
 
-def _merge(tr: TrafficTrack, f: Flight, h_dr: _Hit | None, h_ml: _Hit | None) -> Conflict | None:
+def _rank(c: Conflict) -> tuple[int, float, str]:
+    """Sort key, worst first: severity, then lateral margin, then icao24 (deterministic)."""
+    return (-_SEV_RANK[c.severity], c.lateral_mi - c.radius_mi - c.zone_lateral_mi, c.icao24)
+
+
+def _count_near(conflicts: list[Conflict]) -> list[Conflict]:
+    """The worst "near" conflict per (flight, segment) carries how many other aircraft are near."""
+    groups: dict[tuple[str, str | None], list[Conflict]] = {}
+    for c in conflicts:
+        if c.severity == "near":
+            groups.setdefault((c.flight_id, c.segment_id), []).append(c)
+    lead = {id(min(g, key=_rank)): len(g) - 1 for g in groups.values() if len(g) > 1}
+    return [replace(c, more_near=lead[id(c)]) if id(c) in lead else c for c in conflicts]
+
+
+def _merge(
+    tr: TrafficTrack,
+    newest: datetime,
+    f: Flight,
+    segment_id: str,
+    h_dr: _Hit | None,
+    h_ml: _Hit | None,
+) -> Conflict:
     r_dr = 0 if h_dr is None else _SEV_RANK[h_dr.severity]
     r_ml = 0 if h_ml is None else _SEV_RANK[h_ml.severity]
     predictor: Predictor
@@ -436,15 +505,15 @@ def _merge(tr: TrafficTrack, f: Flight, h_dr: _Hit | None, h_ml: _Hit | None) ->
         hit = h_dr if h_dr.margin <= h_ml.margin else h_ml
     elif h_dr is not None and r_dr > r_ml:
         predictor, hit = "dead_reckoning", h_dr
-    elif h_ml is not None:
-        predictor, hit = "learned", h_ml
     else:
-        return None
+        if h_ml is None:  # pragma: no cover - only called for segments with a hit
+            raise ValueError("no hit to merge")
+        predictor, hit = "learned", h_ml
     return Conflict(
         flight_id=f.id,
         icao24=tr.icao24,
         callsign=tr.callsign,
-        segment_id=hit.segment_id,
+        segment_id=segment_id,
         t_cpa=hit.t_cpa,
         lateral_mi=hit.lateral_mi,
         vertical_ft=hit.vertical_ft,
@@ -453,6 +522,8 @@ def _merge(tr: TrafficTrack, f: Flight, h_dr: _Hit | None, h_ml: _Hit | None) ->
         severity=hit.severity,
         zone_lateral_mi=hit.zone_mi,
         radius_mi=hit.radius_mi,
+        observed_at=newest,
+        source=tr.source,
     )
 
 
@@ -472,52 +543,85 @@ def _name(c: Conflict) -> str:
 def conflict_message(c: Conflict) -> str:
     vert = "altitude unknown" if c.vertical_ft is None else f"{round(c.vertical_ft)} ft"
     where = f" near {c.near_entry_exit} entry" if c.near_entry_exit else ""
+    head = f"aircraft {_name(c)} predicted {_r1(c.lateral_mi)} mi / {vert} from {c.flight_id}"
+    if c.severity == "in_zone":
+        return (
+            f"{head}{where} at {_hhmm(c.t_cpa)} (alert zone {_r1(c.zone_lateral_mi):g} mi / "
+            f"±{th.ALERT_VERTICAL.value:g} ft, team demo setting)"
+        )
+    more = (
+        f"; and {c.more_near} more aircraft near {c.flight_id} on this segment"
+        if c.more_near
+        else ""
+    )
     return (
-        f"aircraft {_name(c)} predicted {_r1(c.lateral_mi)} mi / {vert} from {c.flight_id}"
-        f"{where} at {_hhmm(c.t_cpa)} (alert zone {_r1(c.zone_lateral_mi):g} mi / "
-        f"±{th.ALERT_VERTICAL.value:g} ft, team demo setting)"
+        f"advisory: {head}{where} at {_hhmm(c.t_cpa)} — within "
+        f"{th.ALERT_NEAR_FACTOR.value:g}× the alert zone after {_r1(c.radius_mi):g} mi "
+        f"prediction uncertainty (team demo setting){more}"
     )
 
 
-def conflict_fact(c: Conflict, now: datetime) -> Fact:
-    """The traffic fact cited by the hit; values hold every number in the message."""
+def _fact_id(c: Conflict, now: datetime) -> str:
+    """One fact per (aircraft, flight, segment); the id is stamped with the cycle time."""
+    subject = f"{c.flight_id}-{c.segment_id}" if c.segment_id else c.flight_id
+    return fact_ids.traffic(c.icao24, now, subject)
+
+
+def conflict_fact(c: Conflict, now: datetime, source: str | None = None) -> Fact:
+    """The traffic fact cited by the hit; values hold every number in the message.
+
+    `source` names the traffic feed (default: the track's own source, else "OpenSky Network");
+    observed_at is the aircraft's newest fix (else `now`)."""
     values: dict[str, float | str] = {
         "lateral_mi": _r1(c.lateral_mi),
         "alert_lateral_mi": _r1(c.zone_lateral_mi),
         "alert_vertical_ft": float(th.ALERT_VERTICAL.value),
+        "near_factor_x": float(th.ALERT_NEAR_FACTOR.value),
         "cpa_time_utc": _hhmm(c.t_cpa),
         "minutes_ahead_min": _r1(_seconds(now, c.t_cpa) / 60.0),
         "uncertainty_radius_mi": _r1(c.radius_mi),
+        "more_aircraft_count": float(c.more_near),
         "aircraft": _name(c),
         "icao24": c.icao24,
         "flight_id": c.flight_id,
         "severity": c.severity,
         "predictor": c.predictor,
     }
+    if c.segment_id:
+        values["segment_id"] = c.segment_id
     if c.vertical_ft is not None:
         values["vertical_ft"] = float(round(c.vertical_ft))
     if c.near_entry_exit:
         values["entry_exit"] = c.near_entry_exit
     return Fact(
-        id=fact_ids.traffic(c.icao24, now, c.flight_id),
+        id=_fact_id(c, now),
         kind="traffic",
         text=conflict_message(c),
         values=values,
-        source="OpenSky",
-        observed_at=now,
+        source=source or c.source or "OpenSky Network",
+        observed_at=c.observed_at or now,
         raw_ref=None,
         sim=False,
     )
 
 
 def traffic_hits(conflicts: Sequence[Conflict], segment_id: str, now: datetime) -> list[RuleHit]:
-    """RuleHits for one segment: in_zone -> red TRAFFIC_IN_ZONE, near -> yellow TRAFFIC_NEAR.
+    """RuleHits for one segment: each in_zone -> red TRAFFIC_IN_ZONE; near -> ONE yellow
+    TRAFFIC_NEAR per flight (the worst, its message counting the others).
 
     Only adds hits (rule 3: traffic can only raise a segment's severity)."""
+    mine = [c for c in conflicts if c.segment_id == segment_id]
+    worst_near: dict[str, Conflict] = {}
+    for c in mine:
+        if c.severity == "near":
+            cur = worst_near.get(c.flight_id)
+            if cur is None or _rank(c) < _rank(cur):
+                worst_near[c.flight_id] = c
+    keep = [c for c in mine if c.severity == "in_zone"] + [
+        worst_near[k] for k in sorted(worst_near)
+    ]
     hits: list[RuleHit] = []
-    for c in conflicts:
-        if c.segment_id != segment_id:
-            continue
+    for c in keep:
         red = c.severity == "in_zone"
         hits.append(
             RuleHit(
@@ -527,7 +631,7 @@ def traffic_hits(conflicts: Sequence[Conflict], segment_id: str, now: datetime) 
                 observed=_r1(c.lateral_mi),
                 threshold=_r1(c.zone_lateral_mi),
                 threshold_source=th.ALERT_LATERAL.source,
-                fact_ids=[fact_ids.traffic(c.icao24, now, c.flight_id)],
+                fact_ids=[_fact_id(c, now)],
             )
         )
     return hits
