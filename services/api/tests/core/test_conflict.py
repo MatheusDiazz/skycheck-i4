@@ -13,7 +13,15 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from skycheck.contracts import SEVERITY, Flight, PredictedPoint, TrackPoint, TrafficTrack, worst
+from skycheck.contracts import (
+    SEVERITY,
+    Fact,
+    Flight,
+    PredictedPoint,
+    TrackPoint,
+    TrafficTrack,
+    worst,
+)
 from skycheck.core import conflict as cf
 from skycheck.core import fact_ids, geo
 from skycheck.core import thresholds as th
@@ -27,6 +35,13 @@ from .conftest import inputs
 T0 = datetime(2026, 6, 18, 18, 0, tzinfo=UTC)
 LAT0, LON0 = 28.0, -82.0
 LINES: dict[str, list[tuple[float, float]]] = {"AAA-BBB": [(LON0, LAT0), (-81.0, LAT0)]}
+# AAA -> BBB (~5.9 mi) -> CCC (~5.9 mi) -> DDD, eastbound along 28 N
+LINES3: dict[str, list[tuple[float, float]]] = {
+    "AAA-BBB": [(LON0, LAT0), (-81.9, LAT0)],
+    "BBB-CCC": [(-81.9, LAT0), (-81.8, LAT0)],
+    "CCC-DDD": [(-81.8, LAT0), (-81.0, LAT0)],
+}
+SEGS3 = ("AAA-BBB", "BBB-CCC", "CCC-DDD")
 MPD = geo.EARTH_RADIUS_MI * math.pi / 180.0
 REPO = Path(__file__).resolve().parents[4]
 
@@ -521,6 +536,8 @@ def test_traffic_hits_colors_and_message() -> None:
             near_entry_exit=None,
             vertical_ft=None,
             zone_lateral_mi=1.0,
+            lateral_mi=6.7,
+            radius_mi=4.0,
         ),
         conflict(segment_id="LAL-TPA"),
     ]
@@ -528,14 +545,18 @@ def test_traffic_hits_colors_and_message() -> None:
     assert red.rule_id == "TRAFFIC_IN_ZONE" and red.color == "red"
     assert red.message == (
         "aircraft N123AB predicted 0.6 mi / 203 ft from SIM-116 near STX entry at 14:32Z "
-        "(alert zone 1.5 mi / ±500 ft, team demo setting)"
+        "(alert zone 1.5 mi / \u00b1500 ft, team demo setting)"
     )
     assert red.threshold_source == th.ALERT_LATERAL.source == "TEAM DEMO SETTING"
-    assert red.fact_ids == [fact_ids.traffic("a1b2c3", NOW, "SIM-116")]
+    assert red.fact_ids == [fact_ids.traffic("a1b2c3", NOW, "SIM-116-ISM-STX")]
     assert red.observed == 0.6 and red.threshold == 1.5
     assert yellow.rule_id == "TRAFFIC_NEAR" and yellow.color == "yellow"
-    assert "aircraft ffff01" in yellow.message and "altitude unknown" in yellow.message
-    assert "alert zone 1 mi" in yellow.message
+    assert yellow.message == (
+        "advisory: aircraft ffff01 predicted 6.7 mi / altitude unknown from SIM-116 at 14:32Z "
+        "\u2014 within 3\u00d7 the alert zone after 4 mi prediction uncertainty "
+        "(team demo setting)"
+    )
+    assert "safe" not in yellow.message.lower()
     assert cf.traffic_hits(cs, "MCO-MLB", NOW) == []
 
 
@@ -543,27 +564,45 @@ def _numbers(text: str) -> list[float]:
     return [float(x) for x in re.findall(r"(?<![A-Za-z\d.])\d+(?:\.\d+)?", text)]
 
 
-@pytest.mark.parametrize(
-    "c",
-    [
-        conflict(),
-        conflict(vertical_ft=None, near_entry_exit=None, callsign="  ", zone_lateral_mi=1.0),
-    ],
-)
-def test_conflict_fact_values_cover_message(c: cf.Conflict) -> None:
-    fact = cf.conflict_fact(c, NOW)
-    assert fact.id == fact_ids.traffic(c.icao24, NOW, c.flight_id)
-    assert fact.kind == "traffic" and fact.sim is False and fact.observed_at == NOW
+def assert_values_cover_text(fact: Fact) -> None:
     text = fact.text
-    for ident in (str(fact.values["aircraft"]), c.flight_id):
+    for ident in (str(fact.values["aircraft"]), str(fact.values["flight_id"])):
         text = text.replace(ident, " ")
     hhmm = str(fact.values["cpa_time_utc"])
     assert hhmm in text
     text = text.replace(hhmm, " ")
     nums = {float(v) for v in fact.values.values() if isinstance(v, float | int)}
     for n in _numbers(text):
-        assert n in nums, (n, fact.values)
+        assert n in nums, (n, fact.text, fact.values)
+
+
+@pytest.mark.parametrize(
+    "c",
+    [
+        conflict(),
+        conflict(vertical_ft=None, near_entry_exit=None, callsign="  ", zone_lateral_mi=1.0),
+        conflict(severity="near", lateral_mi=6.66, radius_mi=4.0, more_near=2),
+        conflict(severity="near", segment_id=None, near_entry_exit=None),
+    ],
+)
+def test_conflict_fact_values_cover_message(c: cf.Conflict) -> None:
+    fact = cf.conflict_fact(c, NOW)
+    subject = f"{c.flight_id}-{c.segment_id}" if c.segment_id else c.flight_id
+    assert fact.id == fact_ids.traffic(c.icao24, NOW, subject)
+    assert fact.kind == "traffic" and fact.sim is False and fact.observed_at == NOW
+    assert fact.source == "OpenSky Network"
+    assert_values_cover_text(fact)
     assert fact.values["minutes_ahead_min"] == 4.2
+    assert fact.values["more_aircraft_count"] == float(c.more_near)
+
+
+def test_conflict_fact_source_and_observed_at() -> None:
+    (c,) = run([track(24, 0, ve=-2.0, at=T0 - timedelta(seconds=30))])
+    assert c.observed_at == T0 - timedelta(seconds=30) and c.source == "OpenSky"
+    f = cf.conflict_fact(c, T0)
+    assert f.source == "OpenSky" and f.observed_at == c.observed_at
+    assert f.id == fact_ids.traffic("abc123", T0, "SIM-116-AAA-BBB")  # stamped with the cycle
+    assert cf.conflict_fact(c, T0, source="adsb.lol").source == "adsb.lol"
 
 
 # ------------------------------------------------------------------ property tests (rule 3)
@@ -607,11 +646,35 @@ def learned_preds(draw: st.DrawFn):  # type: ignore[no-untyped-def]
 def test_learned_never_reduces_conflicts(tracks, learned) -> None:  # type: ignore[no-untyped-def]
     trs = [track(x, y, ve, vn, alt=a, icao=f"t{i}") for i, (x, y, ve, vn, a) in enumerate(tracks)]
     flights = [flight(), flight(fid="SIM-117", alt=2500, dep=T0 - timedelta(minutes=3))]
-    dr = {(c.flight_id, c.icao24): c for c in run(trs, flights)}
-    both = {(c.flight_id, c.icao24): c for c in run(trs, flights, learned=learned)}
+    dr = {(c.flight_id, c.icao24, c.segment_id): c for c in run(trs, flights)}
+    both = {(c.flight_id, c.icao24, c.segment_id): c for c in run(trs, flights, learned=learned)}
     for key, c in dr.items():
         assert key in both
         assert cf._SEV_RANK[both[key].severity] >= cf._SEV_RANK[c.severity]
+
+
+def worst_on(conflicts: Sequence[cf.Conflict], seg: str) -> int:
+    return SEVERITY[worst(*(h.color for h in cf.traffic_hits(conflicts, seg, T0)))]
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    tracks=st.lists(st.tuples(coords, coords, speeds, speeds, alts), min_size=1, max_size=3),
+    learned=learned_preds(),
+    dep_min=st.integers(-8, 4),
+)
+def test_learned_never_lowers_any_segment(tracks, learned, dep_min) -> None:  # type: ignore[no-untyped-def]
+    """Rule 3 per segment on a 3-segment flight: the learned model can never move a hit off a
+    segment or lower a segment's traffic color."""
+    trs = [track(x, y, ve, vn, alt=a, icao=f"t{i}") for i, (x, y, ve, vn, a) in enumerate(tracks)]
+    flights = [
+        flight(dep=T0 + timedelta(minutes=dep_min), lines=LINES3, segs=SEGS3, dest="DDD"),
+        flight(fid="SIM-117", alt=2500, lines=LINES3, segs=SEGS3, dest="DDD"),
+    ]
+    dr = run(trs, flights, lines=LINES3)
+    both = run(trs, flights, lines=LINES3, learned=learned)
+    for seg in SEGS3:
+        assert worst_on(both, seg) >= worst_on(dr, seg)
 
 
 sev = st.sampled_from(["near", "in_zone"])
@@ -641,3 +704,149 @@ def test_conflict_fact_ids_are_distinct_per_flight() -> None:
     a = fact_ids.traffic("abc123", t, "SIM-116")
     b = fact_ids.traffic("abc123", t, "SIM-117")
     assert a != b and a.startswith(fact_ids.traffic("abc123", t))
+
+
+# ------------------------------------------------------------------ safety-review fixes
+def test_learned_cannot_move_dr_hit_off_its_segment() -> None:
+    """Repro of the review BLOCK: hovering aircraft, DR in_zone on AAA-BBB, learned in_zone
+    later on CCC-DDD. Both segments must stay red."""
+    f = flight(lines=LINES3, segs=SEGS3, dest="DDD")
+    hover = track(4, 0)  # two fixes, zero velocity: held at x = 4 mi (SIM passes at +2 min)
+    dr = run([hover], [f], lines=LINES3)
+    assert worst_on(dr, "AAA-BBB") == 2
+    assert worst_on(dr, "CCC-DDD") == 0
+
+    def later(pts: Sequence[TrackPoint]) -> list[PredictedPoint]:
+        out = []
+        for h in (2, 4, 6, 8, 10):
+            lat, lon = off(16.0 if h >= 8 else 40.0, 0)  # on the taxi at +8 min (x = 16)
+            out.append(
+                PredictedPoint(
+                    lat=lat, lon=lon, alt_ft=1500, t=T0 + timedelta(minutes=h), radius_mi=0.5
+                )
+            )
+        return out
+
+    both = run([hover], [f], lines=LINES3, learned=later)
+    assert worst_on(both, "AAA-BBB") == 2  # the DR hit stays on its segment
+    assert worst_on(both, "CCC-DDD") == 2  # and the learned one is added
+    segs = [c.segment_id for c in both]
+    assert segs == sorted(segs, key=lambda s: SEGS3.index(s or ""))  # deterministic, by t_cpa
+    preds = {c.segment_id: c.predictor for c in both}
+    assert preds["AAA-BBB"] == "dead_reckoning"
+
+
+def test_interval_spanning_two_segments_counts_for_both() -> None:
+    f = flight(lines=LINES3, segs=SEGS3, dest="DDD")  # leaves AAA-BBB at ~2.9 min
+    got = run([track(5.9, 0)], [f], lines=LINES3)  # hovering on the BBB waypoint
+    assert {c.segment_id for c in got if c.severity == "in_zone"} >= {"AAA-BBB", "BBB-CCC"}
+
+
+def test_dr_lookback_covers_traffic_max_age() -> None:
+    assert th.DR_LOOKBACK.unit == "s" and th.TRAFFIC_MAX_AGE.unit == "s"
+    assert th.DR_LOOKBACK.value >= th.TRAFFIC_MAX_AGE.value
+
+
+def single_fix(x: float, y: float, *, age_s: float = 0, alt: float | None = 1500) -> TrafficTrack:
+    lat, lon = off(x, y)
+    t = T0 - timedelta(seconds=age_s)
+    return TrafficTrack(
+        icao24="solo01",
+        callsign=None,
+        sim=False,
+        source="OpenSky",
+        positions=[TrackPoint(lat=lat, lon=lon, alt_ft=alt, t=t)],
+        observed_at=t,
+    )
+
+
+def test_single_fresh_fix_is_checked() -> None:
+    (c,) = run([single_fix(8, 0.3)])  # 0.3 mi off the path, the SIM passes at +4 min
+    assert SEVERITY_RANK[c.severity] >= 1
+    assert c.severity == "in_zone" and c.predictor == "dead_reckoning"
+    assert run([single_fix(8, 30)]) == []  # far away: nothing
+
+
+def test_single_old_fix_capped_to_near() -> None:
+    # 5 mi off the path, fix 300 s old: radius 2 mi/min x 7+ min, capped 2 (in) / 4 (near)
+    (c,) = run([single_fix(8, 5, age_s=300)])
+    assert c.severity == "near" and c.radius_mi == th.CONFLICT_NEAR_RADIUS_CAP.value
+
+
+def test_fixes_310s_apart_hovering_on_path() -> None:
+    lat, lon = off(8, 0)
+    pts = [TrackPoint(lat=lat, lon=lon, alt_ft=1500, t=T0 - timedelta(seconds=s)) for s in (310, 0)]
+    tr = TrafficTrack(icao24="hov310", sim=False, positions=pts, source="OpenSky", observed_at=T0)
+    (c,) = run([tr])
+    assert c.severity == "in_zone"
+
+
+def test_fixes_too_far_apart_fall_back_to_hold() -> None:
+    lat, lon = off(8, 0)
+    far = off(60, 60)
+    pts = [
+        TrackPoint(lat=far[0], lon=far[1], alt_ft=1500, t=T0 - timedelta(seconds=500)),
+        TrackPoint(lat=lat, lon=lon, alt_ft=1500, t=T0),
+    ]
+    assert cf.dead_reckon(pts) == []
+    tr = TrafficTrack(icao24="gap500", sim=False, positions=pts, source="OpenSky", observed_at=T0)
+    (c,) = run([tr])
+    assert c.severity == "in_zone"
+
+
+@pytest.mark.parametrize(("cross_min", "expected"), [(5.78, "in_zone"), (5.5, "near")])
+def test_vertical_minimum_over_the_lateral_window(
+    monkeypatch: pytest.MonkeyPatch, cross_min: float, expected: str
+) -> None:
+    """Head-on (closing 4 mi/min, lateral CPA at +6 min, inside the 1-mi zone for +/-15 s) with
+    the aircraft descending 2400 ft/min through the taxi's 1500 ft at `cross_min`. Crossing at
+    5.78 min (13 s before CPA) leaves 528 ft at the lateral CPA (> 500: "near" if judged only
+    there) but 0 ft inside the in-zone window, so it is in_zone."""
+    zero_dr_radius(monkeypatch)
+    alt0 = 1500 + 2400 * cross_min
+    (c,) = run([track(24, 0, ve=-2.0, alt=alt0, climb=-2400)])
+    assert c.severity == expected
+    if expected == "in_zone":
+        assert c.vertical_ft == pytest.approx(0, abs=1)
+
+
+def test_vertical_crossing_just_outside_window_is_near(monkeypatch: pytest.MonkeyPatch) -> None:
+    zero_dr_radius(monkeypatch)
+    # crosses 1500 ft 30 s before lateral CPA: 600 ft at the in-zone window edge (15 s before),
+    # so not in_zone; the 3-mi near window (+/-45 s) contains the crossing, so near at 0 ft
+    (c,) = run([track(24, 0, ve=-2.0, alt=1500 + 2400 * 5.5, climb=-2400)])
+    assert c.severity == "near" and c.vertical_ft == pytest.approx(0, abs=1)
+
+
+def test_within_and_min_abs_helpers() -> None:
+    assert cf._within((0.5, 0.0), (0.0, 0.0), 1.0) == (0.0, 1.0)  # no relative motion
+    assert cf._within((2.0, 0.0), (0.0, 0.0), 1.0) is None
+    assert cf._within((5.0, 5.0), (1.0, 0.0), 1.0) is None  # never within
+    assert cf._within((-10.0, 0.0), (1.0, 0.0), 1.0) is None  # reaches it only after s = 1
+    lo, hi = cf._within((-2.0, 0.0), (4.0, 0.0), 1.0) or (9.0, 9.0)
+    assert (lo, hi) == pytest.approx((0.25, 0.75))
+    assert cf._min_abs(100.0, -100.0, 0.0, 1.0) == 0.0
+    assert cf._min_abs(100.0, 300.0, 0.5, 1.0) == pytest.approx(200.0)
+
+
+def test_near_hits_collapse_per_flight_and_segment(monkeypatch: pytest.MonkeyPatch) -> None:
+    zero_dr_radius(monkeypatch)
+    trs = [track(0, y, ve=2.0, icao=f"n{i}", callsign=None) for i, y in enumerate((2.5, 1.5, 2.0))]
+    got = run(trs)
+    assert [c.severity for c in got] == ["near"] * 3
+    (hit,) = cf.traffic_hits(got, "AAA-BBB", T0)
+    assert hit.rule_id == "TRAFFIC_NEAR" and hit.color == "yellow"
+    assert hit.message.startswith("advisory: aircraft n1 predicted 1.5 mi")
+    assert hit.message.endswith("; and 2 more aircraft near SIM-116 on this segment")
+    lead = next(c for c in got if c.icao24 == "n1")
+    fact = cf.conflict_fact(lead, T0)
+    assert hit.fact_ids == [fact.id] and fact.text == hit.message
+    assert fact.values["more_aircraft_count"] == 2.0
+    assert_values_cover_text(fact)
+    # a second flight gets its own near hit; an in_zone is never collapsed
+    two = run(trs + [track(0, 0.2, ve=2.0, icao="z9")], [flight(), flight(fid="SIM-117")])
+    hits = cf.traffic_hits(two, "AAA-BBB", T0)
+    assert sorted(h.rule_id for h in hits) == ["TRAFFIC_IN_ZONE"] * 2 + ["TRAFFIC_NEAR"] * 2
+
+
+SEVERITY_RANK = {"near": 1, "in_zone": 2}

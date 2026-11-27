@@ -91,12 +91,18 @@ DR_RADIUS_PER_MIN = Threshold(0.15, "mi/min", TEAM)
 # Dead reckoning needs >= 2 fixes this far apart, both within the lookback of the newest fix.
 DR_MIN_SPAN = Threshold(20, "s", TEAM)
 DR_TARGET_SPAN = Threshold(60, "s", TEAM)  # velocity from the fix closest to 60 s before newest
-DR_LOOKBACK = Threshold(300, "s", TEAM)
+# >= TRAFFIC_MAX_AGE, so any two fresh fixes (both within the fresh window) give a velocity.
+DR_LOOKBACK = Threshold(360, "s", TEAM)
 # Learned-model radii (up to ~17 mi @10 min) are capped at these when testing in_zone / near, so
 # a huge uncertainty becomes advisory "near" instead of flooding red. Dead-reckoning radii are
 # NEVER capped, so a dead-reckoning in_zone is never lost (DR @10 min stays below the cap).
 CONFLICT_RADIUS_CAP = Threshold(2, "mi", TEAM)
 CONFLICT_NEAR_RADIUS_CAP = Threshold(4, "mi", TEAM)
+# A fresh aircraft without a usable velocity (one fix, or fixes too far apart) is never skipped
+# (rule 2: unknown is cautious). It is held at its newest fix with a radius growing at this
+# speed (2 mi/min ~ 104 kt) x minutes since that fix, capped like learned radii
+# (CONFLICT_RADIUS_CAP / CONFLICT_NEAR_RADIUS_CAP), so near the taxi it is at least "near".
+TRAFFIC_UNKNOWN_SPEED_MI_MIN = Threshold(2, "mi/min", TEAM)
 
 # --- traffic layer (M6): which aircraft are drawn and how much history a track keeps ---
 TRAFFIC_MAX_ALT_FT = Threshold(10000, "ft", TEAM)  # above this: not air-taxi relevant, dropped
