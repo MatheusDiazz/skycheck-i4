@@ -42,6 +42,7 @@ from skycheck.contracts import (
     FlightDetail,
     HazardArea,
     HorizonStatuses,
+    RawRecordOut,
     RuleHit,
     SegmentInfo,
     SegmentStatus,
@@ -62,7 +63,7 @@ from skycheck.forecast import (
 from skycheck.ingest.facts_basic import build_facts, dangling_fact_ids
 from skycheck.ingest.hazards import in_force, parse_hazards
 from skycheck.ingest.obs import latest_obs, missing_obs
-from skycheck.ingest.pirep_layer import PirepLayer, staged_record
+from skycheck.ingest.pirep_layer import STAGED_ID, PirepLayer, staged_record
 from skycheck.ingest.pirep_layer import assess as assess_pirep_layer
 from skycheck.ingest.source import FeedResult, RawRecord, Source, TrafficHistory
 from skycheck.ingest.traffic import (
@@ -396,7 +397,9 @@ def status_at_eta(
     haz_time = max(enter_at, ctx.now)  # a segment already entered is judged by today's data
     times = [ctx.now, haz_time, *ctx.hazard_starts(ctx.now, max(exit_at, haz_time))]
     checked: list[SegmentStatus] = [
-        rules.evaluate_segment(inputs(t, ctx.hazards_at(t))) for t in dict.fromkeys(times)
+        # PIREPs only from the segment's own time on (they age out of later ETAs)
+        rules.evaluate_segment(inputs(t, ctx.hazards_at(t), pireps=t >= haz_time))
+        for t in dict.fromkeys(times)
     ]
     if any(is_pipeline_error(h) for st in [base, *checked] for h in st.hits):
         raise RuntimeError(f"segment pipeline error for {info.segment_id}")
@@ -1212,6 +1215,22 @@ def run_cycle(
             if cf.id not in have:
                 have.add(cf.id)
                 out.append(cf)
+        # every assessed PIREP's original record is evidence too (flagged ones included)
+        have_raw = {r.ref for r in raw_out}
+        for v in pireps.views:
+            rec = records.get(v.raw_ref) if v.raw_ref else None
+            if rec is not None and rec.ref not in have_raw:
+                have_raw.add(rec.ref)
+                raw_out.append(
+                    RawRecordOut(
+                        ref=rec.ref,
+                        feed=rec.feed,
+                        observed_at=rec.observed_at,
+                        payload=rec.payload,
+                        sim=v.id == STAGED_ID,
+                    )
+                )
+        raw_out.sort(key=lambda r: r.ref)
         return sorted(out, key=lambda f: f.id), raw_out
 
     facts, raw = facts_for(statuses, flights, horizons)

@@ -2885,6 +2885,58 @@
         ]
       }
     },
+    "/api/flights/{flight_id}/question": {
+      "post": {
+        "operationId": "question_api_flights__flight_id__question_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_id",
+            "required": true,
+            "schema": {
+              "title": "Flight Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Question",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/flights/{flight_id}/report.pdf": {
       "get": {
         "operationId": "report_pdf_api_flights__flight_id__report_pdf_get",
