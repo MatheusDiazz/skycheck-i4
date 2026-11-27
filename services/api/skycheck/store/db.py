@@ -111,11 +111,17 @@ class BriefingCacheRow(Base):
 
 
 class FlightStateRow(Base):
-    """Latest human decision per flight: approved or held."""
+    """Latest human decision per flight: approved or held.
+
+    `flight_id` holds the STATE KEY `<sim day>:<flight id>:<HHMM departure>` (`repo.state_key`):
+    SIM ids repeat every day, so a decision belongs to one scheduled flight, not to an id.
+    `decided_data_at` is the DATA time of the decision (replay-aware): a decision made at a data
+    time later than the current replay time does not apply (ADR 0010)."""
 
     __tablename__ = "flight_state"
 
     flight_id: Mapped[str] = mapped_column(sa.String(40), primary_key=True)
+    decided_data_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     state: Mapped[str] = mapped_column(sa.String(20))
     decided_at: Mapped[datetime] = mapped_column(UTCDateTime)
     decision_id: Mapped[str] = mapped_column(sa.String(40))

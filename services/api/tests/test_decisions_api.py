@@ -13,7 +13,7 @@ from skycheck.api.main import create_app
 from skycheck.api.roster import Roster, edit_distance, same_person
 from skycheck.clock import FixedClock
 from skycheck.config import Settings
-from skycheck.contracts import Color, Decision, DecisionRequest
+from skycheck.contracts import Color, Decision, DecisionRequest, Flight
 from skycheck.hashing import sha256_of
 from skycheck.store.cycle_store import MemoryCycleStore
 from skycheck.store.db import make_engine
@@ -319,7 +319,8 @@ def test_decisions_are_append_only() -> None:
 def test_hold_cleared_once_and_seen_idempotent() -> None:
     c, _, repo, _ = world(RED)
     assert post(c, brief(c), "hold", hold_reason_code="weather_at_eta").status_code == 200
-    held = repo.held_flights()
+    sim1 = Flight.model_validate(c.get("/api/flights/SIM-1").json()["flight"])
+    held = repo.held_flights([sim1], NOW)
     assert list(held) == ["SIM-1"]
     still_red = mk_result(RED)
     assert compute_alerts(still_red, still_red, held, {}) == []
@@ -551,6 +552,11 @@ def make_decision(c: TestClient, repo: Repository, did: str) -> Decision:
     )
 
 
+def states(repo: Repository, d: Decision) -> dict[str, str]:
+    got = repo.flight_states([d.snapshot.flight], d.snapshot.valid_at)
+    return {k: v.state for k, v in got.items()}
+
+
 def test_compare_and_set_lets_only_one_of_two_decisions_commit() -> None:
     c, _, repo, _ = world()
     first, second = make_decision(c, repo, "D-1"), make_decision(c, repo, "D-2")
@@ -573,7 +579,7 @@ def test_compare_and_set_lets_only_one_of_two_decisions_commit() -> None:
         )
     assert e2.value.reason == "decided_since"
     assert [d.id for d in repo.list_decisions()] == ["D-1"]
-    assert repo.flight_states() == {"SIM-1": "held"}
+    assert states(repo, first) == {"SIM-1": "held"}
     repo.add_decision(
         second,
         "approved",
@@ -581,7 +587,7 @@ def test_compare_and_set_lets_only_one_of_two_decisions_commit() -> None:
         snapshot_cycle_id=cid,
         latest_cycle_id=lambda: cid,
     )
-    assert repo.flight_states() == {"SIM-1": "approved"}
+    assert states(repo, first) == {"SIM-1": "approved"}
 
 
 def test_cycle_moving_before_commit_rolls_everything_back() -> None:
@@ -592,7 +598,7 @@ def test_cycle_moving_before_commit_rolls_everything_back() -> None:
             d, "held", seen_decision_id="", snapshot_cycle_id="old", latest_cycle_id=lambda: "new"
         )
     assert e.value.reason == "stale_snapshot"
-    assert repo.list_decisions() == [] and repo.flight_states() == {}
+    assert repo.list_decisions() == [] and states(repo, d) == {}
 
 
 def test_served_snapshots_older_than_24h_are_pruned() -> None:

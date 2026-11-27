@@ -181,6 +181,11 @@ class FlightDetail(Contract):
         if [s.segment_id for s in self.statuses_at_eta] != ids:
             raise ValueError("statuses_at_eta must match the flight's timings, in order")
         expected = worst(*(s.color for s in self.statuses_at_eta)) if ids else "red"
+        alt = self.flight.approved_alternative
+        if alt is not None:
+            # An approved alternative is the flight now: its re-evaluated status counts too,
+            # and can only make the flight more cautious (safety rule 3).
+            expected = worst(expected, alt.status)
         if self.flight.status != expected:
             raise ValueError(f"flight status {self.flight.status} != worst at ETAs ({expected})")
         return self

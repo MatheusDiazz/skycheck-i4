@@ -42,6 +42,11 @@ def timing(flight_id: str, segment_id: str) -> str:
     return f"F-TIME-{flight_id}-{segment_id}"
 
 
+def alternative(flight_id: str, departure_at: datetime, destination: str, segment_id: str) -> str:
+    """One segment of one suggested alternative (its own timing; not the original flight's)."""
+    return f"F-ALT-{flight_id}-{_stamp(departure_at)}-{destination}-{segment_id}"
+
+
 def rule(segment_id: str, rule_id: str, valid_at: datetime, subject: str | None = None) -> str:
     """One rule hit on one segment. ``subject`` tells apart hits with the same rule id on the
     same segment (VIS_LT_3 at KLAL and at KGIF; NO_DATA for KLAL, KGIF, KBOW; two CWAs): the

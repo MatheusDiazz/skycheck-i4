@@ -24,9 +24,18 @@ no fact to cite (the feed status itself is the evidence), so their `fact_ids` is
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 
-from skycheck.contracts import Alert, CycleResult, Fact, FlightDetail, SegmentStatus
+from skycheck.contracts import (
+    Alert,
+    Color,
+    CycleResult,
+    Fact,
+    FlightDetail,
+    FlightSegmentTiming,
+    SegmentStatus,
+)
 
 RANK = {"green": 0, "yellow": 1, "red": 2}
 
@@ -114,6 +123,40 @@ def _weather_change(
                     sim=True,
                 )
             )
+    return out
+
+
+def alternative_weather_change(
+    flight_id: str,
+    timings: Sequence[FlightSegmentTiming],
+    before: Mapping[str, Color],
+    after: Mapping[str, Color],
+    now: datetime,
+    cycle_id: str,
+) -> list[Alert]:
+    """weather_change for an approved ALTERNATIVE: it is in the air by ITS timings (the caller
+    checks) and a segment it has not yet left got worse since the previous evaluation. The
+    evaluation is code-decided (`api.alternatives`); there is no fact to cite."""
+    out: list[Alert] = []
+    for t in timings:
+        old, new = before.get(t.segment_id), after.get(t.segment_id)
+        if old is None or new is None or t.exit_at <= now or RANK[new] <= RANK[old]:
+            continue
+        out.append(
+            Alert(
+                id=f"A-weather_change-{flight_id}-{t.segment_id}-{cycle_id}",
+                kind="weather_change",
+                flight_id=flight_id,
+                segment_id=t.segment_id,
+                message=(
+                    f"{flight_id} (SIM, approved alternative): {t.segment_id} ahead changed "
+                    f"from {old.upper()} to {new.upper()}"
+                ),
+                fact_ids=[],
+                created_at=now,
+                sim=True,
+            )
+        )
     return out
 
 

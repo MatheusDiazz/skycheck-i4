@@ -23,6 +23,7 @@ failure can never become a green option. Nothing here writes a decision or chang
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -37,8 +38,8 @@ from skycheck.contracts import (
 )
 from skycheck.core import conflict
 from skycheck.core.timing import segment_timings
-from skycheck.cycle import load_entry_exit, load_segment_lines
-from skycheck.ingest.traffic import trajectory_predictor
+from skycheck.cycle import HORIZON_OFFSETS_MIN, load_entry_exit, load_segment_lines
+from skycheck.ingest.traffic import Predictor, trajectory_predictor
 from skycheck.sim.schedule import Corridor, load_corridor
 
 LOG = logging.getLogger(__name__)
@@ -61,6 +62,14 @@ def route_segments(corridor: Corridor, flight: Flight) -> list[str]:
     return ids
 
 
+@dataclass
+class _Context:
+    corridor: Corridor
+    lines: dict[str, list[tuple[float, float]]]
+    entry_exit: dict[str, tuple[float, float]]
+    predictor: Predictor | None
+
+
 class AlternativeEvaluator:
     """Callable `Flight -> Flight` (the `core.alternatives.Evaluate` shape) for one CycleResult."""
 
@@ -73,10 +82,13 @@ class AlternativeEvaluator:
         for h in sorted(result.horizons, key=lambda x: x.offset_min):
             samples.append((h.valid_at, {s.segment_id: s for s in h.statuses}))
         self._samples = samples
+        self._ctx: _Context | None = None
 
     def _weather_color(self, segment_id: str, enter_at: datetime, exit_at: datetime) -> Color:
         times = [t for t, _ in self._samples]
-        if len(times) < 4:  # the cycle did not produce its +60/+120/+180 horizons
+        if (
+            len(times) < len(HORIZON_OFFSETS_MIN) + 1
+        ):  # the cycle did not produce its +60/+120/+180 horizons
             raise RuntimeError("no horizon statuses in the latest cycle")
         if exit_at > times[-1]:
             raise RuntimeError("segment ends beyond the model's 180 min horizon")
@@ -91,32 +103,45 @@ class AlternativeEvaluator:
             colors.append(status.color)
         return worst(*colors)
 
-    def __call__(self, candidate: Flight) -> Flight:
-        corridor = load_corridor(self._data_dir)
-        ids = route_segments(corridor, candidate)
+    def _context(self) -> _Context:
+        """Corridor, segment lines and the trajectory predictor: loaded once per evaluator."""
+        if self._ctx is None:
+            self._ctx = _Context(
+                corridor=load_corridor(self._data_dir),
+                lines=load_segment_lines(self._data_dir),
+                entry_exit=load_entry_exit(self._data_dir),
+                predictor=trajectory_predictor(get_settings().trajectory_model_path),
+            )
+        return self._ctx
+
+    def detail(self, candidate: Flight) -> tuple[Flight, dict[str, Color]]:
+        """The candidate with its own timings and worst status, and each segment's color."""
+        ctx = self._context()
+        ids = route_segments(ctx.corridor, candidate)
         timings: list[FlightSegmentTiming] = segment_timings(
-            [(s, corridor.segment_length_mi[s]) for s in ids],
+            [(s, ctx.corridor.segment_length_mi[s]) for s in ids],
             candidate.departure_at,
             candidate.cruise_mph,
         )
         provisional = candidate.model_copy(
             update={"timings": timings, "status": "red", "state": "scheduled"}
         )
-        lines = load_segment_lines(self._data_dir)
-        predictor = trajectory_predictor(get_settings().trajectory_model_path)
         now = self._res.valid_at
         conflicts = conflict.check_conflicts(
             [t for t in self._res.traffic if not t.sim],
             [provisional],
-            lines,
-            load_entry_exit(self._data_dir),
+            ctx.lines,
+            ctx.entry_exit,
             now,
-            learned=predictor,
+            learned=ctx.predictor,
         )
-        colors: list[Color] = []
+        per_segment: dict[str, Color] = {}
         for t in timings:
-            colors.append(self._weather_color(t.segment_id, t.enter_at, t.exit_at))
+            colors = [self._weather_color(t.segment_id, t.enter_at, t.exit_at)]
             colors.extend(h.color for h in conflict.traffic_hits(conflicts, t.segment_id, now))
-        return candidate.model_copy(
-            update={"timings": timings, "status": worst(*colors) if colors else "red"}
-        )
+            per_segment[t.segment_id] = worst(*colors)
+        status: Color = worst(*per_segment.values()) if per_segment else "red"
+        return candidate.model_copy(update={"timings": timings, "status": status}), per_segment
+
+    def __call__(self, candidate: Flight) -> Flight:
+        return self.detail(candidate)[0]
