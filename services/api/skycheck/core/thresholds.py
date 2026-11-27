@@ -126,6 +126,15 @@ ALT_SHIFTS_MIN: tuple[int, ...] = tuple(
 ALT_MIN_LEAD = Threshold(10, "min", TEAM)
 ALT_MAX_OPTIONS = Threshold(2, "options", SPEC)  # "returns 1-2 options"
 
+# --- PIREPs (M8, rule PIREP_MOD_PLUS: a validated moderate-or-worse report raises to yellow) ---
+PIREP_RADIUS = Threshold(20, "mi", TEAM)  # report within this of the segment line
+PIREP_MAX_AGE = Threshold(60, "min", TEAM)  # older reports no longer raise a segment
+# Air taxis cruise 1,000-3,000 ft (FDOT plan p.3); reports above this are not about their air.
+# PIREP altitudes are MSL; the corridor is near sea level, so MSL ~ AGL here.
+PIREP_MAX_ALT = Threshold(5000, "ft", TEAM)
+# Longest raw PIREP the reader accepts (real IEM summer-2025 PIREPs are under 300 chars).
+PIREP_MAX_CHARS = Threshold(600, "chars", TEAM)
+
 # --- SIM schedule (docs/decisions/0005-sim-schedule.md). Demo sizing, not an FDOT number. ---
 SIM_FLIGHTS_PER_DAY = Threshold(32, "flights", TEAM)  # demo-friendly; plan p.39 gives the mix
 

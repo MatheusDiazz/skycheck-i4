@@ -45,4 +45,4 @@ The fields:
 ## Prompts
 
 - `briefing.v1.md` (M4): used by `skycheck/llm/briefing.py`; output schema `BriefingOutput`; guarded by `evals/briefing_cases.jsonl` (`uv run python -m evals.run briefing` from `services/api`). The FACTS and CODE COLORS blocks are appended by code as JSON with `<` and `>` escaped, so no fact text can close a block.
-- The PIREP reader prompt comes in M8 (see `docs/build-plan.md`).
+- `pirep.v1.md` (M8): used by `skycheck/llm/pirep_reader.py`; output schema `PirepExtraction`, re-validated in code; guarded by `evals/pirep_labeled.jsonl` (`uv run python -m evals.run pirep`) and `evals/injection.jsonl` (`uv run python -m evals.run injection`). The raw report is appended by code as a JSON string with `<` and `>` escaped, between `<<<BEGIN_UNTRUSTED_PIREP_JSON_STRING ...>>>` / `<<<END_UNTRUSTED_PIREP_JSON_STRING>>>`, so no report can close the block. Real runs: `evals/results/pirep_gemini.json`, `evals/results/injection_gemini.json`.
