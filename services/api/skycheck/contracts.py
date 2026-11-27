@@ -379,6 +379,11 @@ class Decision(Contract):
     created_at: datetime
     snapshot: DecisionSnapshot
     snapshot_sha256: str = Field(pattern=SHA256_HEX)
+    integrity_ok: bool = Field(
+        default=True,
+        description="False when the stored row no longer matches its hash or its alternative "
+        "(the log shows it; flights depending on it are never served)",
+    )
 
 
 # ---------------------------------------------------------------- freshness

@@ -764,6 +764,12 @@ export interface components {
             flight_id: string;
             /** Id */
             id: string;
+            /**
+             * Integrity Ok
+             * @description False when the stored row no longer matches its hash or its alternative (the log shows it; flights depending on it are never served)
+             * @default true
+             */
+            integrity_ok: boolean;
             request: components["schemas"]["DecisionRequest"];
             snapshot: components["schemas"]["DecisionSnapshot"];
             /** Snapshot Sha256 */
