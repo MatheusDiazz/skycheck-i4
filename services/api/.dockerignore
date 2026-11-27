@@ -22,7 +22,10 @@
 apps
 docs
 evals
-models
+models/*
+!models/artifacts
+models/artifacts/*
+!models/artifacts/weather-v1*
 infra
 .github
 data/raw

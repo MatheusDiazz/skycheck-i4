@@ -7,6 +7,7 @@ set is loaded from the CycleStore at the start of every cycle and saved on every
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import get_args
 
 from pydantic import ValidationError
 
+from skycheck.alerts import compute_alerts
 from skycheck.clock import Clock, ReplayClock, SystemClock
 from skycheck.config import Settings
 from skycheck.contracts import CycleResult, FeedName, SegmentInfo, SwitchState
@@ -21,6 +23,7 @@ from skycheck.cycle import assigned_stations, load_segments, run_cycle
 from skycheck.ingest.source import Source
 from skycheck.ingest.sources import ICAO_RE, LiveSource, ReplaySource, Switchable
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
+from skycheck.store.repo import Repository
 
 LOG = logging.getLogger(__name__)
 FEEDS: tuple[str, ...] = get_args(FeedName)
@@ -111,6 +114,7 @@ class WorkerRuntime:
     store: CycleStore
     segments: list[SegmentInfo] = field(default_factory=list)
     wall_clock: Clock = field(default_factory=SystemClock)
+    repo_factory: Callable[[], Repository] | None = None
 
     @classmethod
     def from_settings(
@@ -120,7 +124,10 @@ class WorkerRuntime:
         source: Source | None = None,
         store: CycleStore | None = None,
         wall_clock: Clock | None = None,
+        repo_factory: Callable[[], Repository] | None = None,
     ) -> WorkerRuntime:
+        if repo_factory is None:
+            repo_factory = lambda: Repository.from_settings(settings)  # noqa: E731
         store = store or make_cycle_store(settings)
         wall_clock = wall_clock or SystemClock()
         clock = clock or build_clock(settings, store, wall_clock)
@@ -131,6 +138,7 @@ class WorkerRuntime:
             store=store,
             segments=load_segments(settings.data_dir),
             wall_clock=wall_clock,
+            repo_factory=repo_factory,
         )
 
     def _sync_source(self, state: SwitchState) -> None:
@@ -145,18 +153,33 @@ class WorkerRuntime:
         replay_date = None
         if self.settings.skycheck_source == "replay":
             replay_date = f"{self.clock.now():%Y-%m-%d}"
+        previous = previous_or_none(self.store)
         result = run_cycle(
             self.source,
             self.clock,
             self.segments,
-            previous_or_none(self.store),
+            previous,
             source_kind=self.settings.skycheck_source,
             replay_date=replay_date,
             data_dir=self.settings.data_dir,
             wall_clock=self.wall_clock,
         )
         self.store.put(result)
+        self._publish_alerts(previous, result)
         return result
+
+    def _publish_alerts(self, previous: CycleResult | None, result: CycleResult) -> None:
+        """Alerts go to the DB. A DB outage must not stop the cycle (the colors are already
+        published) but it is logged loudly: a lost alert is visible in the logs."""
+        if self.repo_factory is None:
+            return
+        try:
+            repo = self.repo_factory()
+            created = repo.add_alerts(compute_alerts(previous, result, repo.held_flights()))
+            if created:
+                LOG.info("alerts created: %s", [a.id for a in created])
+        except Exception:
+            LOG.exception("alert computation/persistence failed for cycle %s", result.cycle_id)
 
     def set_switch(self, name: str, *, disabled: bool) -> SwitchState:
         """Validate, persist, and apply a feed or station switch. Raises ValueError if unknown."""

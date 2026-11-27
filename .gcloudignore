@@ -18,7 +18,8 @@
 data/raw
 data/cache
 data/recordings
-models/artifacts
+models/artifacts/*
+!models/artifacts/weather-v1*
 **/*.pem
 **/*service-account*.json
 **/credentials.json

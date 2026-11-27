@@ -413,6 +413,16 @@ def _now_labelled(details: list[FlightDetail], now: datetime) -> list[SegmentSta
     return [s.model_copy(update={"valid_at": now}) for d in details for s in d.statuses_at_eta]
 
 
+def attach_flight_facts(flights: list[FlightDetail], facts: list[Fact]) -> list[FlightDetail]:
+    """Fill FlightDetail.facts with the facts its statuses' hits cite (raw links resolve)."""
+    by_id = {f.id: f for f in facts}
+    out: list[FlightDetail] = []
+    for d in flights:
+        cited = dict.fromkeys(fid for s in d.statuses_at_eta for h in s.hits for fid in h.fact_ids)
+        out.append(d.model_copy(update={"facts": [by_id[i] for i in cited if i in by_id]}))
+    return out
+
+
 def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
     """What the public API serves: the stored result with colors re-aged (M1 review).
 
@@ -537,7 +547,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
         update={
             "statuses": statuses,
             "facts": list(facts.values()),
-            "flights": flights,
+            "flights": attach_flight_facts(flights, list(facts.values())),
             "stations": aged,
         }
     )
@@ -766,7 +776,7 @@ def run_cycle(
         facts=facts,
         hazards=hazards,
         raw=raw,
-        flights=flights,
+        flights=attach_flight_facts(flights, facts),
     )
 
 

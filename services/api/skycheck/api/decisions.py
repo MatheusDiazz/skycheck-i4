@@ -1,0 +1,315 @@
+"""Briefing view, decisions and alert acknowledgement: where safety rules 6 and 7 are enforced.
+
+The UI is never trusted. For every decision this module:
+
+1. resolves the user and the confirmer in the SERVER roster (the client's role claims are
+   checked, `confirmed_by_role` is ignored and looked up);
+2. finds the snapshot the dispatcher saw by its hash (unknown -> 409);
+3. recomputes the flight's color NOW from the latest (re-aged) CycleResult and answers 409 if it
+   differs from the snapshot's, or if the action does not fit that color;
+4. stores the decision with the full snapshot and a SHA-256 recomputed on the server.
+
+Nothing here approves or holds a flight by itself: every state change is a human request.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import HTTPException
+
+from skycheck.api.roster import Roster, same_person
+from skycheck.clock import Clock
+from skycheck.contracts import (
+    Alert,
+    Briefing,
+    BriefingView,
+    Color,
+    CycleResult,
+    Decision,
+    DecisionRequest,
+    DecisionSnapshot,
+    Fact,
+    FlightDetail,
+    RosterUser,
+    SeenRequest,
+)
+from skycheck.cycle import reage_result
+from skycheck.hashing import sha256_of
+from skycheck.llm.facts import facts_for_flight, flight_color
+from skycheck.store.repo import Repository, SnapshotMismatch
+
+LOG = logging.getLogger(__name__)
+
+Action = Literal["approve", "hold", "override_approve"]
+BriefingWriter = Callable[..., Briefing]
+ALLOWED: dict[Color, list[Action]] = {
+    "green": ["approve", "hold"],
+    "yellow": ["approve", "hold"],  # approve needs a typed reason
+    "red": ["hold", "override_approve"],  # approving needs a supervisor (rule 6)
+}
+
+
+def allowed_actions(color: Color) -> list[Action]:
+    return list(ALLOWED[color])
+
+
+def _make_briefing(
+    detail: FlightDetail,
+    facts: Sequence[Fact],
+    color: Color,
+    segment_colors: Mapping[str, Color],
+    *,
+    provider: Any,
+    cache: Any,
+    now: datetime,
+    flight_id: str,
+) -> Briefing:
+    """Adapter to `skycheck.llm.briefing.write_briefing` (owned by the LLM lane)."""
+    module = importlib.import_module("skycheck.llm.briefing")
+    briefing = module.write_briefing(
+        detail,
+        facts,
+        color,
+        segment_colors,
+        provider=provider,
+        cache=cache,
+        now=now,
+        flight_id=flight_id,
+    )
+    return Briefing.model_validate(briefing)
+
+
+def fallback_briefing(
+    flight_id: str, facts: list[Fact], now: datetime, reason: str, model: str = "none"
+) -> Briefing:
+    return Briefing(
+        flight_id=flight_id,
+        generated_at=now,
+        sentences=[],
+        facts=facts,
+        fallback=True,
+        fallback_reason=reason,
+        model=model,
+    )
+
+
+def overlay_state(detail: FlightDetail, states: Mapping[str, str]) -> FlightDetail:
+    """Merge the human decision into the cycle's time-based state.
+
+    A held flight stays held until a new decision; an approved one shows `approved` until its
+    departure, then the time-based airborne/landed state takes over.
+    """
+    decided = states.get(detail.flight.id)
+    current = detail.flight.state
+    new: str = current
+    if decided == "held":
+        new = "held"
+    elif decided == "approved" and current == "scheduled":
+        new = "approved"
+    if new == current:
+        return detail
+    return detail.model_copy(update={"flight": detail.flight.model_copy(update={"state": new})})
+
+
+def current_color(detail: FlightDetail) -> Color:
+    return flight_color(detail.flight, detail.statuses_at_eta)
+
+
+def snapshot_color(snapshot: DecisionSnapshot) -> Color:
+    return flight_color(snapshot.flight, snapshot.statuses)
+
+
+class DecisionService:
+    def __init__(
+        self,
+        *,
+        repo_factory: Callable[[], Repository],
+        latest: Callable[[], CycleResult],
+        clock: Clock,
+        roster: Roster,
+        provider_factory: Callable[[], Any],
+        briefing_writer: BriefingWriter = _make_briefing,
+    ) -> None:
+        self._repo_factory = repo_factory
+        self._latest = latest
+        self._clock = clock
+        self.roster = roster
+        self._provider_factory = provider_factory
+        self._write = briefing_writer
+
+    @property
+    def repo(self) -> Repository:
+        return self._repo_factory()
+
+    # ------------------------------------------------------------ flights
+    def flights(self) -> tuple[CycleResult, list[FlightDetail]]:
+        """Re-aged result and its flights with human decisions overlaid, in departure order."""
+        res = reage_result(self._latest(), self._clock.now())
+        states = self.repo.flight_states()
+        details = [overlay_state(d, states) for d in res.flights]
+        details.sort(key=lambda d: (d.flight.departure_at, d.flight.id))
+        return res, details
+
+    def _find(self, flight_id: str) -> tuple[CycleResult, FlightDetail]:
+        res, details = self.flights()
+        for d in details:
+            if d.flight.id == flight_id:
+                return res, d
+        raise HTTPException(404, detail=f"unknown flight {flight_id!r}")
+
+    # ------------------------------------------------------------ briefing
+    def briefing_view(self, flight_id: str) -> BriefingView:
+        res, detail = self._find(flight_id)
+        now = self._clock.now()
+        try:
+            facts = facts_for_flight(res, detail.flight, detail.statuses_at_eta)
+        except Exception as exc:  # no evidence, no decision: never an empty "all clear"
+            LOG.exception("facts for %s failed", flight_id)
+            raise HTTPException(503, detail="facts unavailable for this flight") from exc
+        color = current_color(detail)
+        seg_colors: dict[str, Color] = {s.segment_id: s.color for s in detail.statuses_at_eta}
+        try:
+            briefing = self._write(
+                detail,
+                facts,
+                color,
+                seg_colors,
+                provider=self._provider_factory(),
+                cache=self.repo.response_cache(self._clock.now),
+                now=now,
+                flight_id=flight_id,
+            )
+        except Exception as exc:  # any failure -> the plain fact list (rule 4); never retry loops
+            LOG.warning(
+                "briefing for %s failed (%s); fact list only", flight_id, type(exc).__name__
+            )
+            briefing = fallback_briefing(
+                flight_id, facts, now, f"briefing unavailable ({type(exc).__name__})"
+            )
+        snapshot = DecisionSnapshot(
+            cycle_id=res.cycle_id,
+            valid_at=res.valid_at,
+            flight=detail.flight,
+            statuses=detail.statuses_at_eta,
+            facts=facts,
+            briefing=briefing,
+        )
+        digest = sha256_of(snapshot)
+        self.repo.put_snapshot(digest, snapshot, now)
+        decidable = detail.flight.state in ("scheduled", "approved", "held")
+        return BriefingView(
+            snapshot=snapshot,
+            snapshot_sha256=digest,
+            allowed_actions=allowed_actions(color) if decidable else [],
+            approve_needs_reason=color == "yellow",
+        )
+
+    # ------------------------------------------------------------ decisions
+    def _identity(self, req: DecisionRequest) -> tuple[RosterUser, RosterUser | None]:
+        user = self.roster.lookup(req.user)
+        if user is None:
+            raise HTTPException(403, detail="unknown user (not in the roster)")
+        if user.role != req.role:
+            raise HTTPException(403, detail=f"{user.name} is a {user.role}, not a {req.role}")
+        if req.action != "override_approve":
+            return user, None
+        assert req.confirmed_by is not None  # the contract guarantees it for overrides
+        confirmer = self.roster.lookup(req.confirmed_by)
+        if confirmer is None:
+            raise HTTPException(422, detail="confirmed_by is not in the roster")
+        if confirmer.role != "supervisor":  # the client's confirmed_by_role is never trusted
+            raise HTTPException(403, detail=f"{confirmer.name} is not a supervisor")
+        if same_person(req.user, req.confirmed_by) or same_person(user.name, confirmer.name):
+            raise HTTPException(
+                422, detail="the confirming supervisor must be a different person (rule 6)"
+            )
+        return user, confirmer
+
+    def decide(self, flight_id: str, req: DecisionRequest) -> Decision:
+        _, detail = self._find(flight_id)
+        user, confirmer = self._identity(req)
+        repo = self.repo
+        try:
+            snapshot = repo.get_snapshot(req.shown_snapshot_sha256, flight_id)
+        except SnapshotMismatch as exc:
+            LOG.error("served snapshot %s no longer matches its hash", req.shown_snapshot_sha256)
+            raise HTTPException(
+                409, detail={"reason": "snapshot_corrupt", "current": current_color(detail)}
+            ) from exc
+        color = current_color(detail)
+        if snapshot is None:
+            raise HTTPException(409, detail={"reason": "unknown_snapshot", "current": color})
+        if detail.flight.state not in ("scheduled", "approved", "held"):
+            raise HTTPException(409, detail={"reason": "flight_departed", "current": color})
+        if snapshot_color(snapshot) != color:
+            raise HTTPException(
+                409,
+                detail={
+                    "reason": "color_changed",
+                    "current": color,
+                    "shown": snapshot_color(snapshot),
+                },
+            )
+        reason = (req.reason or "").strip() or None
+        if req.action not in allowed_actions(color):
+            raise HTTPException(
+                409,
+                detail={
+                    "reason": "action_not_allowed",
+                    "current": color,
+                    "allowed_actions": allowed_actions(color),
+                },
+            )
+        if req.action == "approve" and color == "yellow" and reason is None:
+            raise HTTPException(422, detail="approving on yellow needs a typed reason")
+        if req.action == "override_approve" and reason is None:
+            raise HTTPException(422, detail="override needs a typed reason")
+
+        normalized = DecisionRequest.model_validate(
+            {
+                "action": req.action,
+                "reason": reason,
+                "hold_reason_code": req.hold_reason_code if req.action == "hold" else None,
+                "user": user.name,
+                "role": user.role,
+                "confirmed_by": confirmer.name if confirmer else None,
+                "confirmed_by_role": "supervisor" if confirmer else None,
+                "alternative": req.alternative,
+                "shown_snapshot_sha256": req.shown_snapshot_sha256,
+            }
+        )
+        digest = sha256_of(snapshot)
+        if digest != req.shown_snapshot_sha256:  # belt and braces: get_snapshot already checks
+            raise HTTPException(409, detail={"reason": "unknown_snapshot", "current": color})
+        decision = Decision(
+            id=f"D-{uuid.uuid4().hex[:12]}",
+            flight_id=flight_id,
+            request=normalized,
+            created_at=self._clock.now(),
+            snapshot=snapshot,
+            snapshot_sha256=digest,
+        )
+        repo.add_decision(decision, "held" if req.action == "hold" else "approved")
+        return decision
+
+    def decisions(self) -> list[Decision]:
+        return self.repo.list_decisions()
+
+    # ------------------------------------------------------------ alerts
+    def alerts(self) -> list[Alert]:
+        return self.repo.list_alerts()
+
+    def mark_seen(self, alert_id: str, body: SeenRequest) -> Alert:
+        user = self.roster.lookup(body.user)
+        if user is None or user.role != body.role:
+            raise HTTPException(403, detail="unknown user or role mismatch")
+        alert = self.repo.mark_seen(alert_id, user.name, self._clock.now())
+        if alert is None:
+            raise HTTPException(404, detail=f"unknown alert {alert_id!r}")
+        return alert
