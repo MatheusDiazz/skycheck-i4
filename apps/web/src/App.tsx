@@ -4,6 +4,7 @@ import { CorridorMap } from "./components/CorridorMap";
 import { Footer } from "./components/Footer";
 import { FlightQueue } from "./components/FlightQueue";
 import { FlightPanel } from "./components/FlightPanel";
+import { PirepPanel } from "./components/PirepList";
 import { LogTabs } from "./components/LogTabs";
 import { useFlights } from "./hooks/useFlights";
 import { useCycle } from "./hooks/useCycle";
@@ -35,6 +36,7 @@ export function App() {
           {selected && (
             <FlightPanel detail={selected} lost={flights.lost}facts={cycle.data?.facts ?? []} onClose={() => select(null)} />
           )}
+          <PirepPanel pireps={cycle.data?.pireps} />
           <LogTabs />
         </aside>
       </main>
