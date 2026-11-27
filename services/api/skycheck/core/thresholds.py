@@ -80,6 +80,9 @@ CRUISE_MPH_MAX = Threshold(200, "mph", FDOT_P3)
 CRUISE_ALT_MIN = Threshold(1000, "ft", FDOT_P3)
 CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)
 
+# --- SIM schedule (docs/decisions/0005-sim-schedule.md). Demo sizing, not an FDOT number. ---
+SIM_FLIGHTS_PER_DAY = Threshold(32, "flights", TEAM)  # demo-friendly; plan p.39 gives the mix
+
 
 def feed_max_age_s(feed: str) -> float:
     """Staleness limit in seconds: traffic = TRAFFIC_MAX_AGE, the rest FEED_FETCH_MAX_AGE."""

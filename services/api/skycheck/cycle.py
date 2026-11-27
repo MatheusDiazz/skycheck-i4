@@ -24,6 +24,8 @@ import argparse
 import importlib
 import json
 import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -36,11 +38,14 @@ from skycheck.contracts import (
     Fact,
     FeedName,
     FeedStatus,
+    Flight,
+    FlightDetail,
     HazardArea,
     RuleHit,
     SegmentInfo,
     SegmentStatus,
     StationObs,
+    worst,
 )
 from skycheck.core import fact_ids
 from skycheck.core import thresholds as th
@@ -48,6 +53,7 @@ from skycheck.ingest.facts_basic import build_facts, dangling_fact_ids
 from skycheck.ingest.hazards import parse_hazards
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, RawRecord, Source
+from skycheck.sim.schedule import PlannedFlight, build_schedule, load_corridor, sim_day
 
 LOG = logging.getLogger(__name__)
 
@@ -196,6 +202,164 @@ def _evaluate_segments(
     return out
 
 
+# ------------------------------------------------------------------ flights at their ETAs (M3)
+def prediction_for(segment_id: str, valid_at: datetime) -> tuple[float | None, str | None]:
+    """(p_below_limits, cause) the weather model gives for `segment_id` at `valid_at`.
+
+    M5 fills this in. Until then: (None, None) -> NO_PREDICTION, at best yellow (rule 2).
+    NOTE for M5: `status_at_eta` evaluates the rules at the cycle's `now` (see there), so the
+    prediction fact id/text will need the ETA; thread `valid_at` through when wiring this.
+    """
+    del segment_id, valid_at
+    return None, None
+
+
+@dataclass(frozen=True)
+class EtaContext:
+    """What a flight's segments are judged with: the cycle's data, as of `now`."""
+
+    now: datetime
+    obs_by_icao: dict[str, StationObs]
+    coords: dict[str, tuple[float, float]]
+    lines: dict[str, list[tuple[float, float]]]
+    failed_feeds: frozenset[str]
+    hazards_at: Callable[[datetime], list[HazardArea]]
+
+
+_HAZARD_FACT_PREFIXES = ("F-CWA-", "F-GAIRMET-")
+
+
+def status_at_eta(info: SegmentInfo, enter_at: datetime, ctx: EtaContext) -> SegmentStatus:
+    """The segment's status as the flight will meet it at `enter_at` (valid_at = enter_at).
+
+    There is no forecast before M5, so observations persist: the latest METARs are assumed to
+    hold at the ETA. What DOES depend on the ETA is which CWA/G-AIRMET areas are in force.
+    Freshness is judged at the cycle's `now` (the age of the data today), never at the future
+    ETA: a later ETA must neither make fresh data stale nor stale data fresh. `rules` judges
+    freshness and hazard validity with one `valid_at`, so this runs it twice:
+      1. at `now` with NO hazards -> station rules, NO_DATA, failed feeds, no-prediction;
+      2. at max(enter_at, now) with the hazards in force then -> only the hazard hits are kept
+         (a pipeline error there raises, so the flight goes red NO_DATA).
+    The hazard hits can only RAISE the color (rule 3). Never uses observations from the future.
+    """
+    rules = importlib.import_module("skycheck.core.rules")
+
+    def inputs(at: datetime, hazards: list[HazardArea]) -> Any:
+        p, cause = prediction_for(info.segment_id, enter_at)
+        return rules.SegmentInputs(
+            segment_id=info.segment_id,
+            valid_at=at,
+            stations=list(info.stations),
+            borrowed_station=info.borrowed_station,
+            obs_by_icao=ctx.obs_by_icao,
+            station_coords=ctx.coords,
+            line=ctx.lines[info.segment_id],
+            hazards=hazards,
+            failed_feeds=ctx.failed_feeds,
+            p_below_limits=p,
+            prediction_cause=cause,
+        )
+
+    base: SegmentStatus = rules.evaluate_segment(inputs(ctx.now, []))
+    haz_time = max(enter_at, ctx.now)  # a segment already entered is judged by today's data
+    at: SegmentStatus = rules.evaluate_segment(inputs(haz_time, ctx.hazards_at(haz_time)))
+    if any(h.observed == "pipeline error" for h in [*base.hits, *at.hits]):
+        raise RuntimeError(f"segment pipeline error for {info.segment_id}")
+    extra = [
+        h
+        for h in at.hits
+        if h.rule_id == "TS_WITHIN_20"
+        and h.fact_ids
+        and all(f.startswith(_HAZARD_FACT_PREFIXES) for f in h.fact_ids)
+    ]
+    weather = rules.combine(base.weather_color, *(h.color for h in extra))
+    merged = base.model_copy(
+        update={
+            "valid_at": enter_at,
+            "hits": [*base.hits, *extra],
+            "weather_color": weather,
+            "color": rules.combine(base.color, weather),
+        }
+    )
+    return SegmentStatus.model_validate(merged.model_dump())  # re-check rules 2 and 3
+
+
+def flight_state(
+    planned: PlannedFlight, now: datetime
+) -> Literal["scheduled", "airborne", "landed"]:
+    """approved/held come from the decision store (M4)."""
+    if planned.departure_at > now:
+        return "scheduled"
+    last_exit = planned.timings[-1].exit_at if planned.timings else planned.departure_at
+    return "airborne" if now <= last_exit else "landed"
+
+
+def _flight_detail(
+    planned: PlannedFlight, statuses: list[SegmentStatus], now: datetime
+) -> FlightDetail:
+    flight = Flight(
+        id=planned.id,
+        route_id=planned.route_id,
+        departure_at=planned.departure_at,
+        cruise_mph=planned.cruise_mph,
+        cruise_alt_ft=planned.cruise_alt_ft,
+        timings=list(planned.timings),
+        status=worst(*(s.color for s in statuses)) if statuses else "red",
+        state=flight_state(planned, now),
+    )
+    return FlightDetail(flight=flight, statuses_at_eta=statuses)
+
+
+def no_data_flight(
+    planned: PlannedFlight,
+    infos: dict[str, SegmentInfo],
+    now: datetime,
+    message: str,
+    *,
+    subject: str = "INTERNAL",
+    fact_time: datetime | None = None,
+    threshold_source: th.ThresholdSource = th.TEAM,
+    state: str | None = None,
+) -> FlightDetail:
+    """Every segment of the flight red NO_DATA (never green). Statuses sit at their ETAs."""
+    out: list[SegmentStatus] = []
+    for t in planned.timings:
+        info = infos.get(t.segment_id) or SegmentInfo(segment_id=t.segment_id, stations=["NONE"])
+        st = no_data_status(
+            info, fact_time or now, message, subject=subject, threshold_source=threshold_source
+        )
+        out.append(st.model_copy(update={"valid_at": t.enter_at}))
+    detail = _flight_detail(planned, out, now)
+    if state is None:
+        return detail
+    flight = detail.flight.model_copy(update={"state": state})
+    return FlightDetail(flight=flight, statuses_at_eta=detail.statuses_at_eta)
+
+
+def _flight_details(
+    planned: list[PlannedFlight],
+    segments: list[SegmentInfo],
+    ctx: EtaContext,
+) -> list[FlightDetail]:
+    infos = {s.segment_id: s for s in segments}
+    out: list[FlightDetail] = []
+    for p in planned:
+        try:
+            statuses = [status_at_eta(infos[t.segment_id], t.enter_at, ctx) for t in p.timings]
+            out.append(_flight_detail(p, statuses, ctx.now))
+        except Exception as exc:  # never green by accident
+            LOG.exception("flight %s status failed", p.id)
+            out.append(
+                no_data_flight(p, infos, ctx.now, f"flight status failed: {type(exc).__name__}")
+            )
+    return out
+
+
+def _now_labelled(details: list[FlightDetail], now: datetime) -> list[SegmentStatus]:
+    """Flight statuses with valid_at = now: their NO_DATA/prediction facts are keyed to now."""
+    return [s.model_copy(update={"valid_at": now}) for d in details for s in d.statuses_at_eta]
+
+
 def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
     """What the public API serves: the stored result with colors re-aged (M1 review).
 
@@ -207,30 +371,14 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
     limit = th.feed_max_age_s("metar")
     worker_stale = since > limit or since < -th.FUTURE_AGE_TOLERANCE_S
     have = {s.segment_id: s for s in result.statuses}
-    if not worker_stale and all(i.segment_id in have for i in result.segments):
+    infos = {i.segment_id: i for i in result.segments}
+    flights_ok = all(t.segment_id in infos for d in result.flights for t in d.flight.timings)
+    if not worker_stale and flights_ok and all(i.segment_id in have for i in result.segments):
         return result
     statuses: list[SegmentStatus] = []
     facts: dict[str, Fact] = {f.id: f for f in result.facts}
-    for info in result.segments:
-        if not worker_stale and info.segment_id in have:
-            statuses.append(have[info.segment_id])
-            continue
-        if worker_stale:
-            age_min = round(since / 60)
-            msg = f"worker result is {age_min} min old (limit {limit / 60:.0f} min)"
-            subject, values = "WORKER", {"age_min": age_min}
-        else:
-            msg = "no status was computed for this segment"
-            subject, values = "INTERNAL", {}
-        st = no_data_status(
-            info,
-            result.valid_at,
-            msg,
-            subject=subject,
-            threshold_source=th.FEED_FETCH_MAX_AGE.source,
-            missing_all=True,
-        )
-        statuses.append(st)
+
+    def add_fact(subject: str, msg: str, values: Mapping[str, float | str]) -> None:
         fid = fact_ids.freshness(subject, result.valid_at)
         facts.setdefault(
             fid,
@@ -238,13 +386,65 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
                 id=fid,
                 kind="freshness",
                 text=msg,
-                values=values,
+                values=dict(values),
                 source="SkyCheck freshness check",
                 observed_at=result.valid_at,
                 sim=False,
             ),
         )
-    return result.model_copy(update={"statuses": statuses, "facts": list(facts.values())})
+
+    age_min = round(since / 60)
+    stale_msg = f"worker result is {age_min} min old (limit {limit / 60:.0f} min)"
+    for info in result.segments:
+        if not worker_stale and info.segment_id in have:
+            statuses.append(have[info.segment_id])
+            continue
+        if worker_stale:
+            msg, subject, values = stale_msg, "WORKER", {"age_min": age_min}
+        else:
+            msg, subject, values = "no status was computed for this segment", "INTERNAL", {}
+        statuses.append(
+            no_data_status(
+                info,
+                result.valid_at,
+                msg,
+                subject=subject,
+                threshold_source=th.FEED_FETCH_MAX_AGE.source,
+                missing_all=True,
+            )
+        )
+        add_fact(subject, msg, values)
+    flights = result.flights
+    if worker_stale or not flights_ok:
+        # Every flight is red NO_DATA too: a flight card must not outlive its data.
+        if worker_stale:
+            msg, subject, values = stale_msg, "WORKER", {"age_min": age_min}
+        else:
+            msg, subject, values = "no segment information for this flight", "INTERNAL", {}
+        flights = [
+            no_data_flight(
+                PlannedFlight(
+                    id=d.flight.id,
+                    route_id=d.flight.route_id,
+                    reverse=False,
+                    departure_at=d.flight.departure_at,
+                    cruise_mph=d.flight.cruise_mph,
+                    cruise_alt_ft=d.flight.cruise_alt_ft,
+                    timings=tuple(d.flight.timings),
+                ),
+                infos,
+                result.valid_at,
+                msg,
+                subject=subject,
+                threshold_source=th.FEED_FETCH_MAX_AGE.source,
+                state=d.flight.state,  # approved/held (M4) survive; only the colors go red
+            )
+            for d in result.flights
+        ]
+        add_fact(subject, msg, values)
+    return result.model_copy(
+        update={"statuses": statuses, "facts": list(facts.values()), "flights": flights}
+    )
 
 
 def _fetch(source: Source, feed: FeedName, now: datetime) -> FeedResult:
@@ -374,13 +574,32 @@ def run_cycle(
     records: dict[str, RawRecord] = {
         r.ref: r for feed in ("metar", "cwa", "gairmet") for r in results[feed].records
     }
-    facts, raw = build_facts(now, stations, hazards, statuses, failed, records)
+    planned, flights, eta_hazards = _plan_flights(
+        segments, stations, results, failed, now, corridor_dir, hazards
+    )
+    all_hazards = [*hazards, *(h for h in eta_hazards if h.id not in {x.id for x in hazards})]
+
+    def facts_for(sts: list[SegmentStatus], fls: list[FlightDetail]) -> Any:
+        return build_facts(
+            now, stations, all_hazards, [*sts, *_now_labelled(fls, now)], failed, records
+        )
+
+    facts, raw = facts_for(statuses, flights)
+    known = {f.id for f in facts}
     bad = dangling_fact_ids(statuses, facts)
-    if bad:  # a hit cites a fact that does not exist: the evidence is broken, so go red
-        LOG.error("dangling fact ids, segments forced to NO_DATA: %s", bad)
+    infos = {i.segment_id: i for i in segments}
+    bad_flights = {
+        d.flight.id
+        for d in flights
+        if {fid for s in d.statuses_at_eta for h in s.hits for fid in h.fact_ids} - known
+    }
+    if (
+        bad or bad_flights
+    ):  # a hit cites a fact that does not exist: the evidence is broken, so go red
+        LOG.error("dangling fact ids, forced to NO_DATA: segments %s flights %s", bad, bad_flights)
         statuses = [
             no_data_status(
-                next(i for i in segments if i.segment_id == s.segment_id),
+                infos[s.segment_id],
                 now,
                 "rule evidence incomplete (a cited fact is missing)",
                 subject="INTERNAL",
@@ -390,7 +609,19 @@ def run_cycle(
             else s
             for s in statuses
         ]
-        facts, raw = build_facts(now, stations, hazards, statuses, failed, records)
+        by_id = {p.id: p for p in planned}
+        flights = [
+            no_data_flight(
+                by_id[d.flight.id],
+                infos,
+                now,
+                "rule evidence incomplete (a cited fact is missing)",
+            )
+            if d.flight.id in bad_flights
+            else d
+            for d in flights
+        ]
+        facts, raw = facts_for(statuses, flights)
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
@@ -405,7 +636,48 @@ def run_cycle(
         facts=facts,
         hazards=hazards,
         raw=raw,
+        flights=flights,
     )
+
+
+def _plan_flights(
+    segments: list[SegmentInfo],
+    stations: list[StationObs],
+    results: dict[FeedName, FeedResult],
+    failed: dict[str, str],
+    now: datetime,
+    data_dir: Path,
+    hazards: list[HazardArea],
+) -> tuple[list[PlannedFlight], list[FlightDetail], list[HazardArea]]:
+    """The SIM day's flights with statuses at their ETAs, plus every hazard area they cite."""
+    try:
+        planned = build_schedule(sim_day(now).isoformat(), load_corridor(data_dir))
+        ctx_coords = load_station_coords(data_dir)
+        ctx_lines = load_segment_lines(data_dir)
+    except Exception:  # no schedule = no flights; never an invented green one
+        LOG.exception("SIM schedule unavailable")
+        return [], [], []
+    seen: dict[datetime, list[HazardArea]] = {}
+    cited: dict[str, HazardArea] = {}
+    hazard_records = [
+        r for feed in ("cwa", "gairmet") if results[feed].ok for r in results[feed].records
+    ]
+
+    def hazards_at(t: datetime) -> list[HazardArea]:
+        if t not in seen:
+            seen[t] = hazards if t == now else parse_hazards(hazard_records, t).areas
+            cited.update({h.id: h for h in seen[t]})
+        return seen[t]
+
+    ctx = EtaContext(
+        now=now,
+        obs_by_icao={s.icao: s for s in stations},
+        coords=ctx_coords,
+        lines=ctx_lines,
+        failed_feeds=frozenset(failed),
+        hazards_at=hazards_at,
+    )
+    return planned, _flight_details(planned, segments, ctx), list(cited.values())
 
 
 def _hazards(
