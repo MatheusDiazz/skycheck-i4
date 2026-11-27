@@ -50,7 +50,11 @@ def _what_if(w: World, question: str) -> WhatIf | None:
     req = Q.parse_what_if(question)
     if req is None:
         return None
-    dep = Q.resolve_departure(req, now=NOW, scheduled_departure=DEPARTURE) or DEPARTURE
+    dep = Q.resolve_departure(req, now=NOW, scheduled_departure=DEPARTURE)
+    if dep is None:
+        if req.destination is None or req.changes_departure:
+            return None  # out of range: the scenario is not computed
+        dep = DEPARTURE
     colors = {}
     for s in w.segments:
         if s.segment_id not in ROUTE:
