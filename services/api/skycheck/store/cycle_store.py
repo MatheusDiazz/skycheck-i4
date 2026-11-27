@@ -53,7 +53,7 @@ class LocalCycleStore:
         tmp.replace(path)  # atomic on POSIX
 
     def put(self, result: CycleResult) -> None:
-        self._write(self._latest, result.model_dump_json())
+        self._write(self._latest, result.model_dump_json(indent=2))
 
     def latest(self) -> CycleResult | None:
         if not self._latest.exists():
@@ -66,7 +66,7 @@ class LocalCycleStore:
         return SwitchState.model_validate_json(self._switches.read_text())
 
     def save_switches(self, state: SwitchState) -> None:
-        self._write(self._switches, state.model_dump_json())
+        self._write(self._switches, state.model_dump_json(indent=2))
 
 
 class MemoryCycleStore:
@@ -113,7 +113,7 @@ class GcsCycleStore:
         self._bucket.blob(key).upload_from_string(text, content_type="application/json")
 
     def put(self, result: CycleResult) -> None:
-        self._write(LATEST_KEY, result.model_dump_json())
+        self._write(LATEST_KEY, result.model_dump_json(indent=2))
 
     def latest(self) -> CycleResult | None:
         text = self._read(LATEST_KEY)
@@ -124,7 +124,7 @@ class GcsCycleStore:
         return SwitchState() if text is None else SwitchState.model_validate_json(text)
 
     def save_switches(self, state: SwitchState) -> None:
-        self._write(SWITCHES_KEY, state.model_dump_json())
+        self._write(SWITCHES_KEY, state.model_dump_json(indent=2))
 
 
 def make_cycle_store(settings: Settings) -> CycleStore:
