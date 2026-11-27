@@ -18,7 +18,7 @@ import importlib
 import logging
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -166,7 +166,10 @@ class DecisionService:
     # ------------------------------------------------------------ briefing
     def briefing_view(self, flight_id: str) -> BriefingView:
         res, detail = self._find(flight_id)
-        now = self._clock.now()
+        # The briefing is stamped in DATA time (replay-aware): the cycle's valid_at plus the
+        # wall time since it was written. Fact ages ("12 min old") are then correct in replay.
+        wall = self._clock.now()
+        now = res.valid_at + max(timedelta(0), wall - res.written_at)
         try:
             facts = facts_for_flight(res, detail.flight, detail.statuses_at_eta)
         except Exception as exc:  # no evidence, no decision: never an empty "all clear"
