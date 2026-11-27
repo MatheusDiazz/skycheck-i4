@@ -46,6 +46,9 @@ VIS_GREEN = Threshold(5, "mi", FAA_CONFIRM)  # 3..5 -> yellow
 CEIL_MIN = Threshold(1000, "ft", FAA_CONFIRM)  # below -> red
 CEIL_GREEN = Threshold(3000, "ft", FAA_CONFIRM)  # 1000..3000 -> yellow
 TS_RADIUS = Threshold(20, "mi", SPEC)  # thunderstorm within -> red
+# METAR "VC" (vicinity) means 5-10 SM from the station; a VCTS at a neighbour station counts
+# if the station is within TS_RADIUS + this of the segment (outer edge, conservative).
+VCTS_RADIUS = Threshold(10, "mi", FAA_CONFIRM)  # FAA METAR coding (FMH-1), CONFIRM
 P_BELOW_YELLOW = Threshold(0.30, "probability", SPEC)  # > -> yellow
 P_BELOW_RED = Threshold(0.60, "probability", TEAM)  # > -> red
 

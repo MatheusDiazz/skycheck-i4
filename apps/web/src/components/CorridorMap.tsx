@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LngLatBounds, Map, NavigationControl, type GeoJSONSource } from "maplibre-gl";
 import { useLayer } from "../hooks/useLayer";
 import { allCoords, segmentIds, splitCorridor, ROUTES } from "../lib/corridorGeo";
+import { useCycle } from "../hooks/useCycle";
+import { COLOR_DASH, COLOR_HEX, COLOR_LABEL, segmentView } from "../lib/segmentView";
+import { useUi } from "../store/ui";
+import { SegmentList } from "./SegmentList";
+import { SegmentDetail } from "./SegmentDetail";
+import type { Color } from "../api";
 
 /**
  * OpenFreeMap "liberty": no API key. Style MIT; data (c) OpenStreetMap
@@ -12,7 +18,9 @@ export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 export const MAP_CENTER: [number, number] = [-81.6, 28.2];
 export const MAP_ZOOM = 8;
 
-const NEUTRAL = "#4a5568"; // no go/no-go color until a status exists (M2)
+const NEUTRAL = "#4a5568"; // airport and entry/exit outlines only, never a segment status
+const COLORS: Color[] = ["green", "yellow", "red"];
+const WIDTH: Record<Color, number> = { green: 4, yellow: 5, red: 7 };
 const FONT = ["Noto Sans Regular"];
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -24,6 +32,19 @@ export function CorridorMap() {
   const entryExit = useLayer("entry_exit");
   const { segments, airports } = useMemo(() => splitCorridor(corridor.data), [corridor.data]);
   const ids = segmentIds(corridor.data);
+  const cycle = useCycle();
+  const selected = useUi((s) => s.selectedSegment);
+  const select = useUi((s) => s.selectSegment);
+  const colored = useMemo(
+    () => ({
+      type: "FeatureCollection" as const,
+      features: segments.features.map((f) => {
+        const v = segmentView(String(f.properties?.id), cycle.data);
+        return { ...f, properties: { ...f.properties, state: v.color, label: `${f.properties?.id} ${v.label}` } };
+      }),
+    }),
+    [segments, cycle.data],
+  );
 
   useEffect(() => {
     if (!container.current) return;
@@ -40,17 +61,26 @@ export function CorridorMap() {
       map.addSource("segments", { type: "geojson", data: EMPTY });
       map.addSource("airports", { type: "geojson", data: EMPTY });
       map.addSource("entry_exit", { type: "geojson", data: EMPTY });
-      map.addLayer({
-        id: "segments-line",
-        type: "line",
-        source: "segments",
-        paint: { "line-color": NEUTRAL, "line-width": 4 },
-      });
+      for (const c of COLORS) {
+        map.addLayer({
+          id: `segments-line-${c}`,
+          type: "line",
+          source: "segments",
+          filter: ["==", ["get", "state"], c],
+          paint: { "line-color": COLOR_HEX[c], "line-width": WIDTH[c], "line-dasharray": COLOR_DASH[c] },
+        });
+        map.on("click", `segments-line-${c}`, (e) => {
+          const id = e.features?.[0]?.properties?.id;
+          if (id) useUi.getState().selectSegment(String(id));
+        });
+        map.on("mouseenter", `segments-line-${c}`, () => (map.getCanvas().style.cursor = "pointer"));
+        map.on("mouseleave", `segments-line-${c}`, () => (map.getCanvas().style.cursor = ""));
+      }
       map.addLayer({
         id: "segments-label",
         type: "symbol",
         source: "segments",
-        layout: { "symbol-placement": "line", "text-field": ["get", "id"], "text-font": FONT, "text-size": 12 },
+        layout: { "symbol-placement": "line", "text-field": ["get", "label"], "text-font": FONT, "text-size": 12 },
         paint: { "text-color": "#1a202c", "text-halo-color": "#fff", "text-halo-width": 2 },
       });
       map.addLayer({
@@ -104,7 +134,7 @@ export function CorridorMap() {
       const src = map.getSource(id);
       if (src) (src as GeoJSONSource).setData(data);
     };
-    set("segments", segments);
+    set("segments", colored);
     set("airports", airports);
     set("entry_exit", entryExit.data ?? EMPTY);
     const coords = allCoords([segments, airports, entryExit.data]);
@@ -113,21 +143,24 @@ export function CorridorMap() {
       coords.forEach((c) => b.extend(c));
       map.fitBounds(b, { padding: 60, duration: 0 });
     }
-  }, [ready, segments, airports, entryExit.data]);
+  }, [ready, colored, segments, airports, entryExit.data]);
 
   const failed = corridor.isError || entryExit.isError;
   return (
     <>
       <div ref={container} className="map" data-testid="corridor-map" data-ready={ready} />
-      <ul hidden data-testid="segment-list">
-        {ids.map((id) => (
-          <li key={id}>{id}</li>
-        ))}
-      </ul>
       {failed && (
         <div className="map-error" role="status">
           Map layers unavailable
         </div>
+      )}
+      {selected && (
+        <SegmentDetail
+          segmentId={selected}
+          cycle={cycle.data}
+          fetchedAtMs={cycle.dataUpdatedAt}
+          onClose={() => select(null)}
+        />
       )}
       <div className="legend" data-testid="legend" aria-label="Routes">
         <strong>Routes</strong>
@@ -136,7 +169,11 @@ export function CorridorMap() {
             <li key={r}>{r}</li>
           ))}
         </ul>
-        <div className="legend-note">Segment color arrives with weather status. Gray = no status.</div>
+        <strong>Segments</strong>
+        <SegmentList ids={ids} cycle={cycle.data} />
+        <div className="legend-note">
+          {COLORS.map((c) => COLOR_LABEL[c]).join(" / ")}: solid / dashed / dotted. No status = red NO DATA.
+        </div>
         <div className="legend-note">STX: borrows KLAL/KGIF/KBOW</div>
       </div>
     </>

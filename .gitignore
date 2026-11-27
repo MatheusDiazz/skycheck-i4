@@ -39,3 +39,4 @@ models/artifacts/
 # firebase
 firebase-debug.log
 .firebase/
+.coverage

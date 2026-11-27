@@ -24,6 +24,7 @@ dev = [
   "mypy>=1.13",
   "respx>=0.21",
   "shapely>=2.2.0",
+  "pytest-cov>=7.1.0",
 ]
 
 [build-system]
