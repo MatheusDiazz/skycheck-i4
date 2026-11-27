@@ -220,3 +220,11 @@ nor the Cloud Build trigger and GitHub connection (commands are printed at the e
 - Ignore rules live in `services/api/Dockerfile.dockerignore` (the one BuildKit uses with a root context) and `services/api/.dockerignore` (kept identical).
 - The recorder CLI (`python -m skycheck.ingest.recorder`) is owned by the data lane; the job fails until it exists.
 - `DATABASE_URL` format with `--with-sql` is an assumption (`postgresql+pg8000://skycheck:PW@/skycheck` plus the connector using `CLOUDSQL_INSTANCE`). Confirm with the store lane.
+
+## Database schema upgrades (M9)
+
+The app creates missing TABLES at start but never alters existing ones, and it now refuses to start
+(`SchemaOutOfDate`) when a table is behind the models (for example `flight_state.run_id`, migration
+0003). Before deploying a new image against an existing database, run
+`DATABASE_URL=<cloud sql url> uv run alembic upgrade head` from `services/api` (through the Cloud SQL
+proxy or a one-off Cloud Run job with the same image and `DATABASE_URL`). `deploy.sh` does not run it yet.

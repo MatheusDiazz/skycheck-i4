@@ -20,6 +20,7 @@ from skycheck.contracts import (
     DecisionRequest,
     DecisionSnapshot,
     Flight,
+    FlightSegmentTiming,
 )
 from skycheck.hashing import sha256_of
 from skycheck.llm.gemini import CacheEntry
@@ -44,6 +45,19 @@ class SnapshotMismatch(Exception):
 SNAPSHOT_TTL = timedelta(hours=24)
 
 
+def alternative_consistent(
+    request_alternative: AlternativeChoice | None, snap: DecisionSnapshot
+) -> bool:
+    """The (unhashed) request column must say exactly what the hashed snapshot evaluated."""
+    ev = snap.alternative
+    if request_alternative is None or ev is None:
+        return request_alternative is None and ev is None
+    return (
+        request_alternative.departure_at == ev.option.departure_at
+        and request_alternative.destination == ev.option.destination
+    )
+
+
 def state_key(flight: Flight) -> str:
     """Identity of a scheduled flight: SIM day + id + departure minute. SIM ids repeat daily
     (SIM-121 exists every day), so keying by id alone let a rehearsal approval reappear."""
@@ -56,6 +70,9 @@ class FlightDecisionState:
     state: str  # "approved" | "held"
     decision_id: str
     alternative: AlternativeChoice | None = None  # the approved alternative, if one was chosen
+    # its timings as evaluated at decision time (from the verified snapshot): the fallback that
+    # keeps an alternative airborne/landed correctly even when a later evaluation fails
+    alternative_timings: tuple[FlightSegmentTiming, ...] = ()
 
 
 class DecisionConflict(Exception):
@@ -83,7 +100,9 @@ class Repository:
         return self._sessions()
 
     # ------------------------------------------------------------ served snapshots
-    def put_snapshot(self, sha256: str, snapshot: DecisionSnapshot, created_at: datetime) -> None:
+    def put_snapshot(
+        self, sha256: str, snapshot: DecisionSnapshot, created_at: datetime, run_id: str = ""
+    ) -> None:
         """Remember a served snapshot and which decision (if any) the flight had at that moment.
 
         Re-serving the same content refreshes both. Rows older than 24 h (data time) are pruned
@@ -96,7 +115,7 @@ class Repository:
                 )
             )
             state = s.get(FlightStateRow, state_key(snapshot.flight))
-            if state is not None and not self._applies(state, created_at):
+            if state is not None and not self._applies(state, run_id):
                 state = None
             seen = state.decision_id if state is not None else ""
             row = s.get(ServedSnapshotRow, sha256)
@@ -116,10 +135,10 @@ class Repository:
             )
 
     @staticmethod
-    def _applies(row: FlightStateRow, as_of: datetime) -> bool:
-        """A decision applies only once data time has reached it (a replay restarted before the
-        decision was made does not inherit it)."""
-        return row.decided_data_at is not None and row.decided_data_at <= as_of
+    def _applies(row: FlightStateRow, run_id: str) -> bool:
+        """A decision applies only inside the run it was made in. A replay restarted (even from
+        the same start time) is a new run, so it does not inherit a rehearsal's decisions."""
+        return row.run_id == run_id
 
     def snapshot_seen_decision(self, sha256: str) -> str | None:
         """The flight's decision id when this snapshot was last served ("" = none)."""
@@ -151,7 +170,7 @@ class Repository:
         seen_decision_id: str,
         snapshot_cycle_id: str,
         latest_cycle_id: Callable[[], str],
-        as_of: datetime | None = None,
+        run_id: str = "",
     ) -> None:
         """Insert the decision and update the flight's state in ONE transaction, compare-and-set.
 
@@ -163,19 +182,13 @@ class Repository:
         """
         req = decision.request
         key = state_key(decision.snapshot.flight)
-        data_at = decision.snapshot.valid_at  # DATA time of the decision (replay-aware)
-        now_data = as_of or data_at
         try:
             with self.session() as s, s.begin():
                 if seen_decision_id == "":
-                    # rows from a "future" (a rewound replay) never applied: replace them
+                    # rows of an earlier run never applied here: replace them
                     s.execute(
                         sa.delete(FlightStateRow).where(
-                            FlightStateRow.flight_id == key,
-                            sa.or_(
-                                FlightStateRow.decided_data_at.is_(None),
-                                FlightStateRow.decided_data_at > now_data,
-                            ),
+                            FlightStateRow.flight_id == key, FlightStateRow.run_id != run_id
                         )
                     )
                     s.add(
@@ -183,7 +196,7 @@ class Repository:
                             flight_id=key,
                             state=state,
                             decided_at=decision.created_at,
-                            decided_data_at=data_at,
+                            run_id=run_id,
                             decision_id=decision.id,
                         )
                     )
@@ -193,12 +206,13 @@ class Repository:
                         sa.update(FlightStateRow)
                         .where(
                             FlightStateRow.flight_id == key,
+                            FlightStateRow.run_id == run_id,
                             FlightStateRow.decision_id == seen_decision_id,
                         )
                         .values(
                             state=state,
                             decided_at=decision.created_at,
-                            decided_data_at=data_at,
+                            run_id=run_id,
                             decision_id=decision.id,
                         )
                     )
@@ -228,11 +242,11 @@ class Repository:
         except IntegrityError as exc:
             raise DecisionConflict("decided_since") from exc
 
-    def current_decision_id(self, flight: Flight, as_of: datetime) -> str:
-        """The flight's latest decision id that applies at data time `as_of` ("" = none)."""
+    def current_decision_id(self, flight: Flight, run_id: str) -> str:
+        """The flight's latest decision id in run `run_id` ("" = none)."""
         with self.session() as s:
             row = s.get(FlightStateRow, state_key(flight))
-            return row.decision_id if row is not None and self._applies(row, as_of) else ""
+            return row.decision_id if row is not None and self._applies(row, run_id) else ""
 
     def get_decision(self, decision_id: str, *, verify: bool = True) -> Decision | None:
         """One decision. `verify=False` skips the hash check (the PDF reports a mismatch
@@ -241,25 +255,14 @@ class Repository:
             row = s.get(DecisionRow, decision_id)
             return None if row is None else self._decision(row, verify=verify)
 
-    def clear_states_after(self, data_time: datetime) -> int:
-        """Forget flight states decided after `data_time` (the replay went back). Decisions
-        stay (append-only); only the "current state" cache is cleared. Returns rows removed."""
-        with self.session() as s, s.begin():
-            res = s.execute(
-                sa.delete(FlightStateRow).where(
-                    sa.or_(
-                        FlightStateRow.decided_data_at.is_(None),
-                        FlightStateRow.decided_data_at > data_time,
-                    )
-                )
-            )
-            return int(res.rowcount or 0)  # type: ignore[attr-defined]
-
     @staticmethod
     def _decision(row: DecisionRow, *, verify: bool = True) -> Decision:
         snap = DecisionSnapshot.model_validate(row.snapshot)
         if verify and sha256_of(snap) != row.snapshot_sha256:
             raise SnapshotMismatch(row.id)
+        chosen = AlternativeChoice.model_validate(row.alternative) if row.alternative else None
+        if verify and not alternative_consistent(chosen, snap):
+            raise SnapshotMismatch(row.id)  # the alternative column was edited after the fact
         return Decision(
             id=row.id,
             flight_id=row.flight_id,
@@ -293,10 +296,12 @@ class Repository:
 
     # ------------------------------------------------------------ flight state
     def flight_states(
-        self, flights: Sequence[Flight], as_of: datetime
+        self, flights: Sequence[Flight], run_id: str
     ) -> dict[str, FlightDecisionState]:
-        """flight id -> its human decision, for the given scheduled flights, as of data time
-        `as_of` (decisions made later in data time do not apply)."""
+        """flight id -> its human decision in run `run_id`, for the given scheduled flights.
+
+        An approved alternative is read from the VERIFIED snapshot (hash and alternative column
+        checked): a decision row that was altered raises `SnapshotMismatch` (never trusted)."""
         keys = {state_key(f): f.id for f in flights}
         out: dict[str, FlightDecisionState] = {}
         if not keys:
@@ -304,21 +309,28 @@ class Repository:
         with self.session() as s:
             q = sa.select(FlightStateRow).where(FlightStateRow.flight_id.in_(list(keys)))
             for r in s.scalars(q):
-                if not self._applies(r, as_of):
+                if not self._applies(r, run_id):
                     continue
                 alt = None
+                timings: tuple[FlightSegmentTiming, ...] = ()
                 if r.state == "approved":
                     d = s.get(DecisionRow, r.decision_id)
-                    if d is not None and d.alternative:
-                        alt = AlternativeChoice.model_validate(d.alternative)
-                out[keys[r.flight_id]] = FlightDecisionState(r.state, r.decision_id, alt)
+                    if d is not None:
+                        ev = self._decision(d).snapshot.alternative
+                        if ev is not None:
+                            alt = AlternativeChoice(
+                                departure_at=ev.option.departure_at,
+                                destination=ev.option.destination,
+                            )
+                            timings = tuple(ev.option.timings)
+                out[keys[r.flight_id]] = FlightDecisionState(r.state, r.decision_id, alt, timings)
         return out
 
-    def held_flights(self, flights: Sequence[Flight], as_of: datetime) -> dict[str, str]:
+    def held_flights(self, flights: Sequence[Flight], run_id: str) -> dict[str, str]:
         """flight id -> id of the decision that put it on hold."""
         return {
             fid: st.decision_id
-            for fid, st in self.flight_states(flights, as_of).items()
+            for fid, st in self.flight_states(flights, run_id).items()
             if st.state == "held"
         }
 

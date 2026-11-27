@@ -201,27 +201,36 @@ def test_state_key_has_day_id_and_departure(cycle: CycleResult) -> None:
     assert state_key(moved) != k
 
 
-def test_worker_clears_future_states_when_the_replay_goes_back(cycle: CycleResult) -> None:
-    c, store, repo, _ = api(cycle)
+def test_restart_from_the_same_start_is_a_new_run_even_within_the_first_minutes() -> None:
+    """Reviewer repro: a rehearsal decided right after the first cycle must not survive a
+    restart from the same start_at (the new first cycle can be a few ms LATER than the old)."""
+    first = WorkerRuntime.from_settings(worker_settings(), store=MemoryCycleStore()).run_once()
+    c, store, repo, clock = api(first)
     flight, _ = yellow_flight_with_options(c)
     fid = flight["flight"]["id"]
     assert decide(c, fid, brief(c, fid), reason="rehearsal").status_code == 200
-    f = cycle.flights[0].flight
-    assert repo.flight_states(
-        [next(d.flight for d in cycle.flights if d.flight.id == fid)], cycle.valid_at
+    assert c.get(f"/api/flights/{fid}").json()["flight"]["state"] == "approved"
+    # the "restart": same start, the stored result is the rehearsal's (a few minutes on)
+    store.put(first.model_copy(update={"valid_at": first.valid_at + timedelta(minutes=3)}))
+    rt = WorkerRuntime.from_settings(worker_settings(), store=store, repo_factory=lambda: repo)
+    again = rt.run_once()
+    assert again.run_id and again.run_id != first.run_id
+    clock.t = again.written_at
+    assert c.get(f"/api/flights/{fid}").json()["flight"]["state"] == "scheduled"
+    assert len(repo.list_decisions()) == 1  # decisions stay (append-only)
+
+
+def test_cold_start_that_resumes_the_same_replay_keeps_its_run(tmp_path: Any) -> None:
+    from skycheck.store.cycle_store import LocalCycleStore
+
+    store = LocalCycleStore(tmp_path)
+    store.save_replay(ReplayRequest(date="2026-06-18", speed=1.0))
+    env = Settings(
+        skycheck_role="worker", skycheck_source="replay", skycheck_replay_date="2026-06-18"
     )
-    rt = WorkerRuntime.from_settings(
-        worker_settings("2026-06-18T16:00:00+00:00"), store=store, repo_factory=lambda: repo
-    )
-    rt.run_once()  # data time 16:00Z < the stored result's 17:30Z
-    assert (
-        repo.flight_states(
-            [next(d.flight for d in cycle.flights if d.flight.id == fid)], cycle.valid_at
-        )
-        == {}
-    )
-    assert f.id  # (decisions are append-only; only the state cache was cleared)
-    assert len(repo.list_decisions()) == 1
+    a = WorkerRuntime.from_settings(env, store=store).run_once()
+    b = WorkerRuntime.from_settings(env, store=store).run_once()
+    assert b.run_id == a.run_id  # same clock continuing: same run
 
 
 # --- 4. re-verification and the PDF
@@ -389,3 +398,104 @@ def test_pre_alternative_snapshot_still_verifies(cycle: CycleResult) -> None:
     )
     assert old_digest == sha256_of(DecisionSnapshot.model_validate(old)) == d["snapshot_sha256"]
     assert '"alternative"' not in canonical_json(snap)
+
+
+# --- B2: the alternative is read from the verified snapshot
+def _tamper_alternative_column(repo: Repository, decision_id: str) -> None:
+    with repo.session() as s, s.begin():
+        s.execute(
+            sa.update(DecisionRow)
+            .where(DecisionRow.id == decision_id)
+            .values(alternative={"departure_at": "2026-06-18T23:00:00Z", "destination": "XXX"})
+        )
+
+
+def test_edited_alternative_column_is_not_trusted(cycle: CycleResult) -> None:
+    c, _, repo, _ = api(cycle)
+    fid, _, dec = approve_alternative(c)
+    _tamper_alternative_column(repo, dec["id"])
+    r = c.get("/api/flights")
+    assert r.status_code == 503 and "integrity" in r.json()["detail"]
+    pdf = c.get(f"/api/flights/{fid}/report.pdf", params={"decision_id": dec["id"]})
+    assert pdf.status_code == 200
+    assert b"NO - MISMATCH" in pdf.content and b"alternative edited" in pdf.content
+
+
+# --- B3: the original plan is locked at its own departure
+def _flight_with_later_option(c: TestClient) -> tuple[dict[str, Any], dict[str, Any]]:
+    for f in c.get("/api/flights").json():
+        fl = f["flight"]
+        if fl["state"] != "scheduled":
+            continue
+        for o in c.post(f"/api/flights/{fl['id']}/alternatives", json={}).json()["options"]:
+            if o["shift_min"] > 0:
+                return fl, o
+    raise AssertionError("no flight with a later alternative")
+
+
+def test_after_the_original_departure_only_hold_remains_while_the_alternative_waits(
+    cycle: CycleResult,
+) -> None:
+    c, _, repo, clock = api(cycle)
+    fl, opt = _flight_with_later_option(c)
+    fid = fl["id"]
+    alt = {"departure_at": opt["departure_at"], "destination": opt["destination"]}
+    assert decide(c, fid, brief(c, fid), alternative=alt).status_code == 200
+    orig = datetime.fromisoformat(fl["departure_at"])
+    clock.t = clock.t + (orig - cycle.valid_at) + timedelta(minutes=1)  # ORIGINAL has left
+    v = brief(c, fid)
+    assert v["allowed_actions"] == ["hold"]
+    late = decide(c, fid, v, reason="late approve of the original plan")
+    assert late.status_code == 409 and late.json()["detail"]["reason"] == "departure_passed"
+    override = decide(
+        c,
+        fid,
+        v,
+        action="override_approve",
+        reason="late",
+        confirmed_by="Dana Lee",
+        confirmed_by_role="supervisor",
+    )
+    assert override.status_code == 409
+    held = decide(c, fid, v, action="hold", hold_reason_code="weather_at_eta")
+    assert held.status_code == 200, held.text
+
+
+# --- B4: a failed re-evaluation turns the COLOR red, never the state
+def test_airborne_alternative_stays_airborne_and_red_when_its_evaluation_fails(
+    cycle: CycleResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from skycheck.api.alternatives import AlternativeEvaluator
+
+    c, _, _, clock = api(cycle)
+    fid, opt, _ = approve_alternative(c)
+    dep = datetime.fromisoformat(opt["departure_at"])
+    clock.t = clock.t + (dep - cycle.valid_at) + timedelta(minutes=2)
+
+    def boom(self: Any, candidate: Any) -> Any:
+        raise RuntimeError("evaluation down")
+
+    monkeypatch.setattr(AlternativeEvaluator, "with_segments", boom)
+    fl = c.get(f"/api/flights/{fid}").json()["flight"]
+    alt = fl["approved_alternative"]
+    assert alt["status"] == "red" and alt["timings"], alt
+    assert fl["state"] == "airborne" and fl["status"] == "red"
+    assert set(alt["segment_colors"].values()) == {"red"}
+
+
+# --- start-up refuses a database that is behind the code
+def test_startup_refuses_a_database_at_an_older_revision(tmp_path: Any) -> None:
+    from alembic.config import Config
+
+    from alembic import command
+    from skycheck.store.db import SchemaOutOfDate
+
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    cfg = Config(str(REPO_ROOT / "services" / "api" / "alembic.ini"))
+    cfg.set_main_option("script_location", str(REPO_ROOT / "services" / "api" / "alembic"))
+    cfg.cmd_opts = type("O", (), {"x": [f"url={url}"]})()  # type: ignore[assignment]
+    command.upgrade(cfg, "0002")
+    with pytest.raises(SchemaOutOfDate, match="alembic upgrade head"):
+        Repository(make_engine(Settings(database_url=url)))
+    command.upgrade(cfg, "head")
+    Repository(make_engine(Settings(database_url=url)))  # current: starts

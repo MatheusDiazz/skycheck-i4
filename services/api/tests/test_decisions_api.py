@@ -320,7 +320,7 @@ def test_hold_cleared_once_and_seen_idempotent() -> None:
     c, _, repo, _ = world(RED)
     assert post(c, brief(c), "hold", hold_reason_code="weather_at_eta").status_code == 200
     sim1 = Flight.model_validate(c.get("/api/flights/SIM-1").json()["flight"])
-    held = repo.held_flights([sim1], NOW)
+    held = repo.held_flights([sim1], "")
     assert list(held) == ["SIM-1"]
     still_red = mk_result(RED)
     assert compute_alerts(still_red, still_red, held, {}) == []
@@ -553,7 +553,7 @@ def make_decision(c: TestClient, repo: Repository, did: str) -> Decision:
 
 
 def states(repo: Repository, d: Decision) -> dict[str, str]:
-    got = repo.flight_states([d.snapshot.flight], d.snapshot.valid_at)
+    got = repo.flight_states([d.snapshot.flight], "")
     return {k: v.state for k, v in got.items()}
 
 

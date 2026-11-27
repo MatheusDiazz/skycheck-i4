@@ -115,13 +115,14 @@ class FlightStateRow(Base):
 
     `flight_id` holds the STATE KEY `<sim day>:<flight id>:<HHMM departure>` (`repo.state_key`):
     SIM ids repeat every day, so a decision belongs to one scheduled flight, not to an id.
-    `decided_data_at` is the DATA time of the decision (replay-aware): a decision made at a data
-    time later than the current replay time does not apply (ADR 0010)."""
+    `run_id` is the run (replay start, restart, rewind) the decision was made in: a decision
+    applies only to the CURRENT run (ADR 0010), so a restarted rehearsal never inherits it.
+    """
 
     __tablename__ = "flight_state"
 
     flight_id: Mapped[str] = mapped_column(sa.String(40), primary_key=True)
-    decided_data_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    run_id: Mapped[str] = mapped_column(sa.String(40), default="", server_default="")
     state: Mapped[str] = mapped_column(sa.String(20))
     decided_at: Mapped[datetime] = mapped_column(UTCDateTime)
     decision_id: Mapped[str] = mapped_column(sa.String(40))
@@ -203,11 +204,30 @@ def install_append_only(conn: sa.engine.Connection) -> bool:
     return True
 
 
+class SchemaOutOfDate(RuntimeError):
+    """The database predates the models (a column is missing): run `alembic upgrade head`."""
+
+
+def _require_current_columns(engine: Engine) -> None:
+    """`create_all` never alters an existing table. A database at an older revision would fail
+    later in odd places (or, worse, silently skip a safety check), so refuse to start."""
+    insp = sa.inspect(engine)
+    for name, table in Base.metadata.tables.items():
+        have = {c["name"] for c in insp.get_columns(name)}
+        missing = sorted({c.name for c in table.columns} - have)
+        if missing:
+            raise SchemaOutOfDate(
+                f"table {name!r} is missing {missing}: the database is behind the code. "
+                "Run `uv run alembic upgrade head` (infra/deploy.sh does this before deploying)."
+            )
+
+
 def ensure_schema(engine: Engine) -> None:
     """Create missing tables. Alembic (`alembic upgrade head`) is the managed path and a test
     keeps both identical; this makes a fresh SQLite file or empty database usable at start.
     On PostgreSQL it also (re)installs the append-only trigger on `decisions`."""
     Base.metadata.create_all(engine)
+    _require_current_columns(engine)
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
             install_append_only(conn)

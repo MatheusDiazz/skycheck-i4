@@ -1,4 +1,4 @@
-"""flight_state keyed by (sim day, flight, departure) with the decision's data time
+"""flight_state keyed by (sim day, flight, departure) and stamped with the run
 
 Revision ID: 0003
 Revises: 0002
@@ -10,7 +10,6 @@ deleted here. Decisions themselves are untouched (append-only).
 
 import sqlalchemy as sa
 
-import skycheck.store.db as dbm
 from alembic import op
 
 revision = "0003"
@@ -23,9 +22,9 @@ def upgrade() -> None:
     op.execute("DELETE FROM flight_state")
     op.add_column(
         "flight_state",
-        sa.Column("decided_data_at", dbm.UTCDateTime(timezone=True), nullable=True),
+        sa.Column("run_id", sa.String(length=40), nullable=False, server_default=""),
     )
 
 
 def downgrade() -> None:
-    op.drop_column("flight_state", "decided_data_at")
+    op.drop_column("flight_state", "run_id")
