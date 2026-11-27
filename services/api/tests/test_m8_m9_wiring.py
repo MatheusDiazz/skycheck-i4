@@ -280,6 +280,8 @@ def test_what_if_out_of_range_is_not_computed(demo: CycleResult) -> None:
         note = next(x for x in a["facts"] if x["id"].endswith("WHATIF-NOT-COMPUTED"))
         assert "more than 6 h from now" in note["text"], q
         assert not [x for x in a["facts"] if x["id"].startswith("F-WHATIF-")]
+        # the dispatcher must SEE it: a shown sentence cites it, or the fact list is shown
+        assert a["fallback"] or any(note["id"] in s["fact_ids"] for s in a["sentences"]), q
 
 
 def test_what_if_departure_is_floored_to_the_minute(demo: CycleResult) -> None:
@@ -298,6 +300,7 @@ def test_what_if_invalid_destination_is_not_computed(demo: CycleResult) -> None:
     assert a["what_if"] is None
     note = next(x for x in a["facts"] if x["id"].endswith("WHATIF-NOT-COMPUTED"))
     assert "not a destination" in note["text"]
+    assert a["fallback"] or any(note["id"] in s["fact_ids"] for s in a["sentences"])
 
 
 def test_what_if_from_stale_data_is_red(demo: CycleResult) -> None:

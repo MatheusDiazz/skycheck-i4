@@ -697,7 +697,7 @@ def answer_question(
     ``segment_colors``: code-decided current colors (only made more cautious here). ``model``
     defaults to ``GEMINI_MODEL_BRIEFING``.
     """
-    return answer_question_traced(
+    ans = answer_question_traced(
         flight_detail,
         question,
         facts,
@@ -710,6 +710,26 @@ def answer_question(
         flight_id=flight_id,
         model=model,
     ).answer
+    return ensure_not_computed_shown(ans)
+
+
+NOT_COMPUTED_SUFFIX = "-WHATIF-NOT-COMPUTED"
+
+
+def ensure_not_computed_shown(ans: Answer) -> Answer:
+    """A requested what-if that code did not compute must be visible (rules 1/2).
+
+    If a ``*-WHATIF-NOT-COMPUTED`` fact is present and no shown sentence cites it, a
+    code-written sentence (the fact's own text) citing it is put first, so the dispatcher
+    never reads only current statements after asking about another departure time.
+    """
+    nc = next((f for f in ans.facts if f.id.endswith(NOT_COMPUTED_SUFFIX)), None)
+    if nc is None or ans.fallback or any(nc.id in s.fact_ids for s in ans.sentences):
+        return ans
+    text = nc.text.rstrip(".") + "."
+    first = BriefingSentence(text=text, fact_ids=[nc.id])
+    sentences = [first, *ans.sentences][: checker.QA_MAX_SENTENCES]
+    return ans.model_copy(update={"sentences": sentences})
 
 
 # ---------------------------------------------------------------- deterministic mock
