@@ -62,6 +62,8 @@ from skycheck.forecast import (
 from skycheck.ingest.facts_basic import build_facts, dangling_fact_ids
 from skycheck.ingest.hazards import in_force, parse_hazards
 from skycheck.ingest.obs import latest_obs, missing_obs
+from skycheck.ingest.pirep_layer import PirepLayer, staged_record
+from skycheck.ingest.pirep_layer import assess as assess_pirep_layer
 from skycheck.ingest.source import FeedResult, RawRecord, Source, TrafficHistory
 from skycheck.ingest.traffic import (
     Predictor,
@@ -69,6 +71,7 @@ from skycheck.ingest.traffic import (
     traffic_label,
     trajectory_predictor,
 )
+from skycheck.llm.pireps import Reader
 from skycheck.sim.schedule import PlannedFlight, build_schedule, load_corridor, sim_day
 
 LOG = logging.getLogger(__name__)
@@ -217,6 +220,7 @@ def _evaluate_segments(
     traffic_hits: list[RuleHit] | None = None,
     predict: Callable[[str, datetime], Forecast] | None = None,
     segment_traffic_hits: Callable[[str], list[RuleHit]] | None = None,
+    segment_extra_hits: Callable[[str], list[RuleHit]] | None = None,
 ) -> list[SegmentStatus]:
     """Code-decided colors. Anything that goes wrong is red NO_DATA for that segment."""
     rules: Any = None
@@ -253,6 +257,7 @@ def _evaluate_segments(
                     failed_feeds=failed_feeds,
                     p_below_limits=fc.p_below_limits,  # None -> NO_PREDICTION (at best yellow)
                     prediction_cause=fc.cause,
+                    extra_hits=segment_extra_hits(info.segment_id) if segment_extra_hits else [],
                     traffic_hits=[
                         *(traffic_hits or []),
                         *(segment_traffic_hits(info.segment_id) if segment_traffic_hits else []),
@@ -299,6 +304,8 @@ class EtaContext:
     conflicts: tuple[conflict.Conflict, ...] = ()  # applied to each SIM flight's own ETAs
     # the weather model at the ETA: (segment_id, valid_at) -> Forecast. None = no model.
     predict: Callable[[str, datetime], Forecast] | None = None
+    # validated PIREP hits still in force at a time: (segment_id, t) -> hits (ADR 0011)
+    pirep_hits: Callable[[str, datetime], list[RuleHit]] | None = None
 
 
 # Rules judged from the observations or the prediction (or freshness) as of the cycle's `now`;
@@ -367,7 +374,7 @@ def status_at_eta(
     rules = importlib.import_module("skycheck.core.rules")
     fc = (ctx.predict or _no_forecast)(info.segment_id, enter_at)
 
-    def inputs(at: datetime, hazards: list[HazardArea]) -> Any:
+    def inputs(at: datetime, hazards: list[HazardArea], pireps: bool = True) -> Any:
         return rules.SegmentInputs(
             segment_id=info.segment_id,
             valid_at=at,
@@ -380,10 +387,12 @@ def status_at_eta(
             failed_feeds=ctx.failed_feeds,
             p_below_limits=fc.p_below_limits,
             prediction_cause=fc.cause,
+            extra_hits=ctx.pirep_hits(info.segment_id, at) if pireps and ctx.pirep_hits else [],
             traffic_hits=ctx.traffic_hits,
         )
 
-    base: SegmentStatus = rules.evaluate_segment(inputs(ctx.now, []))
+    # PIREP hits are time dependent (they age out): they enter only through `checked` below
+    base: SegmentStatus = rules.evaluate_segment(inputs(ctx.now, [], pireps=False))
     haz_time = max(enter_at, ctx.now)  # a segment already entered is judged by today's data
     times = [ctx.now, haz_time, *ctx.hazard_starts(ctx.now, max(exit_at, haz_time))]
     checked: list[SegmentStatus] = [
@@ -1125,6 +1134,8 @@ def run_cycle(
     replay_date: str | None = None,
     data_dir: Path | None = None,
     wall_clock: Clock | None = None,
+    pirep_reader: Reader | None = None,
+    demo_injection: bool | None = None,
 ) -> CycleResult:
     now = clock.now()
     written_at = (wall_clock or clock).now()
@@ -1133,6 +1144,7 @@ def run_cycle(
     corridor_dir = data_dir or get_settings().data_dir
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
     hazards, results = _hazards(results, now)
+    pireps, results = _pirep_layer(results, now, corridor_dir, pirep_reader, demo_injection)
     feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
     failed: dict[str, str] = {
@@ -1155,10 +1167,11 @@ def run_cycle(
         traffic_hits,
         predict=forecaster,
         segment_traffic_hits=lambda sid: conflict.traffic_hits(layer.conflicts, sid, now),
+        segment_extra_hits=lambda sid: pireps.hits_at(sid, now),
     )
     fact_failed = {**failed, **({"traffic": traffic_err} if traffic_err else {})}
     records: dict[str, RawRecord] = {
-        r.ref: r for feed in ("metar", "cwa", "gairmet") for r in results[feed].records
+        r.ref: r for feed in ("metar", "cwa", "gairmet", "pirep") for r in results[feed].records
     }
     ctx, cited = _eta_context(
         stations,
@@ -1169,6 +1182,7 @@ def run_cycle(
         traffic_hits,
         forecaster,
         tuple(layer.conflicts),
+        pireps,
     )
     planned, flights = _plan_flights(segments, ctx, now, corridor_dir)
     horizons = _horizon_statuses(segments, ctx, now)
@@ -1190,6 +1204,7 @@ def run_cycle(
         )
         # the model's own fact (probability, lead, cause) replaces the generic stand-in
         out = [model_facts.get(f.id, f) if f.kind == "prediction" else f for f in built]
+        out.extend(pireps.facts)  # validated PIREP fields only (never the raw text)
         # a predicted conflict involves a SIM taxi, so its fact is labeled sim (rule 8)
         have = {f.id for f in out}
         for c in layer.conflicts:
@@ -1284,7 +1299,55 @@ def run_cycle(
         horizons=horizons,
         traffic=layer.tracks,
         traffic_label=layer.label,
+        pireps=pireps.views,
     )
+
+
+def unavailable_reader(text: str) -> Any:
+    """Passed when the PIREP reader cannot be set up: the cycle then fails the pirep feed."""
+    raise RuntimeError("PIREP reader unavailable")
+
+
+def _pirep_layer(
+    results: dict[FeedName, FeedResult],
+    now: datetime,
+    data_dir: Path,
+    reader: Reader | None,
+    demo_injection: bool | None,
+) -> tuple[PirepLayer, dict[FeedName, FeedResult]]:
+    """Assess the cycle's PIREPs. If the feed failed there is nothing to assess (NO_DATA is
+    already decided by the failed feed). If the ASSESSMENT fails, the feed counts as failed:
+    red NO_DATA everywhere (rule 2), never "no PIREPs" (a lower color)."""
+    res = results["pirep"]
+    if not res.ok:
+        return PirepLayer(), results
+    settings = get_settings()
+    stage = settings.skycheck_demo_injection if demo_injection is None else demo_injection
+    records = list(res.records)
+    layer: PirepLayer
+    try:
+        if stage:
+            records.append(staged_record(data_dir, now))
+        if reader is unavailable_reader:
+            raise RuntimeError("PIREP reader unavailable")
+        if reader is None:
+            from skycheck.llm.gemini import get_provider
+            from skycheck.llm.pireps import make_reader
+
+            reader = make_reader(get_provider(settings))
+        layer = assess_pirep_layer(records, load_segment_lines(data_dir), now, reader, data_dir)
+    except Exception as exc:  # noqa: BLE001 - setup failure is an assessment failure
+        LOG.exception("PIREP setup failed")
+        layer = PirepLayer(error=f"pirep: assessment failed ({type(exc).__name__})")
+    results = dict(results)
+    if layer.error is not None:
+        results["pirep"] = FeedResult(
+            feed="pirep", ok=False, fetched_at=res.fetched_at, error=layer.error
+        )
+        return PirepLayer(), results
+    results["pirep"] = FeedResult(feed="pirep", ok=True, fetched_at=res.fetched_at, records=records)
+    LOG.info("cycle.pireps views=%d facts=%d", len(layer.views), len(layer.facts))
+    return layer, results
 
 
 def _eta_context(
@@ -1296,6 +1359,7 @@ def _eta_context(
     traffic_hits: list[RuleHit],
     forecaster: Forecaster,
     conflicts: tuple[conflict.Conflict, ...] = (),
+    pireps: PirepLayer | None = None,
 ) -> tuple[EtaContext | None, dict[str, HazardArea]]:
     """What flights and horizons are judged with, plus (filled as they are asked) every hazard
     area they cite. None when the corridor data cannot be read (then everything is red)."""
@@ -1331,6 +1395,7 @@ def _eta_context(
         traffic_hits=tuple(traffic_hits),
         conflicts=conflicts,
         predict=forecaster,
+        pirep_hits=pireps.hits_at if pireps is not None else None,
     )
     return ctx, cited
 
