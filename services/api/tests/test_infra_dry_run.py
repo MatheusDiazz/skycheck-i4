@@ -13,8 +13,8 @@ from skycheck.config import REPO_ROOT
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 
-def plan() -> list[list[str]]:
-    out = subprocess.run(  # noqa: S603
+def deploy(*extra: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
         [
             "bash",
             str(REPO_ROOT / "infra" / "deploy.sh"),
@@ -23,12 +23,18 @@ def plan() -> list[list[str]]:
             "services,scheduler",
             "--image",
             "img:test",
+            *extra,
         ],
-        env={"GCP_PROJECT": "demo-proj", "PATH": "/usr/bin:/bin"},
+        env={"GCP_PROJECT": "demo-proj", "PATH": "/usr/bin:/bin", **(env or {})},
         capture_output=True,
         text=True,
-        check=True,
-    ).stdout
+    )
+
+
+def plan() -> list[list[str]]:
+    r = deploy("--with-sql")
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
     return [shlex.split(line[2:]) for line in out.splitlines() if line.startswith("+ ")]
 
 
@@ -98,3 +104,23 @@ def test_image_ships_weather_model_and_demo_day_pack() -> None:
     for name in (".dockerignore", "Dockerfile.dockerignore"):
         assert "!models/artifacts/weather-v1*" in (api / name).read_text()
     assert "!models/artifacts/weather-v1*" in (REPO_ROOT / ".gcloudignore").read_text()
+
+
+def test_deploy_fails_when_database_url_secret_has_no_version() -> None:
+    r = deploy("--with-sql", env={"DRY_RUN_MISSING_SECRETS": "database-url"})
+    assert r.returncode != 0
+    assert "database-url has no version" in r.stderr
+    assert "gcloud run deploy" not in r.stdout.replace("'", "")  # nothing was deployed
+
+
+def test_deploy_without_sql_needs_an_explicit_flag() -> None:
+    r = deploy()
+    assert r.returncode != 0 and "without Cloud SQL" in r.stderr
+    ok = deploy(env={"ALLOW_EPHEMERAL_DB": "1"})
+    assert ok.returncode == 0, ok.stderr
+    lines = [shlex.split(ln[2:]) for ln in ok.stdout.splitlines() if ln.startswith("+ ")]
+    api = cmd(lines, "deploy", "skycheck-api")
+    assert "ALLOW_EPHEMERAL_DB=1" in flag(api, "--update-env-vars").split(",")
+    assert "DATABASE_URL" not in flag(api, "--set-secrets")
+    sql_plan = plan()
+    assert "ALLOW_EPHEMERAL_DB=1" not in " ".join(cmd(sql_plan, "deploy", "skycheck-api"))

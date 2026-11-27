@@ -13,11 +13,11 @@ from skycheck.api.main import create_app
 from skycheck.api.roster import Roster, edit_distance, same_person
 from skycheck.clock import FixedClock
 from skycheck.config import Settings
-from skycheck.contracts import Color
+from skycheck.contracts import Color, Decision, DecisionRequest
 from skycheck.hashing import sha256_of
 from skycheck.store.cycle_store import MemoryCycleStore
 from skycheck.store.db import make_engine
-from skycheck.store.repo import Repository
+from skycheck.store.repo import DecisionConflict, Repository
 from tests.decision_world import NOW, fake_writer, mk_flight, mk_result
 
 SETTINGS = Settings(skycheck_role="api", database_url="sqlite:///:memory:")
@@ -322,11 +322,11 @@ def test_hold_cleared_once_and_seen_idempotent() -> None:
     held = repo.held_flights()
     assert list(held) == ["SIM-1"]
     still_red = mk_result(RED)
-    assert compute_alerts(still_red, still_red, held) == []
+    assert compute_alerts(still_red, still_red, held, {}) == []
     green = mk_result()
-    created = repo.add_alerts(compute_alerts(still_red, green, held))
+    created = repo.add_alerts(compute_alerts(still_red, green, held, {}))
     assert [a.kind for a in created] == ["hold_cleared"] and created[0].sim
-    assert repo.add_alerts(compute_alerts(still_red, mk_result(), held)) == []
+    assert repo.add_alerts(compute_alerts(still_red, mk_result(), held, {})) == []
     alerts = c.get("/api/alerts").json()
     assert len(alerts) == 1
     aid = alerts[0]["id"]
@@ -352,7 +352,8 @@ def test_weather_change_only_for_remaining_segments_of_airborne_flights() -> Non
         at=NOW,
         flights=[mk_flight({"LAL-TPA": "red", "LAL-STX": "yellow"}, departs_in_min=-5)],
     )
-    alerts = compute_alerts(before, after, {})
+    approved = {"SIM-1": "approved"}
+    alerts = compute_alerts(before, after, {}, approved)
     # LAL-TPA exits at departure+10 min = NOW+5 (remaining); LAL-STX exits NOW+15 (remaining)
     assert {a.segment_id for a in alerts if a.kind == "weather_change"} == {"LAL-TPA", "LAL-STX"}
     known = {f.id for f in after.facts}
@@ -366,21 +367,21 @@ def test_weather_change_only_for_remaining_segments_of_airborne_flights() -> Non
             )
         ],
     )
-    kinds = {(a.segment_id) for a in compute_alerts(before, late, {})}
+    kinds = {(a.segment_id) for a in compute_alerts(before, late, {}, approved)}
     assert "LAL-TPA" not in kinds  # exit_at (NOW+5min... in the past at 17:45)
     # scheduled flights never raise weather_change
     sched = mk_result(RED)
-    assert compute_alerts(mk_result(), sched, {}) == []
+    assert compute_alerts(mk_result(), sched, {}, approved) == []
     # improvement does not alert
-    assert compute_alerts(after, before, {}) == []
+    assert compute_alerts(after, before, {}, approved) == []
 
 
 def test_feed_stale_alert_once_per_transition() -> None:
     ok = mk_result()
     stale = mk_result(stale_feeds=("traffic",))
-    a = compute_alerts(ok, stale, {})
+    a = compute_alerts(ok, stale, {}, {})
     assert [x.kind for x in a] == ["feed_stale"] and not a[0].sim
-    assert compute_alerts(stale, stale, {}) == []
+    assert compute_alerts(stale, stale, {}, {}) == []
 
 
 def test_alerts_listing_unseen_first_newest_first() -> None:
@@ -429,3 +430,207 @@ def test_alembic_matches_models(tmp_path: Any) -> None:
     assert set(Base.metadata.tables) <= set(insp.get_table_names())
     for name, table in Base.metadata.tables.items():
         assert {c.name for c in table.columns} == {c["name"] for c in insp.get_columns(name)}
+
+
+# ------------------------------------------------------------ M4 review fixes
+def reason_of(r: Any) -> str:
+    return str(r.json()["detail"]["reason"])
+
+
+def state_of(c: TestClient) -> str:
+    return str(c.get("/api/flights/SIM-1").json()["flight"]["state"])
+
+
+def test_undecided_flight_past_departure_cannot_be_decided_and_is_not_airborne() -> None:
+    c, _, repo, clock = world(RED)
+    v = brief(c)
+    clock.advance(minutes=35)  # departure was NOW+30
+    assert state_of(c) == "scheduled"  # never implicitly dispatched
+    late = brief(c)
+    assert late["allowed_actions"] == []
+    for action, kw in (("hold", {"hold_reason_code": "other"}), ("approve", {})):
+        r = post(c, v, action, **kw)
+        assert r.status_code == 409 and reason_of(r) == "departure_passed", r.text
+    assert repo.list_decisions() == []
+
+
+def test_held_flight_past_departure_stays_held_and_cannot_be_decided() -> None:
+    c, _, repo, clock = world()
+    v = brief(c)
+    assert post(c, v, "hold", hold_reason_code="weather_at_eta").status_code == 200
+    v2 = brief(c)
+    clock.advance(minutes=35)
+    assert state_of(c) == "held"
+    assert brief(c)["allowed_actions"] == []
+    r = post(c, v2, "approve")
+    assert r.status_code == 409 and reason_of(r) == "departure_passed"
+    assert len(repo.list_decisions()) == 1
+
+
+def test_approved_flight_past_departure_flies_but_cannot_be_decided() -> None:
+    c, _, repo, clock = world()
+    assert post(c, brief(c), "approve").status_code == 200
+    v2 = brief(c)
+    assert state_of(c) == "approved"
+    clock.advance(minutes=35)
+    assert state_of(c) == "airborne"
+    assert brief(c)["allowed_actions"] == []
+    r = post(c, v2, "hold", hold_reason_code="other")
+    assert r.status_code == 409 and reason_of(r) == "departure_passed"
+    clock.advance(minutes=60)
+    assert state_of(c) == "landed"
+    assert len(repo.list_decisions()) == 1
+
+
+def test_weather_change_only_for_approved_airborne_flights() -> None:
+    before = mk_result(
+        flights=[mk_flight({"LAL-TPA": "green", "LAL-STX": "green"}, departs_in_min=-5)]
+    )
+    after = mk_result(
+        flights=[mk_flight({"LAL-TPA": "red", "LAL-STX": "yellow"}, departs_in_min=-5)]
+    )
+    assert compute_alerts(before, after, {}, {}) == []  # undecided: nobody dispatched it
+    assert compute_alerts(before, after, {"SIM-1": "d1"}, {"SIM-1": "held"}) == []
+    got = compute_alerts(before, after, {}, {"SIM-1": "approved"})
+    assert {a.kind for a in got} == {"weather_change"}
+
+
+def test_alternative_is_rejected_until_the_server_proposes_them() -> None:
+    c, _, repo, _ = world()
+    alt = {"departure_at": "2026-06-18T18:30:00Z", "destination": "TPA"}
+    r = post(c, brief(c), "approve", alternative=alt)
+    assert r.status_code == 422 and "proposed by the server" in r.json()["detail"]
+    assert repo.list_decisions() == []
+
+
+def test_stale_snapshot_after_a_newer_cycle_409() -> None:
+    c, store, repo, clock = world()
+    v = brief(c)
+    clock.advance(minutes=1)
+    store.put(mk_result(at=NOW.replace(minute=31)))  # a new cycle, same colors
+    r = post(c, v, "approve")
+    assert r.status_code == 409 and reason_of(r) == "stale_snapshot"
+    assert repo.list_decisions() == []
+    assert post(c, brief(c), "approve").status_code == 200  # refetched: fine
+
+
+def test_one_snapshot_decides_once() -> None:
+    c, _, repo, _ = world()
+    v = brief(c)
+    assert post(c, v, "hold", hold_reason_code="weather_at_eta").status_code == 200
+    r = post(c, v, "approve")  # same snapshot, the flight was decided since
+    assert r.status_code == 409 and reason_of(r) == "decided_since"
+    r = post(c, v, "hold", hold_reason_code="weather_at_eta")
+    assert r.status_code == 409 and reason_of(r) == "decided_since"
+    assert len(repo.list_decisions()) == 1
+    v2 = brief(c)  # looking again lets the dispatcher decide again
+    assert post(c, v2, "approve").status_code == 200
+    assert post(c, v2, "approve").status_code == 409
+
+
+def make_decision(c: TestClient, repo: Repository, did: str) -> Decision:
+    v = brief(c)
+    snap = repo.get_snapshot(v["snapshot_sha256"], "SIM-1")
+    assert snap is not None
+    req = DecisionRequest.model_validate(
+        {
+            "action": "hold",
+            "hold_reason_code": "other",
+            "user": "Ana Ruiz",
+            "role": "dispatcher",
+            "shown_snapshot_sha256": v["snapshot_sha256"],
+        }
+    )
+    return Decision(
+        id=did,
+        flight_id="SIM-1",
+        request=req,
+        created_at=NOW,
+        snapshot=snap,
+        snapshot_sha256=v["snapshot_sha256"],
+    )
+
+
+def test_compare_and_set_lets_only_one_of_two_decisions_commit() -> None:
+    c, _, repo, _ = world()
+    first, second = make_decision(c, repo, "D-1"), make_decision(c, repo, "D-2")
+    cid = first.snapshot.cycle_id
+    repo.add_decision(
+        first, "held", seen_decision_id="", snapshot_cycle_id=cid, latest_cycle_id=lambda: cid
+    )
+    with pytest.raises(DecisionConflict) as e:  # both read "no decision yet"
+        repo.add_decision(
+            second, "held", seen_decision_id="", snapshot_cycle_id=cid, latest_cycle_id=lambda: cid
+        )
+    assert e.value.reason == "decided_since"
+    with pytest.raises(DecisionConflict) as e2:  # saw D-1, but D-1 is no longer... a stale id
+        repo.add_decision(
+            second,
+            "held",
+            seen_decision_id="D-0",
+            snapshot_cycle_id=cid,
+            latest_cycle_id=lambda: cid,
+        )
+    assert e2.value.reason == "decided_since"
+    assert [d.id for d in repo.list_decisions()] == ["D-1"]
+    assert repo.flight_states() == {"SIM-1": "held"}
+    repo.add_decision(
+        second,
+        "approved",
+        seen_decision_id="D-1",
+        snapshot_cycle_id=cid,
+        latest_cycle_id=lambda: cid,
+    )
+    assert repo.flight_states() == {"SIM-1": "approved"}
+
+
+def test_cycle_moving_before_commit_rolls_everything_back() -> None:
+    c, _, repo, _ = world()
+    d = make_decision(c, repo, "D-1")
+    with pytest.raises(DecisionConflict) as e:
+        repo.add_decision(
+            d, "held", seen_decision_id="", snapshot_cycle_id="old", latest_cycle_id=lambda: "new"
+        )
+    assert e.value.reason == "stale_snapshot"
+    assert repo.list_decisions() == [] and repo.flight_states() == {}
+
+
+def test_served_snapshots_older_than_24h_are_pruned() -> None:
+    from datetime import timedelta
+
+    c, _, repo, _ = world()
+    v = brief(c)
+    snap = repo.get_snapshot(v["snapshot_sha256"], "SIM-1")
+    assert snap is not None and repo.snapshot_count() == 1
+    repo.put_snapshot("a" * 64, snap, NOW + timedelta(hours=23))
+    assert repo.snapshot_count() == 2  # the first is 23 h old: kept
+    repo.put_snapshot("b" * 64, snap, NOW + timedelta(hours=25))
+    assert repo.snapshot_count() == 2  # the one from NOW is 25 h old: pruned; a (2 h) and b stay
+    assert repo.get_snapshot(v["snapshot_sha256"], "SIM-1") is None
+
+
+def test_sqlite_refused_on_cloud_run() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="SQLite on Cloud Run"):
+        Settings(k_service="skycheck-api", database_url="sqlite:///./x.db")
+    Settings(k_service="skycheck-api", database_url="postgresql+pg8000://u:p@h/db")
+    Settings(k_service="skycheck-api", database_url="sqlite:///./x.db", allow_ephemeral_db=True)
+    Settings(database_url="sqlite:///./x.db")  # local dev: no K_SERVICE
+
+
+def test_postgres_append_only_trigger_is_postgres_only() -> None:
+    from types import SimpleNamespace
+
+    from skycheck.store.db import POSTGRES_APPEND_ONLY_SQL, install_append_only
+
+    ran: list[str] = []
+    conn = SimpleNamespace(
+        dialect=SimpleNamespace(name="sqlite"), exec_driver_sql=lambda q: ran.append(q)
+    )
+    assert install_append_only(conn) is False and ran == []  # type: ignore[arg-type]
+    conn.dialect.name = "postgresql"
+    assert install_append_only(conn) is True  # type: ignore[arg-type]
+    joined = " ".join(ran)
+    assert ran == list(POSTGRES_APPEND_ONLY_SQL)
+    assert "BEFORE UPDATE OR DELETE ON decisions" in joined and "BEFORE TRUNCATE" in joined
