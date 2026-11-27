@@ -1,0 +1,288 @@
+{
+  "model": "trajectory-v1",
+  "version": 1,
+  "source_label": "SkyCheck trajectory model v1",
+  "kind": "nearest-pattern (k-NN over history descriptors, k-means continuation patterns)",
+  "feature_set_version": 1,
+  "features": [
+    "hist_x_m1",
+    "hist_y_m1",
+    "hist_x_m2",
+    "hist_y_m2",
+    "hist_x_m3",
+    "hist_y_m3",
+    "hist_x_m4",
+    "hist_y_m4",
+    "hist_x_m5",
+    "hist_y_m5",
+    "log_speed_mph",
+    "vrate_fpm",
+    "alt_kft",
+    "ee_dist",
+    "ee_rel_sin",
+    "ee_rel_cos"
+  ],
+  "feature_groups": [
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "hist",
+    "speed",
+    "vrate",
+    "alt",
+    "ee",
+    "ee",
+    "ee"
+  ],
+  "group_weights": {
+    "hist": 1.0,
+    "speed": 1.0,
+    "vrate": 0.5,
+    "alt": 1.0,
+    "ee": 0.7
+  },
+  "horizons_min": [
+    2,
+    4,
+    6,
+    8,
+    10
+  ],
+  "k": 32,
+  "n_clusters": 8,
+  "seed": 42,
+  "radius": {
+    "spread_quantile": 0.9,
+    "target_coverage": 0.9,
+    "calibrated_on": "val",
+    "scale": [
+      1.2727480000197013,
+      1.2123138500783777,
+      1.196228800038253,
+      1.1919380805664608,
+      1.1795140696127895
+    ],
+    "min_spread_per_min": 0.03,
+    "floor_mi": 0.1,
+    "nn_ref": 2.045510689361326
+  },
+  "dead_reckoning_radius_scale_min": [
+    3.232514835240524,
+    6.0110720286383605,
+    8.620992363207645,
+    11.264501587037513,
+    13.945514733011782
+  ],
+  "entry_exit": [
+    {
+      "ident": "TPA",
+      "lat": 27.976078,
+      "lon": -82.507537
+    },
+    {
+      "ident": "STX",
+      "lat": 28.127826,
+      "lon": -81.810639
+    },
+    {
+      "ident": "ORL",
+      "lat": 28.539656,
+      "lon": -81.331733
+    },
+    {
+      "ident": "MLB",
+      "lat": 28.119082,
+      "lon": -80.678437
+    },
+    {
+      "ident": "TIX",
+      "lat": 28.51053,
+      "lon": -80.824718
+    }
+  ],
+  "splits": {
+    "fit": {
+      "start": "2026-06-18T12:00:00+00:00",
+      "end_exclusive": "2026-06-18T15:30:00+00:00"
+    },
+    "val": {
+      "start": "2026-06-18T15:30:00+00:00",
+      "end_exclusive": "2026-06-18T17:00:00+00:00"
+    },
+    "test": {
+      "start": "2026-06-18T17:00:00+00:00",
+      "end_exclusive": "2026-06-19T00:00:00+00:00"
+    },
+    "test_night": {
+      "start": "2026-06-19T00:00:00+00:00",
+      "end_exclusive": "2026-06-19T04:00:00+00:00"
+    }
+  },
+  "local_recordings_used": true,
+  "local_recordings_until": "2026-11-27T06:00:00+00:00",
+  "local_snapshots": 210,
+  "set_sizes": {
+    "fit": 16700,
+    "fit_local": 1800,
+    "val": 4760,
+    "train": 21460
+  },
+  "model_selection_on_val": [
+    {
+      "k": 16,
+      "n_clusters": 8,
+      "val_mean_median_error_mi": 3.569068469851126
+    },
+    {
+      "k": 32,
+      "n_clusters": 8,
+      "val_mean_median_error_mi": 3.44506839571592
+    },
+    {
+      "k": 64,
+      "n_clusters": 8,
+      "val_mean_median_error_mi": 3.4590529255564597
+    },
+    {
+      "k": 16,
+      "n_clusters": 16,
+      "val_mean_median_error_mi": 3.615909091646477
+    },
+    {
+      "k": 32,
+      "n_clusters": 16,
+      "val_mean_median_error_mi": 3.5273057424917718
+    },
+    {
+      "k": 64,
+      "n_clusters": 16,
+      "val_mean_median_error_mi": 3.5177978970681183
+    },
+    {
+      "k": 16,
+      "n_clusters": 24,
+      "val_mean_median_error_mi": 3.679353065471081
+    },
+    {
+      "k": 32,
+      "n_clusters": 24,
+      "val_mean_median_error_mi": 3.5418085195877973
+    },
+    {
+      "k": 64,
+      "n_clusters": 24,
+      "val_mean_median_error_mi": 3.53919786312549
+    }
+  ],
+  "val_metrics": {
+    "2min": {
+      "learned": {
+        "median_error_mi": 0.9924288729196797,
+        "p90_error_mi": 3.431194794468856,
+        "coverage": 0.9,
+        "median_radius_mi": 3.220534116346121
+      },
+      "dead_reckoning": {
+        "median_error_mi": 1.0792643037344711,
+        "p90_error_mi": 4.42542202019929,
+        "coverage": 0.9,
+        "median_radius_mi": 5.5033881090742
+      },
+      "cautious_union": {
+        "coverage": 0.9764705882352941,
+        "median_max_radius_mi": 5.575172274760506
+      }
+    },
+    "4min": {
+      "learned": {
+        "median_error_mi": 2.1275459748208077,
+        "p90_error_mi": 7.15508733090635,
+        "coverage": 0.9,
+        "median_radius_mi": 6.9005459815434005
+      },
+      "dead_reckoning": {
+        "median_error_mi": 3.288408172232087,
+        "p90_error_mi": 8.863901676283355,
+        "coverage": 0.9,
+        "median_radius_mi": 10.233908894879171
+      },
+      "cautious_union": {
+        "coverage": 0.9737394957983193,
+        "median_max_radius_mi": 10.387925960419505
+      }
+    },
+    "6min": {
+      "learned": {
+        "median_error_mi": 3.3515374158151143,
+        "p90_error_mi": 10.790728001278266,
+        "coverage": 0.9004201680672269,
+        "median_radius_mi": 10.585539888934779
+      },
+      "dead_reckoning": {
+        "median_error_mi": 5.740775258295572,
+        "p90_error_mi": 13.280292907434715,
+        "coverage": 0.9,
+        "median_radius_mi": 14.677323779881798
+      },
+      "cautious_union": {
+        "coverage": 0.9695378151260504,
+        "median_max_radius_mi": 14.952965289106798
+      }
+    },
+    "8min": {
+      "learned": {
+        "median_error_mi": 4.79308522158683,
+        "p90_error_mi": 14.444247508865876,
+        "coverage": 0.9002100840336135,
+        "median_radius_mi": 14.048968135699926
+      },
+      "dead_reckoning": {
+        "median_error_mi": 8.410895030917299,
+        "p90_error_mi": 17.91902197061347,
+        "coverage": 0.9,
+        "median_radius_mi": 19.177924077226066
+      },
+      "cautious_union": {
+        "coverage": 0.967436974789916,
+        "median_max_radius_mi": 19.529574504241527
+      }
+    },
+    "10min": {
+      "learned": {
+        "median_error_mi": 5.9607444934371685,
+        "p90_error_mi": 17.75053489981452,
+        "coverage": 0.9,
+        "median_radius_mi": 17.234686361223716
+      },
+      "dead_reckoning": {
+        "median_error_mi": 11.225565705556896,
+        "p90_error_mi": 22.49925854259421,
+        "coverage": 0.9,
+        "median_radius_mi": 23.742375168671266
+      },
+      "cautious_union": {
+        "coverage": 0.9644957983193277,
+        "median_max_radius_mi": 24.13766388296918
+      }
+    }
+  },
+  "data_sha256": "a6db412b64cc7e7cbad96ea7f7d41f60acbcc4d6be9d591943bcc5bb6a41f8a2",
+  "files": {
+    "library": {
+      "name": "trajectory-v1.npz",
+      "sha256": "e2f9934c927f35e872596fb9c5394538bd913e248b3041699b93ce269be82c1c",
+      "bytes": 4840976
+    }
+  },
+  "libraries": {
+    "python": "3.12.12",
+    "numpy": "2.5.5",
+    "scikit-learn": "1.9.1"
+  }
+}
