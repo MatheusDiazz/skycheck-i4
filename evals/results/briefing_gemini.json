@@ -1,0 +1,25 @@
+{
+  "eval": "briefing",
+  "date": "2026-11-27",
+  "set_size": 30,
+  "cases_run": 30,
+  "provider": "gemini",
+  "model": "gemini-4-hydrogen",
+  "prompt_version": "briefing.v1",
+  "source": "uv run pytest -m network tests/llm/test_briefing_eval.py -s (real Gemini API)",
+  "targets": {"pct_sentences_tagged": 100, "wrong_numbers": 0, "pct_missing_data_fallback_or_mentioned": 100},
+  "metrics": {
+    "pct_sentences_tagged": 100.0,
+    "sentences": 143,
+    "wrong_numbers": 0,
+    "missing_data_cases": 7,
+    "pct_missing_data_fallback_or_mentioned": 100.0,
+    "pct_expectation_met": 100.0,
+    "fallback_rate_pct": 0.0,
+    "first_attempt_pass_pct": 71.4,
+    "first_attempt_number_errors": 5,
+    "reask_cases": 8
+  },
+  "targets_met": true,
+  "notes": "wrong_numbers counts numbers SHOWN to the dispatcher (after the checker). The model's first attempt failed the checker in 8 of 28 pass-expected cases (5 had number errors); the single re-ask fixed all of them, so no case fell back. Without the checker, 5 cases would have shown a wrong number."
+}
