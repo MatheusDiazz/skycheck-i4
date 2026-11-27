@@ -8,8 +8,13 @@ export type AlternativeChoice = S["AlternativeChoice"];
 export type Briefing = S["Briefing"];
 export type BriefingSentence = S["BriefingSentence"];
 export type Decision = S["Decision"];
-export type DecisionRequest = components["schemas"]["DecisionRequest"];
-export type DecisionSnapshot = components["schemas"]["DecisionSnapshot"];
+export type DecisionRequest = S["DecisionRequest"];
+export type DecisionSnapshot = S["DecisionSnapshot"];
+export type BriefingView = S["BriefingView"];
+export type RosterUser = S["RosterUser"];
+export type SeenRequest = S["SeenRequest"];
+export type HoldReasonCode = NonNullable<DecisionRequest["hold_reason_code"]>;
+export type DecisionAction = DecisionRequest["action"];
 export type Fact = S["Fact"];
 export type FeedStatus = S["FeedStatus"];
 export type Flight = S["Flight"];
@@ -34,9 +39,12 @@ export const API_BASE = "/api";
 /** Thrown for any non-2xx answer so callers can tell a 503 (no cycle yet) from a network error. */
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The server's `detail` field, when the error body had one. */
+  readonly detail: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 

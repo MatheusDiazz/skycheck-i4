@@ -57,3 +57,23 @@ html, body, #root { height: 100%; margin: 0; }
 .flight-panel li { margin-bottom: 8px; }
 
 .conn-lost { background: #fff3ee; border: 2px solid #d55e00; color: #7a2e00; padding: 6px 12px; font-weight: 700; }
+.briefing { border-top: 1px solid #ccc; margin-top: 8px; }
+.sentences { padding-left: 18px; }
+.sentences li { margin: 6px 0; }
+.tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.fact-tag { font-size: 11px; padding: 0 6px; border: 1px solid #0b4f6c; background: #e6f3f8; color: #0b4f6c; border-radius: 10px; cursor: pointer; }
+.fact-tag-unknown { border-color: #a50026; color: #a50026; background: #fff; }
+.fact-detail { background: #f6f6f6; border: 1px solid #ccc; padding: 4px 8px; margin: 4px 0; font-size: 12px; }
+.fact-detail pre { white-space: pre-wrap; margin: 4px 0; }
+.fact-list { padding-left: 16px; }
+.notice { background: #fff3c4; border: 1px solid #6b4e00; color: #4a3500; padding: 4px 8px; font-weight: 600; }
+.decision-controls .buttons { display: flex; gap: 8px; margin: 8px 0; }
+.modal-backdrop { position: fixed; inset: 0; background: #0006; z-index: 2000; display: flex; align-items: center; justify-content: center; }
+.modal { background: #fff; padding: 16px; border-radius: 6px; width: min(420px, 90vw); display: flex; flex-direction: column; gap: 8px; }
+.modal label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.log-tabs { margin-top: 12px; border-top: 1px solid #ccc; }
+.log-list { list-style: none; padding: 0; margin: 4px 0; }
+.log-list li { border-bottom: 1px solid #eee; padding: 4px 0; font-size: 13px; }
+.alert.seen { opacity: 0.7; }
+.link { background: none; border: none; color: #0b4f6c; text-decoration: underline; cursor: pointer; padding: 0; font-size: inherit; }
+.user-picker select { font-size: 13px; }

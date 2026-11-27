@@ -1,36 +1,9 @@
-import type { Color, FlightDetail, FlightSegmentTiming, SegmentStatus } from "../api";
+import type { Color, FlightDetail, SegmentStatus } from "../api";
 import { COLOR_LABEL } from "./segmentView";
 
-/** Route endpoint code -> corridor waypoint idents it covers. */
-const ENDPOINTS: Record<string, string[]> = {
-  ORL: ["ISM", "MCO"],
-  SPC: ["MLB", "TIX"],
-  TPA: ["TPA"],
-  STX: ["STX"],
-};
-
-const touches = (segmentId: string, code: string): boolean => {
-  const idents = ENDPOINTS[code] ?? [code];
-  return segmentId.split("-").some((p) => idents.includes(p));
-};
-
-/**
- * "TPA → ORL" from route_id "ORL-TPA" (listed in forward order) and the
- * flight's first/last segment. Segment ids are undirected, so direction is
- * inferred from which end of the route the flight starts at.
- */
-export function routeLabel(routeId: string, timings: FlightSegmentTiming[]): string {
-  const [a, b] = routeId.split("-");
-  if (!a || !b || timings.length === 0) return routeId.replace("-", " → ");
-  const first = timings[0]?.segment_id ?? "";
-  const last = timings[timings.length - 1]?.segment_id ?? "";
-  const f = { a: touches(first, a), b: touches(first, b) };
-  const l = { a: touches(last, a), b: touches(last, b) };
-  let reversed = false;
-  if (f.b && !f.a) reversed = true;
-  else if (f.a && !f.b) reversed = false;
-  else if (l.a && !l.b) reversed = true;
-  return reversed ? `${b} → ${a}` : `${a} → ${b}`;
+/** "TPA → ORL", straight from the API's origin and destination (never inferred). */
+export function routeLabel(f: { origin: string; destination: string }): string {
+  return `${f.origin} → ${f.destination}`;
 }
 
 export function sortByDeparture(flights: FlightDetail[]): FlightDetail[] {

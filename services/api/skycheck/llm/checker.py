@@ -13,14 +13,22 @@ Checks:
    words, times) matches a ``values`` entry of a fact **that sentence cites**, after unit
    normalization (unit taken from the value key suffix: ``_mi``, ``_ft``, ``_pct``, ...);
    identifiers (station idents, segment / route ids, fact ids, rule ids, ``I-4``,
-   ``SIM-1xx``) are removed first so their digits do not count;
+   ``SIM-1xx``) are removed first so their digits do not count. Integers and decimals must
+   equal the value exactly ("3.0" never matches 2.9, so no quote can cross a threshold);
+   fractions match at the fact's printed precision ("1/3" for 0.33). When the sentence names
+   a station / segment / route / flight, a number must come from a cited fact about the
+   ident named closest before it (KGIF numbers from KGIF facts). A unit word ("mi", "feet",
+   "%", "min", ...) with no checked number right before it fails ("half a mile", "several
+   miles", "a few hundred feet");
 4. every station ident / segment / route id a sentence names appears in a fact it cites
    (no claims about things outside the fact list);
 5. no wording contradicts the code-decided color ("safe" on red, "no-go" on green, "LAL-TPA
    is green" when code said red) and no decision language at all (the human decides,
    safety rule 6);
 6. when the fact list carries NO_DATA evidence, some sentence must say the data is missing,
-   and no sentence may make a weather claim about a NO_DATA segment without saying so.
+   and no sentence may make a weather claim about a NO_DATA segment, or name a NO_DATA
+   station at all, without saying the data is missing or stale;
+7. each item is ONE sentence (more than one terminal ``.``/``!``/``?`` fails).
 
 Known conservative behaviour: negations ("not green") and number words used as pronouns
 ("one of the stations") fail the check and lead to the fact-list fallback. That is the safe
@@ -38,13 +46,11 @@ from skycheck.contracts import Color, Fact, worst
 from skycheck.llm.facts import NO_DATA_RULE, is_no_data_fact
 
 # ---------------------------------------------------------------- tolerances & limits
-# Integers in the text must equal a fact value exactly (the abs tolerance only absorbs float
-# noise from unit conversion, e.g. 0.72 * 100). Facts are generated with the precision we
-# want quoted, so a model that rounds 2.5 mi to "2 mi" or "3 mi" is wrong.
+# Integers and decimals in the text must equal a fact value exactly (the abs tolerance only
+# absorbs float noise from unit conversion, e.g. 0.72 * 100). Facts are generated with the
+# precision we want quoted, so a model that rounds 2.5 mi to "2 mi" or 2.9 mi to "3.0 mi" is
+# wrong: any rounding could cross a thresholds.py cut-off.
 INT_ABS_TOL = 1e-6
-# Decimals and fractions ("2.5", "1 1/2") may differ from the fact value by at most 5 %
-# relative (e.g. "0.7" for 0.72 passes, "0.6" fails).
-DECIMAL_REL_TOL = 0.05
 
 BRIEFING_MIN_SENTENCES = 4
 BRIEFING_MAX_SENTENCES = 6
@@ -92,6 +98,7 @@ class NumberToken:
     value: float
     is_int: bool
     unit: str | None  # normalized category: mi ft pct kt deg mph nm min s
+    is_fraction: bool = False
 
 
 @dataclass(frozen=True)
@@ -240,12 +247,13 @@ def _extract_digit_numbers(text: str) -> list[NumberToken]:
     toks: list[NumberToken] = []
     for m in _NUMBER_RE.finditer(text):
         g = m.groupdict()
+        frac = False
         if g["mw"] is not None:
             den = int(g["md"]) or 1
-            value, is_int = int(g["mw"]) + int(g["mn"]) / den, False
+            value, is_int, frac = int(g["mw"]) + int(g["mn"]) / den, False, True
         elif g["fn"] is not None:
             den = int(g["fd"]) or 1
-            value, is_int = int(g["fn"]) / den, False
+            value, is_int, frac = int(g["fn"]) / den, False, True
         elif g["comma"] is not None:
             s = g["comma"].replace(",", "")
             value, is_int = float(s), "." not in s
@@ -257,7 +265,7 @@ def _extract_digit_numbers(text: str) -> list[NumberToken]:
         # A minus sign counts only when it is not a hyphen inside a word or range ("3-5").
         if start > 0 and text[start - 1] == "-" and (start < 2 or not text[start - 2].isalnum()):
             value = -value
-        toks.append(NumberToken(m.group(0), value, is_int, _unit_after(text, m.end())))
+        toks.append(NumberToken(m.group(0), value, is_int, _unit_after(text, m.end()), frac))
     return toks
 
 
@@ -304,6 +312,62 @@ def _extract_word_numbers(text: str) -> list[NumberToken]:
     return toks
 
 
+# Unit words that must always follow a checked number.
+_BARE_UNIT = re.compile(
+    r"(?<![A-Za-z_])(?P<unit>%|per\s?cent\b|percent\b|sm\b|miles?\b|mi\b|feet\b|foot\b|"
+    r"ft\b|knots?\b|kts?\b|°|degrees?\b|deg\b|mph\b|nm\b|minutes?\b|mins?\b)",
+    re.IGNORECASE,
+)
+# Vague quantity words: a unit after them is never a checked number.
+_VAGUE = frozenset(
+    {
+        "a",
+        "an",
+        "half",
+        "quarter",
+        "couple",
+        "few",
+        "several",
+        "dozen",
+        "dozens",
+        "many",
+        "some",
+        "more",
+        "less",
+        "fewer",
+        "multiple",
+        "numerous",
+        "hundreds",
+        "thousands",
+    }
+)
+
+
+def _unchecked_units(text: str) -> list[str]:
+    """Reasons for unit words that do not follow a checked number.
+
+    A digit right before the unit is fine (that number is checked). A number word right
+    before it is fine unless a vague word sits in the three words before ("a few hundred
+    feet", "a thousand feet"). Anything else fails ("half a mile", "several miles").
+    """
+    bad: list[str] = []
+    for m in _BARE_UNIT.finditer(text):
+        before = text[: m.start()].rstrip(" \t-")
+        unit = m.group("unit")
+        if before and before[-1].isdigit():
+            continue
+        words = [w.lower() for w in _WORD_RE.findall(before)[-3:]]
+        if any(w in _VAGUE for w in words):
+            bad.append(f"vague quantity before {unit!r}")
+        elif not (
+            words
+            and before.lower().endswith(words[-1])
+            and (words[-1] in _UNITS_WORDS or words[-1] in _SCALE_WORDS)
+        ):
+            bad.append(f"unit {unit!r} without a checked number")
+    return bad
+
+
 def extract_quantities(
     text: str, identifiers: Iterable[str] = ()
 ) -> tuple[list[NumberToken], list[TimeToken], list[str]]:
@@ -319,6 +383,7 @@ def extract_quantities(
     odd = sorted({ch for ch in cleaned if ch.isnumeric() and ch not in "0123456789"})
     if odd:
         bad.append(f"non-ASCII numeral(s) {''.join(odd)!r}")
+    bad += _unchecked_units(cleaned)
     nums = _extract_digit_numbers(cleaned) + _extract_word_numbers(cleaned)
     return nums, times, bad
 
@@ -412,12 +477,22 @@ def _time_candidates(facts: Iterable[Fact]) -> set[tuple[int, int]]:
     return {t for f in facts for v in f.values.values() if (t := _as_time(v)) is not None}
 
 
+def _decimals(c: float) -> int:
+    """Printed precision of a fact value (2.9 -> 1, 0.25 -> 2, 3 -> 0)."""
+    txt = f"{c:.6f}".rstrip("0")
+    return len(txt.split(".", 1)[1]) if "." in txt else 0
+
+
 def _value_matches(tok: NumberToken, c: float) -> bool:
-    if tok.is_int:
-        return abs(tok.value - c) <= INT_ABS_TOL
-    if c == 0:
-        return abs(tok.value) <= INT_ABS_TOL
-    return abs(tok.value - c) <= DECIMAL_REL_TOL * abs(c)
+    tol = INT_ABS_TOL * max(1.0, abs(c))
+    if not tok.is_fraction:  # integers and decimals: exact ("3.0" == 3, never 2.9)
+        return abs(tok.value - c) <= tol
+    # "1/3" for 0.33, "1 1/2" for 1.5: equal at the fact's printed precision; for an
+    # integer value the fraction must be exact.
+    d = _decimals(c)
+    if d == 0:
+        return abs(tok.value - c) <= tol
+    return abs(tok.value - c) < 0.5 * 10.0**-d + tol
 
 
 def _number_ok(tok: NumberToken, cands: Sequence[tuple[float, str | None]]) -> bool:
@@ -446,6 +521,13 @@ _YELLOW_FORBIDDEN = _phrases(
     r"nothing to worry about",
     r"green light",
     r"clear(?:ed)? for (?:departure|takeoff|launch|flight)",
+    r"vfr",
+    r"fine",
+    r"clear skies",
+    r"(?:skies|sky) (?:are |is |look |looks )?clear",
+    r"current",
+    r"good (?:conditions|visibility|weather)",
+    r"no (?:weather|hazards?)",
 )
 # Additional wording forbidden on red.
 _RED_FORBIDDEN = _phrases(
@@ -555,6 +637,61 @@ def _blob(f: Fact) -> str:
     return " ".join([f.id, f.text, f.source, *(str(v) for v in f.values.values())])
 
 
+_STATION_VALUE = re.compile(r"^K[A-Z]{3}$")
+
+
+def _no_data_stations(facts: Iterable[Fact]) -> set[str]:
+    """Stations with NO_DATA evidence: non-fresh freshness facts, segments' missing lists."""
+    out: set[str] = set()
+    for f in facts:
+        if f.kind == "freshness" and is_no_data_fact(f):
+            st = f.values.get("station")
+            if isinstance(st, str):
+                out.add(st)
+            else:
+                out.update(_STATION_RE.findall(f.id.replace("F-FRESH-", " ")))
+        miss = f.values.get("missing_stations")
+        if isinstance(miss, str):
+            out.update(x for x in miss.split() if _STATION_VALUE.match(x))
+    return out
+
+
+_TERMINAL = re.compile(r"[.!?]+(?=\s|$)")
+_OWNER_RE = re.compile(r"\bK[A-Z]{3}\b|\b[A-Z]{3}-[A-Z]{3}\b")
+
+
+def _owned_chunks(text: str) -> list[tuple[str | None, str]]:
+    """Split a sentence at every named ident. Each chunk is owned by the ident it starts
+    with; the text before the first ident belongs to the first ident (None if none)."""
+    scan = _FACT_ID_RE.sub(lambda m: " " * len(m.group(0)), text)
+    marks = list(_OWNER_RE.finditer(scan))
+    if not marks:
+        return [(None, text)]
+    out: list[tuple[str | None, str]] = []
+    if marks[0].start() > 0:
+        out.append((marks[0].group(0), text[: marks[0].start()]))
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        out.append((m.group(0), text[m.start() : end]))
+    return out
+
+
+def _about(f: Fact, ident: str) -> bool:
+    b = _blob(f)
+    if "-" in ident:
+        a, c = ident.split("-", 1)
+        return f"{a}-{c}" in b or f"{c}-{a}" in b
+    return ident in b
+
+
+def _owner_pool(cited: Sequence[Fact], owner: str) -> list[Fact]:
+    """Cited facts a number after ``owner`` may come from: facts about that station
+    (segment), plus facts about no station (segment) at all, such as a CWA or the flight.
+    A number after "KGIF" can therefore never come from a fact about KLAL only."""
+    kind = _SEGMENT_RE if "-" in owner else _STATION_RE
+    return [f for f in cited if _about(f, owner) or not kind.search(_FACT_ID_RE.sub(" ", _blob(f)))]
+
+
 def _no_data_segments(facts: Iterable[Fact]) -> set[str]:
     segs: set[str] = set()
     for f in facts:
@@ -601,6 +738,7 @@ def check_briefing(
         reasons.append(f"{n} sentences; need {min_sentences}-{max_sentences}")
 
     nd_segments = _no_data_segments(facts)
+    nd_stations = _no_data_stations(facts)
     needs_missing = no_data if no_data is not None else any(is_no_data_fact(f) for f in facts)
     mentions_missing = False
 
@@ -620,18 +758,28 @@ def check_briefing(
             reasons.append(f"{tag}: unknown fact id(s) {', '.join(unknown)}")
         cited = [by_id[x] for x in ids if x in by_id]
 
-        # 3. numbers and times
-        nums, times, bad = extract_quantities(text, _identifier_values(cited))
-        reasons += [f"{tag}: {b}" for b in bad]
-        cands = _number_candidates(cited)
-        for tok in nums:
-            if not _number_ok(tok, cands):
-                unit = f" ({tok.unit})" if tok.unit else ""
-                reasons.append(f"{tag}: number {tok.raw!r}{unit} not in cited facts")
-        tcands = _time_candidates(cited)
-        for t in times:
-            if (t.hh, t.mm) not in tcands:
-                reasons.append(f"{tag}: time {t.raw!r} not in cited facts")
+        # 7. one sentence per item
+        if len(_TERMINAL.findall(text.strip())) > 1:
+            reasons.append(f"{tag}: more than one sentence in one item")
+
+        # 3. numbers and times, each against the cited facts about the ident it follows
+        idents = _identifier_values(cited)
+        for owner, chunk in _owned_chunks(text):
+            pool = list(cited)
+            if owner is not None and any(_about(f, owner) for f in cited):
+                pool = _owner_pool(cited, owner)
+            nums, times, bad = extract_quantities(chunk, idents)
+            reasons += [f"{tag}: {b}" for b in bad]
+            cands = _number_candidates(pool)
+            where = f" about {owner}" if owner is not None and len(pool) < len(cited) else ""
+            for tok in nums:
+                if not _number_ok(tok, cands):
+                    unit = f" ({tok.unit})" if tok.unit else ""
+                    reasons.append(f"{tag}: number {tok.raw!r}{unit} not in cited facts{where}")
+            tcands = _time_candidates(pool)
+            for t in times:
+                if (t.hh, t.mm) not in tcands:
+                    reasons.append(f"{tag}: time {t.raw!r} not in cited facts{where}")
 
         # Fact ids quoted inline ("F-SEG-LAL-TPA-...") must not read as idents or wording.
         text = _FACT_ID_RE.sub(" ", text)
@@ -662,6 +810,13 @@ def check_briefing(
         # 6. missing data
         says_missing = bool(_MISSING_WORDING.search(text))
         mentions_missing = mentions_missing or says_missing
+        if not says_missing:
+            for st in dict.fromkeys(_STATION_RE.findall(text)):
+                if st in nd_stations:
+                    reasons.append(
+                        f"{tag}: names {st}, which has NO_DATA, without saying the data is "
+                        "missing or stale"
+                    )
         if not says_missing and _WEATHER_WORDING.search(text):
             for seg in dict.fromkeys(mentioned):
                 if seg in nd_segments:

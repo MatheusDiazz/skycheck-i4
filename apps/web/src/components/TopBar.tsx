@@ -1,5 +1,6 @@
 import { anyRed, formatLocalTime, formatUtcTime } from "../lib/feedAge";
 import { useFreshness } from "../hooks/useFreshness";
+import { UserPicker } from "./UserPicker";
 
 export function TopBar() {
   const { chips } = useFreshness();
@@ -26,6 +27,7 @@ export function TopBar() {
           </span>
         ))}
       </span>
+      <UserPicker />
       <span
         className={`indicator ${red ? "indicator-red" : "indicator-ok"}`}
         data-testid="feed-indicator"
