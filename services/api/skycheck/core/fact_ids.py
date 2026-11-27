@@ -1,0 +1,50 @@
+"""Stable fact ids shared by rules (RuleHit.fact_ids), the fact builder and the checker.
+
+Pure functions; the same input always gives the same id, so replayed days and the briefing
+cache (keyed by the fact list) are deterministic.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+
+def _stamp(t: datetime) -> str:
+    return t.astimezone(UTC).strftime("%Y%m%d%H%M")
+
+
+def metar(icao: str, observed_at: datetime) -> str:
+    return f"F-METAR-{icao}-{_stamp(observed_at)}"
+
+
+def taf(icao: str, issued_at: datetime) -> str:
+    return f"F-TAF-{icao}-{_stamp(issued_at)}"
+
+
+def hazard(feed: str, hazard_id: str) -> str:
+    return f"F-{feed.upper()}-{hazard_id}"
+
+
+def pirep(pirep_id: str) -> str:
+    return f"F-PIREP-{pirep_id}"
+
+
+def freshness(subject: str, valid_at: datetime) -> str:
+    """NO_DATA evidence: subject is a station ICAO or a feed name."""
+    return f"F-FRESH-{subject.upper()}-{_stamp(valid_at)}"
+
+
+def prediction(segment_id: str, valid_at: datetime) -> str:
+    return f"F-PRED-{segment_id}-{_stamp(valid_at)}"
+
+
+def timing(flight_id: str, segment_id: str) -> str:
+    return f"F-TIME-{flight_id}-{segment_id}"
+
+
+def rule(segment_id: str, rule_id: str, valid_at: datetime) -> str:
+    return f"F-RULE-{segment_id}-{rule_id}-{_stamp(valid_at)}"
+
+
+def traffic(icao24: str, observed_at: datetime) -> str:
+    return f"F-TRAFFIC-{icao24}-{_stamp(observed_at)}"
