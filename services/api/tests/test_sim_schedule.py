@@ -78,10 +78,7 @@ def test_demo_day_has_the_tampa_to_orlando_flights_the_script_needs() -> None:
     pins = [
         f
         for f in flights
-        if f.route_id == "ORL-TPA"
-        and f.reverse
-        and f.departure_at
-        in {datetime(2026, 6, 18, 17, 40, tzinfo=UTC), datetime(2026, 6, 18, 18, 10, tzinfo=UTC)}
+        if f.route_id == "ORL-TPA" and f.reverse and f.departure_at in {pin_a, pin_b}
     ]
     assert len(pins) == 2  # 1:40 p.m. and 2:10 p.m. EDT
     assert pins[0].timings[0].segment_id == "LAL-TPA"  # leaves Tampa first

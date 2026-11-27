@@ -23,6 +23,7 @@ import httpx
 
 from skycheck.clock import Clock
 from skycheck.contracts import FeedName
+from skycheck.core.thresholds import BBOX_MARGIN_DEG
 from skycheck.ingest.http import HttpFetcher, RateLimiter
 from skycheck.ingest.raw import RawFetch, parse_utc
 from skycheck.ingest.source import FeedResult, RawRecord
@@ -31,6 +32,10 @@ LOG = logging.getLogger(__name__)
 
 BASE_URL = "https://aviationweather.gov/api/data"
 BBOX = (27.5, -82.8, 28.9, -80.4)  # south, west, north, east
+# PIREPs are fetched with a margin so a report just outside the corridor box (TPA is only ~16 mi
+# inside the west edge) still counts for the 20 mi thunderstorm rule: >= TS_RADIUS in miles.
+_M = BBOX_MARGIN_DEG.value
+PIREP_BBOX = (BBOX[0] - _M, BBOX[1] - _M, BBOX[2] + _M, BBOX[3] + _M)
 STATIONS = ("KTPA", "KLAL", "KISM", "KMCO", "KORL", "KMLB", "KTIX", "KGIF", "KBOW")
 WEATHER_FEEDS: tuple[FeedName, ...] = ("metar", "taf", "pirep", "cwa", "gairmet")
 MAX_REQUESTS_PER_MIN = 90  # the documented limit is 100
@@ -38,7 +43,7 @@ MAX_REQUESTS_PER_MIN = 90  # the documented limit is 100
 
 def request_for(feed: FeedName) -> tuple[str, dict[str, str | int]]:
     ids = ",".join(STATIONS)
-    bbox = ",".join(str(x) for x in BBOX)
+    bbox = ",".join(str(x) for x in PIREP_BBOX)
     if feed == "metar":
         return f"{BASE_URL}/metar", {"ids": ids, "format": "json", "hours": 2}
     if feed == "taf":

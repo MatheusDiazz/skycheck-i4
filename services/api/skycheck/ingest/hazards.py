@@ -27,11 +27,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from skycheck.contracts import HazardArea
+from skycheck.core.thresholds import BBOX_MARGIN_DEG as MARGIN
+from skycheck.core.thresholds import GAIRMET_SNAPSHOT_SPAN as GAIRMET_SPAN
 from skycheck.ingest.aviationweather import BBOX, to_dt
 from skycheck.ingest.source import RawRecord
 
-GAIRMET_SNAPSHOT_SPAN = timedelta(hours=3)
-BBOX_MARGIN_DEG = 0.5
+GAIRMET_SNAPSHOT_SPAN = timedelta(hours=GAIRMET_SPAN.value)
+BBOX_MARGIN_DEG = MARGIN.value
 LINE_ONLY_HAZARDS = frozenset({"fzlvl", "m_fzlvl"})  # level lines, not areas
 
 _TS_WORDS = ("ts", "tstm", "thunderstorm", "thunderstorms", "convective", "tsra")
@@ -102,6 +104,28 @@ def near_corridor(points: list[tuple[float, float]]) -> bool:
     )
 
 
+def _scan_coords(node: Any, pts: list[tuple[float, float]]) -> bool:
+    """Collect every numeric (lon, lat) pair under `node`. False if anything was unreadable."""
+    if not isinstance(node, list):
+        return False
+    if len(node) >= 2 and _is_num(node[0]) and _is_num(node[1]):
+        pts.append((float(node[0]), float(node[1])))
+        return True
+    return bool(node) and all([_scan_coords(x, pts) for x in node])
+
+
+def _reliably_outside(geometry: Any) -> bool:
+    """True only when every vertex is readable and the whole bounding box is clearly outside the
+    corridor box plus margin. A malformed record (short ring, odd properties) that is out of
+    the area then cannot fail the feed, while one we cannot place stays a problem (fail-safe)."""
+    if not isinstance(geometry, dict):
+        return False
+    pts: list[tuple[float, float]] = []
+    if not _scan_coords(geometry.get("coordinates"), pts) or not pts:
+        return False
+    return not near_corridor(pts)
+
+
 @dataclass(frozen=True)
 class HazardParse:
     areas: list[HazardArea] = field(default_factory=list)
@@ -120,6 +144,8 @@ def _parse_one(rec: RawRecord) -> tuple[HazardArea | None, str | None]:
         return None, f"{rec.ref}: payload is not JSON"
     if not isinstance(feature, dict) or not isinstance(feature.get("properties"), dict):
         return None, f"{rec.ref}: not a GeoJSON feature"
+    if _reliably_outside(feature.get("geometry")):  # skip BEFORE validating anything else
+        return None, None
     props: dict[str, Any] = feature["properties"]
     raw_hazard = props.get("hazard")
     if rec.feed == "cwa":
@@ -154,14 +180,15 @@ def _parse_one(rec: RawRecord) -> tuple[HazardArea | None, str | None]:
 def in_force(area: HazardArea, valid_at: datetime) -> bool:
     if area.valid_from is not None and valid_at < area.valid_from:
         return False
-    if area.valid_to is None:
-        return True
-    # G-AIRMET snapshots are half-open ([t, t+3h)); a CWA's end time is inclusive.
-    return valid_at < area.valid_to if area.feed == "gairmet" else valid_at <= area.valid_to
+    # Half-open [valid_from, valid_to) for both feeds, the same as `core.rules._in_force`.
+    return area.valid_to is None or valid_at < area.valid_to
 
 
-def parse_hazards(records: list[RawRecord], valid_at: datetime) -> HazardParse:
-    """Areas in force at `valid_at` that roughly intersect the corridor, plus problems."""
+def parse_hazards(
+    records: list[RawRecord], valid_at: datetime, *, any_time: bool = False
+) -> HazardParse:
+    """Areas in force at `valid_at` (or of any time with `any_time`) near the corridor, plus
+    problems. Records clearly outside the corridor box + margin are skipped unvalidated."""
     areas: list[HazardArea] = []
     problems: list[str] = []
     for rec in records:
@@ -173,7 +200,7 @@ def parse_hazards(records: list[RawRecord], valid_at: datetime) -> HazardParse:
         if area is None:
             continue
         pts = polygon_points(area.geometry)
-        if pts is None or not near_corridor(pts) or not in_force(area, valid_at):
+        if pts is None or not near_corridor(pts) or not (any_time or in_force(area, valid_at)):
             continue
         areas.append(area)
     return HazardParse(areas=areas, problems=problems)

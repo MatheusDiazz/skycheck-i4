@@ -198,9 +198,10 @@ def _neighbour_ts_hits(inp: SegmentInputs) -> list[RuleHit]:
 
 
 def _in_force(h: HazardArea, at: datetime) -> bool:
+    """Half-open [valid_from, valid_to), the same as `ingest.hazards.in_force`."""
     if h.valid_from is not None and at < h.valid_from:
         return False
-    return not (h.valid_to is not None and at > h.valid_to)
+    return not (h.valid_to is not None and at >= h.valid_to)
 
 
 def _hazard_hits(inp: SegmentInputs) -> list[RuleHit]:

@@ -9,8 +9,9 @@ import pytest
 
 from skycheck.clock import FixedClock
 from skycheck.config import REPO_ROOT
-from skycheck.contracts import CycleResult, FlightDetail, HazardArea, SegmentInfo
-from skycheck.cycle import EtaContext, load_segments, reage_result, run_cycle, status_at_eta
+from skycheck.contracts import CycleResult, FlightDetail, HazardArea, RuleHit, SegmentInfo
+from skycheck.cycle import EtaContext, load_segments, reage_result, run_cycle
+from skycheck.cycle import status_at_eta as _status_at_eta
 from skycheck.ingest.hazards import in_force
 from skycheck.sim.schedule import build_schedule, load_corridor
 from skycheck.store.cycle_store import MemoryCycleStore
@@ -32,11 +33,18 @@ def cwa(valid_from: datetime | None, valid_to: datetime | None) -> HazardArea:
     )
 
 
+def status_at_eta(
+    info: SegmentInfo, enter: datetime, c: EtaContext, stay: timedelta = timedelta(minutes=5)
+) -> Any:
+    return _status_at_eta(info, enter, enter + stay, c)
+
+
 def ctx(
     hazards: list[HazardArea] | None = None,
     *,
     age_min: float = 10,
     failed: frozenset[str] = frozenset(),
+    traffic: tuple[RuleHit, ...] = (),
 ) -> EtaContext:
     areas = hazards or []
     return EtaContext(
@@ -49,6 +57,10 @@ def ctx(
         lines={"LAL-TPA": list(LINE)},
         failed_feeds=failed,
         hazards_at=lambda t: [h for h in areas if in_force(h, t)],
+        hazard_starts=lambda lo, hi: sorted(
+            {h.valid_from for h in areas if h.valid_from and lo < h.valid_from < hi}
+        ),
+        traffic_hits=traffic,
     )
 
 
@@ -82,6 +94,30 @@ def test_hazard_starting_before_the_eta_is_red_at_the_eta() -> None:
     assert at_eta.color == "red" and at_eta.weather_color == "red"
     hit = next(h for h in at_eta.hits if h.rule_id == "TS_WITHIN_20")
     assert hit.fact_ids == ["F-CWA-ZJX-7"]
+
+
+def test_hazard_that_starts_while_the_flight_is_in_the_segment_counts() -> None:
+    """Enter at T0+10, leave at T0+40; the CWA begins at T0+25: the flight meets it."""
+    area = cwa(T0 + timedelta(minutes=25), T0 + timedelta(minutes=90))
+    inside = status_at_eta(INFO, T0 + timedelta(minutes=10), ctx([area]), timedelta(minutes=30))
+    assert inside.color == "red" and "TS_WITHIN_20" in rule_ids(inside)
+    assert inside.valid_at == T0 + timedelta(minutes=10)
+    before = status_at_eta(INFO, T0 + timedelta(minutes=10), ctx([area]), timedelta(minutes=10))
+    assert before.color == "yellow"  # out of the segment before the area starts
+    after = status_at_eta(INFO, T0 + timedelta(minutes=95), ctx([area]), timedelta(minutes=10))
+    assert after.color == "yellow"  # the area is over (half-open end)
+
+
+def test_traffic_down_is_red_no_data_at_every_eta() -> None:
+    hit = RuleHit(
+        rule_id="NO_DATA",
+        color="red",
+        message="traffic feed down",
+        threshold_source="TEAM DEMO SETTING",
+        fact_ids=["F-FRESH-TRAFFIC-202606181800"],
+    )
+    st = status_at_eta(INFO, T0 + timedelta(minutes=20), ctx(traffic=(hit,)))
+    assert st.color == "red" and st.traffic_color == "red" and st.weather_color == "yellow"
 
 
 def test_fresh_data_stays_fresh_for_a_future_eta() -> None:
@@ -186,6 +222,84 @@ def test_flight_with_unknown_segment_is_red_even_when_fresh(result: CycleResult)
     )
     out = reage_result(trimmed, trimmed.written_at)
     assert all(d.flight.status == "red" for d in out.flights)
+
+
+# ------------------------------------------------------------ station ages and traffic
+def test_station_metar_aging_since_the_cycle_turns_its_segments_and_flights_red() -> None:
+    from skycheck.cycle import assigned_stations
+
+    segments = load_segments(REPO_ROOT / "data")
+    res = run_cycle(
+        FakeSource(assigned_stations(segments)),
+        FixedClock(NOW),
+        segments,
+        data_dir=REPO_ROOT / "data",
+    )
+    assert all(not o.missing and (o.age_s or 0) < 5400 for o in res.stations)
+    aged_one = res.model_copy(
+        update={
+            "stations": [
+                o.model_copy(update={"age_s": 80 * 60.0}) if o.icao == "KTPA" else o
+                for o in res.stations
+            ]
+        }
+    )
+    # 5 min later on the wall clock: KTPA's METAR (80 min at the cycle) is 85, still fresh
+    still = reage_result(aged_one, res.written_at + timedelta(minutes=5))
+    assert not any(
+        h.rule_id == "NO_DATA" and "KTPA" in h.message for s in still.statuses for h in s.hits
+    )
+    # 12 min later: 92 min > 90. Segments with KTPA are red NO_DATA.
+    late = reage_result(aged_one, res.written_at + timedelta(minutes=12))
+    by = {s.segment_id: s for s in late.statuses}
+    ktpa = {i.segment_id for i in segments if "KTPA" in i.stations}
+    assert ktpa
+    for seg in ktpa:
+        assert by[seg].color == "red" and by[seg].missing_stations == ["KTPA"]
+    ids = {f.id for f in late.facts}
+    touching = 0
+    for d in late.flights:
+        hit = False
+        for t, st in zip(d.flight.timings, d.statuses_at_eta, strict=True):
+            if t.segment_id in ktpa:
+                hit = True
+                assert st.color == "red" and st.valid_at == t.enter_at
+                assert st.missing_stations == ["KTPA"]
+                assert {fid for h in st.hits for fid in h.fact_ids} <= ids
+        touching += hit
+        if hit:
+            assert d.flight.status == "red"
+    assert touching > 0
+    served = next(o for o in late.stations if o.icao == "KTPA")
+    assert served.age_s == 80 * 60 + 12 * 60
+
+
+def test_traffic_feed_down_makes_every_segment_and_flight_red() -> None:
+    from skycheck.cycle import assigned_stations
+
+    segments = load_segments(REPO_ROOT / "data")
+    src = FakeSource(assigned_stations(segments))
+    src.failing["traffic"] = "opensky 503"
+    res = run_cycle(src, FixedClock(NOW), segments, data_dir=REPO_ROOT / "data")
+    ids = {f.id for f in res.facts}
+    for st in res.statuses:
+        assert st.color == "red" and st.traffic_color == "red"
+        hit = next(h for h in st.hits if h.message == "traffic feed down")
+        assert hit.rule_id == "NO_DATA" and set(hit.fact_ids) <= ids
+        assert hit.threshold_source == "TEAM DEMO SETTING"
+    assert res.flights and all(d.flight.status == "red" for d in res.flights)
+    ok = run_cycle(FakeSource(assigned_stations(segments)), FixedClock(NOW), segments)
+    assert all(s.traffic_color == "green" for s in ok.statuses)
+
+
+def test_traffic_older_than_the_limit_is_red_too() -> None:
+    from skycheck.cycle import assigned_stations
+
+    segments = load_segments(REPO_ROOT / "data")
+    src = FakeSource(assigned_stations(segments))
+    src.fetched_at = NOW - timedelta(minutes=10)  # 600 s > TRAFFIC_MAX_AGE 360 s
+    res = run_cycle(src, FixedClock(NOW), segments)
+    assert all(s.traffic_color == "red" for s in res.statuses)
 
 
 # ------------------------------------------------------------ routes
