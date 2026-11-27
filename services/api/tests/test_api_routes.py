@@ -303,7 +303,11 @@ def test_cold_start_resumes_replay_time_without_going_backwards() -> None:
 
     mem = MemoryCycleStore()
     settings = Settings(
-        skycheck_role="worker", skycheck_source="replay", data_dir=REPO_ROOT / "data"
+        skycheck_role="worker",
+        skycheck_source="replay",
+        data_dir=REPO_ROOT / "data",
+        skycheck_replay_start=None,  # a developer .env may pin a start; this test needs resume
+        skycheck_replay_date=None,
     )
     wall0 = FixedClock(datetime(2030, 1, 1, 12, 0, tzinfo=UTC))
     first = WorkerRuntime.from_settings(settings, store=mem, wall_clock=wall0)
