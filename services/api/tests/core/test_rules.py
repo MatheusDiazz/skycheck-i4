@@ -85,7 +85,7 @@ def test_prediction_table(p: float | None, rule_id: str | None, color: Color) ->
 def test_no_prediction_is_never_green() -> None:
     s = evaluate_segment(inputs(p_below_limits=None))
     assert s.color == "yellow"
-    assert s.hits[0].message == "no forecast model yet"
+    assert s.hits[0].message.startswith("no forecast available")
 
 
 def test_bad_prediction_fails_red() -> None:
@@ -393,3 +393,16 @@ def test_every_fetched_station_has_coordinates() -> None:
 
     data_dir = Path(__file__).resolve().parents[4] / "data"
     assert set(STATIONS) <= set(load_station_coords(data_dir))
+
+
+@given(st.floats(min_value=0.0, max_value=1.0))
+def test_shown_percent_is_never_on_the_wrong_side_of_a_limit(p: float) -> None:
+    from skycheck.core.rules import prediction_pct
+    from skycheck.core.thresholds import P_BELOW_RED, P_BELOW_YELLOW
+
+    shown = prediction_pct(p)
+    for limit in (P_BELOW_YELLOW.value, P_BELOW_RED.value):
+        if p > limit:
+            assert shown > limit * 100
+        else:
+            assert shown <= limit * 100

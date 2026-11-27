@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 
 from skycheck.contracts import Fact, HazardArea, RawRecordOut, SegmentStatus, StationObs
 from skycheck.core import fact_ids
+from skycheck.core.rules import prediction_pct
 from skycheck.ingest.source import RawRecord
 
 _FRESH_ID = re.compile(r"^F-FRESH-(?P<subject>[A-Z0-9_-]+)-\d{12}$")
@@ -121,12 +122,12 @@ def prediction_fact(fact_id: str, st: SegmentStatus) -> Fact:
     """What the forecast model said (or that there is none yet) for one segment."""
     values: dict[str, float | str] = {}
     if st.p_below_limits is None:
-        text = f"no forecast model result for {st.segment_id} at {_hhmm(st.valid_at)}"
+        text = f"no forecast available for {st.segment_id}"
     else:
+        pct = prediction_pct(st.p_below_limits)
         values["p_below_limits"] = st.p_below_limits
-        text = (
-            f"forecast chance of below-limits weather on {st.segment_id}: {st.p_below_limits:.0%}"
-        )
+        values["probability_pct"] = pct
+        text = f"forecast chance of below-limits weather on {st.segment_id}: {_num(pct)}%"
     return Fact(
         id=fact_id,
         kind="prediction",

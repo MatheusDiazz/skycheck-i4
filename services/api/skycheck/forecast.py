@@ -24,7 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from skycheck.contracts import Fact, SegmentInfo
-from skycheck.core import fact_ids
+from skycheck.core import fact_ids, rules
 from skycheck.core import thresholds as th
 from skycheck.ingest.source import FeedResult
 from skycheck.ml.weather_features import WxObs, obs_from_awc_json
@@ -123,7 +123,7 @@ class Forecaster:
         except Exception as exc:  # any failure -> NO_PREDICTION, never green
             LOG.warning("no prediction for %s at %s: %s", segment_id, at, exc)
             return NO_FORECAST
-        pct = round(p * 100)
+        pct = rules.prediction_pct(p)
         cause_word = {
             "thunderstorm": "thunderstorm",
             "visibility": "low visibility",

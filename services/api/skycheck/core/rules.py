@@ -232,6 +232,19 @@ def _hazard_hits(inp: SegmentInputs) -> list[RuleHit]:
     return hits
 
 
+def prediction_pct(p: float) -> float:
+    """The percent shown for probability `p`, never on the wrong side of a color limit.
+
+    Whole percent normally; one decimal, rounded away from the nearest limit, when p is
+    within one point of a limit, so a yellow hit never reads "30%, limit 30%".
+    """
+    x = p * 100
+    for limit in (P_BELOW_YELLOW.value * 100, P_BELOW_RED.value * 100):
+        if abs(x - limit) < 1:
+            return math.ceil(x * 10) / 10 if x > limit else math.floor(x * 10) / 10
+    return float(round(x))
+
+
 def _prediction_hits(inp: SegmentInputs) -> list[RuleHit]:
     p = inp.p_below_limits
     fid = [fact_ids.prediction(inp.segment_id, inp.valid_at)]
@@ -240,7 +253,7 @@ def _prediction_hits(inp: SegmentInputs) -> list[RuleHit]:
             RuleHit(
                 rule_id="NO_PREDICTION",
                 color="yellow",
-                message="no forecast model yet",
+                message="no forecast available (no model result, missing history or beyond 3 h)",
                 observed=None,
                 threshold=None,
                 threshold_source=P_BELOW_YELLOW.source,
@@ -250,7 +263,7 @@ def _prediction_hits(inp: SegmentInputs) -> list[RuleHit]:
     if not (math.isfinite(p) and 0.0 <= p <= 1.0):
         raise ValueError(f"p_below_limits out of range: {p!r}")
     cause = f" ({inp.prediction_cause})" if inp.prediction_cause else ""
-    pct = _num(round(p * 100))
+    pct = _num(prediction_pct(p))
     if p > P_BELOW_RED.value:
         return [
             RuleHit(
