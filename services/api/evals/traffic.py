@@ -75,6 +75,8 @@ STEP = timedelta(minutes=1)
 COVERAGE_BEFORE_MIN = 13  # a staged call needs ok traffic at every minute of t_event - 13 .. t
 CALL_SPACING_MIN = 20  # per flight
 CALL_SPACING_ANY_MIN = 4
+MIN_CALLS_PER_DAY = 5
+FILL_SPACING_MIN = 5.0  # per flight, only when filling a thin day
 ENTRY_EXIT_PLACE_MI = 1.5
 JUNCTION_PLACE_MI = 1.0
 MID_SEGMENT_MI = 3.0
@@ -286,7 +288,8 @@ def choose_calls(ctx: DayCtx, kinds: Sequence[Kind] = KINDS) -> tuple[list[Stage
                         grid.append((p, t, None, "mid"))
             t += timedelta(minutes=1)
     calls: list[StagedCall] = []
-    for kind in kinds:
+
+    def pick(kind: Kind, per_flight_min: float) -> bool:
         place = kind if kind in ("entry_exit", "junction") else "mid"
         cands = [
             g
@@ -296,14 +299,13 @@ def choose_calls(ctx: DayCtx, kinds: Sequence[Kind] = KINDS) -> tuple[list[Stage
                 abs((g[1] - c.t_event).total_seconds()) >= 60 * CALL_SPACING_ANY_MIN
                 and (
                     g[0].id != c.flight_id
-                    or abs((g[1] - c.t_event).total_seconds()) >= 60 * CALL_SPACING_MIN
+                    or abs((g[1] - c.t_event).total_seconds()) >= 60 * per_flight_min
                 )
                 for c in calls
             )
         ]
         if not cands:
-            notes.append(f"{ctx.spec.day}: no SIM flight time fits a staged '{kind}' call")
-            continue
+            return False
         p, t, near, _ = rng.choice(cands)
         n = len(calls) + 1
         calls.append(
@@ -318,6 +320,31 @@ def choose_calls(ctx: DayCtx, kinds: Sequence[Kind] = KINDS) -> tuple[list[Stage
                 near=near,
             )
         )
+        return True
+
+    for kind in kinds:
+        if not pick(kind, CALL_SPACING_MIN):
+            notes.append(f"{ctx.spec.day}: no SIM flight time fits a staged '{kind}' call")
+    # A thinly recorded day: fill up to MIN_CALLS_PER_DAY with more intruders on the flights
+    # that are covered (each intruder is its own pair, so they do not interact).
+    filled = 0
+    progress = True
+    while len(calls) < MIN_CALLS_PER_DAY and progress:
+        progress = False
+        for kind in kinds:
+            if len(calls) >= MIN_CALLS_PER_DAY:
+                break
+            if pick(kind, FILL_SPACING_MIN):
+                filled += 1
+                progress = True
+    if filled:
+        notes.append(
+            f"{ctx.spec.day}: only {len(calls) - filled} geometry kinds fit the recorded "
+            f"coverage; {filled} more staged calls added on the same flights "
+            f"(>= {FILL_SPACING_MIN:g} min apart per flight)"
+        )
+    if len(calls) < MIN_CALLS_PER_DAY:
+        notes.append(f"{ctx.spec.day}: only {len(calls)} staged calls fit the recorded coverage")
     return calls, notes
 
 
@@ -382,6 +409,10 @@ def score_calls(calls: Sequence[StagedCall], recs: Sequence[CycleRec]) -> list[d
                 "warning_min_learned": warn(ml),
                 "caught_by": by,
                 "in_zone_cycles_before_event": len(hits),
+                # the check looks 2-10 min ahead, so an episode ends before the pass itself
+                "last_in_zone_min_before_event": None
+                if not hits
+                else round((c.t_event - hits[-1].now).total_seconds() / 60.0, 2),
                 "in_zone_at_last_cycle_before_event": bool(
                     before
                     and key in before[-1].pairs
@@ -664,6 +695,9 @@ def summarize(
         "min_warning_min": min(warns) if warns else None,
         "median_warning_min": _median(warns),
         "max_warning_min": max(warns) if warns else None,
+        "median_alert_ends_min_before_pass": _median(
+            [c["last_in_zone_min_before_event"] for c in caught]
+        ),
         "caught_by_both": sum(1 for c in caught if c["caught_by"] == "both"),
         "caught_by_dead_reckoning_only": sum(
             1 for c in caught if c["caught_by"] == "dead_reckoning_only"
@@ -744,6 +778,12 @@ NOTES: list[str] = [
     "tracks have 1-2 fixes in the 6-min window: the learned model (needs >= 3 fixes) "
     "rarely runs there and dead reckoning carries the check. Local days are frozen at "
     "2026-11-27T21:00Z.",
+    "The conflict check looks 2-10 min ahead (TRAFFIC_LOOKAHEAD_MIN = 2, spec), so a caught "
+    "close call's in-zone alert stops about 2 min BEFORE the closest pass "
+    "(median_alert_ends_min_before_pass); nothing in the check covers the last 2 minutes.",
+    "A climbing intruder that levels off >1,000 ft below the taxi until ~2-4 min before the "
+    "pass is the hardest geometry: dead reckoning sees it only once the climb shows in two "
+    "fixes, and with the 2-min floor that leaves little or no warning.",
     "The trajectory model was fitted on 2026-06-18 12:00-17:00Z and on local recordings up "
     "to 2026-11-27T06:00Z, so those parts of the replay are in-sample for the learned model "
     "(dead reckoning has no fitted parameters).",
