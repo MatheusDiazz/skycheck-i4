@@ -52,8 +52,11 @@ from skycheck.ingest.source import FeedResult, RawRecord, Source
 LOG = logging.getLogger(__name__)
 
 FEEDS: tuple[FeedName, ...] = get_args(FeedName)
-# Feeds that drive the weather color. If one fails, every segment is red NO_DATA (rule 2).
-WEATHER_FEEDS: tuple[FeedName, ...] = ("metar", "taf", "pirep", "cwa", "gairmet")
+# Feeds the weather COLOR is computed from. If one fails, every segment is red NO_DATA
+# (rule 2). TAF and G-AIRMET feed no color rule (G-AIRMET has no thunderstorm product;
+# TAF only informs the model, whose failure is NO_PREDICTION), so their outages show in the
+# top bar but don't blank the corridor. ADR 0006. Add a feed here the moment a rule reads it.
+WEATHER_FEEDS: tuple[FeedName, ...] = ("metar", "pirep", "cwa")
 
 
 def load_segments(data_dir: Path) -> list[SegmentInfo]:

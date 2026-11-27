@@ -3,6 +3,8 @@ import { LngLatBounds, Map, NavigationControl, type GeoJSONSource } from "maplib
 import { useLayer } from "../hooks/useLayer";
 import { allCoords, segmentIds, splitCorridor, ROUTES } from "../lib/corridorGeo";
 import { useCycle } from "../hooks/useCycle";
+import { useFlights } from "../hooks/useFlights";
+import { flightSegmentIds } from "../lib/flightView";
 import { COLOR_DASH, COLOR_HEX, COLOR_LABEL, segmentView } from "../lib/segmentView";
 import { useUi } from "../store/ui";
 import { SegmentList } from "./SegmentList";
@@ -35,6 +37,12 @@ export function CorridorMap() {
   const cycle = useCycle();
   const selected = useUi((s) => s.selectedSegment);
   const select = useUi((s) => s.selectSegment);
+  const flights = useFlights();
+  const selectedFlight = useUi((s) => s.selectedFlight);
+  const flightSegs = useMemo(() => {
+    const d = flights.data?.find((x) => x.flight.id === selectedFlight);
+    return d ? flightSegmentIds(d) : [];
+  }, [flights.data, selectedFlight]);
   const colored = useMemo(
     () => ({
       type: "FeatureCollection" as const,
@@ -76,6 +84,16 @@ export function CorridorMap() {
         map.on("mouseenter", `segments-line-${c}`, () => (map.getCanvas().style.cursor = "pointer"));
         map.on("mouseleave", `segments-line-${c}`, () => (map.getCanvas().style.cursor = ""));
       }
+      map.addLayer(
+        {
+          id: "flight-highlight",
+          type: "line",
+          source: "segments",
+          filter: ["in", ["get", "id"], ["literal", []]],
+          paint: { "line-color": "#0b5cad", "line-width": 16, "line-opacity": 0.3 },
+        },
+        "segments-line-green",
+      );
       map.addLayer({
         id: "segments-label",
         type: "symbol",
@@ -144,6 +162,23 @@ export function CorridorMap() {
       map.fitBounds(b, { padding: 60, duration: 0 });
     }
   }, [ready, colored, segments, airports, entryExit.data]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    map.setFilter("flight-highlight", ["in", ["get", "id"], ["literal", flightSegs]]);
+    if (flightSegs.length === 0) return;
+    const coords = allCoords([
+      {
+        type: "FeatureCollection",
+        features: segments.features.filter((f) => flightSegs.includes(String(f.properties?.id))),
+      },
+    ]);
+    if (coords.length === 0) return;
+    const b = new LngLatBounds(coords[0], coords[0]);
+    coords.forEach((c) => b.extend(c));
+    map.fitBounds(b, { padding: 80, duration: 600 });
+  }, [ready, flightSegs, segments]);
 
   const failed = corridor.isError || entryExit.isError;
   return (

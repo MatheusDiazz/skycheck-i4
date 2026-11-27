@@ -37,8 +37,29 @@ def previous_or_none(store: CycleStore) -> CycleResult | None:
         return None
 
 
+def replay_roots(settings: Settings) -> list[Path]:
+    """Where replay looks for `<date>/<feed>/…` recordings, in priority order.
+
+    The demo-day pack (ADR 0003) and the test fixtures are committed; `data/recordings`
+    holds the local recorder's (git-ignored) captures.
+    """
+    d = settings.data_dir
+    return [
+        d / "fixtures" / "demo-day" / "recordings",
+        d / "fixtures" / "recordings",
+        d / "recordings",
+    ]
+
+
 def recordings_dir(settings: Settings) -> Path:
-    return settings.data_dir / "fixtures" / "recordings"
+    """The root that holds the configured replay date (default: the test fixtures)."""
+    roots = replay_roots(settings)
+    date = settings.skycheck_replay_date
+    if date:
+        for root in roots:
+            if (root / date).is_dir():
+                return root
+    return roots[1]
 
 
 def build_source(settings: Settings, clock: Clock) -> Source:
