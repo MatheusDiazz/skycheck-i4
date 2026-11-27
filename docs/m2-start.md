@@ -1,11 +1,12 @@
 # M2 starting point, per lane
 
-M1 is merged. Everyone starts here. The full acceptance criteria are in `docs/build-plan.md` under **M2**. M2 is done when all its boxes are ticked on `main`.
+M1 is merged. Everyone starts here. The full acceptance criteria are in `docs/build-plan.md` under **M2**. All M2 work collects on the milestone branch **`m2/weather-colors`**. M2 is done when all its boxes are ticked there and that branch is squash-merged into `main`.
 
 **First, everyone:**
 1. Read `README.md`, then `AGENTS.md` (§1 safety rules), then the M2 section of `docs/build-plan.md`.
 2. `cd services/api && uv sync && uv run pytest -m "not network"` and `cd apps/web && pnpm install && pnpm dev`.
-3. Make a branch `<lane>/m2-<slug>` from `main`. Tell your agent: *"Read AGENTS.md and do my M2 slice from docs/m2-start.md."*
+3. Make your lane branch from the milestone branch: `git fetch origin && git checkout -b <lane>/m2-<slug> origin/m2/weather-colors`. Tell your agent: *"Read AGENTS.md and do my M2 slice from docs/m2-start.md."*
+4. When your slice is ready, push it (`git push -u origin <lane>/m2-<slug>`) and open the PR **into the milestone branch**: `gh pr create --base m2/weather-colors`. Never open a lane PR into `main`.
 
 ---
 
@@ -29,11 +30,11 @@ M1 is merged. Everyone starts here. The full acceptance criteria are in `docs/bu
 - Types come from `pnpm gen:api`. Never hand-write them.
 
 ## LLM & safety (owns `llm/`)
-- M2 has no LLM work, so **work ahead on M4** on your own branch. Merge it when M4 comes up.
+- M2 has no LLM work, so **work ahead on M4** on your own branch (`llm/m4-…`). When the M4 milestone branch exists, move your work onto it and PR into it.
 - **Start in:** `skycheck/llm/gemini.py` (it exists, with a MockProvider)
 - **Build:** `llm/facts.py` (turns a cycle's results into id-tagged `Fact`s) and `llm/checker.py` (safety rule 4: 4–6 sentences, every sentence cites a real fact id, every number matches a cited fact, no "safe" wording on red).
 - **Tests:** a checker test for each way it can fail. Keep `LLM_PROVIDER=mock`, so you don't need an API key yet.
 
 ---
 
-**Shared rules:** don't edit `contracts.py` yourself. Ask DATA for a `contract:` PR. Any PR that touches `core/`, `llm/` or contracts gets the `safety-reviewer` before it merges. Only the repo owner merges to `main`.
+**Shared rules:** don't edit `contracts.py` yourself. Ask DATA for a `contract:` PR. Any PR that touches `core/`, `llm/` or contracts gets the `safety-reviewer` before it merges. Lane PRs merge into `m2/weather-colors`. Only the repo owner merges `m2/weather-colors` into `main`.

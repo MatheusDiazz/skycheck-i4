@@ -29,7 +29,8 @@ There is no schedule. Work moves milestone by milestone. A milestone is done whe
 
 **Order rules:**
 - `main` moves one milestone at a time. Nothing from M(N+1) merges while M(N)'s demo path is broken.
-- A lane may work *ahead* (marked above) on its own branch and merge when that milestone comes up.
+- Each milestone has a milestone branch (`m<N>/<slug>`, e.g. `m2/weather-colors`) cut from `main`. Lane PRs go into it, and one squash-merged PR takes it into `main` (AGENTS.md §8).
+- A lane may work *ahead* (marked above) on its own branch and PR it into that milestone's branch when that milestone comes up.
 - A lane that finishes its slice helps the current bottleneck (tests, pairing on `core/`). It does not start features outside the spec.
 - One owner each for `contracts.py` and `cycle.py` (DATA lane). Other lanes ask for contract changes; they go in a `contract:` PR.
 

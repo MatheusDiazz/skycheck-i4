@@ -263,9 +263,11 @@ Verified details are in `docs/data-sources.md#gemini-api`.
 
 ## 8. Git workflow
 
-- `main` must always run, because it is the demo. Do the work on branches named `<lane>/<milestone>-<slug>`, e.g. `data/m2-metar-ingest`. Use one **git worktree** per lane or agent, so that parallel agents never share a working tree.
+- `main` must always run, because it is the demo. Each milestone has one **milestone branch** `m<N>/<slug>` (e.g. `m2/weather-colors`), cut from `main` and pushed to `origin` when the milestone starts. Do the work on lane branches named `<lane>/<milestone>-<slug>`, e.g. `data/m2-metar-ingest`, cut from the **milestone branch** (`git checkout -b data/m2-metar-ingest origin/m2/weather-colors`). Use one **git worktree** per lane or agent, so that parallel agents never share a working tree.
 - **Commit at every checkpoint:** a test passing, a sub-feature working, or before a risky refactor. Keep commits small. Use Conventional Commits: `feat(core): add NO_DATA freshness rule`. Prefixes: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `contract`, `infra`, `eval`.
-- Open a PR into `main` per milestone slice. CI (Cloud Build or GitHub Actions) runs the offline tests. Squash-merge.
+- **Lane PRs go into the milestone branch, never into `main`.** Push the lane branch under the same name (`git push -u origin data/m2-metar-ingest`) and run `gh pr create --base m2/weather-colors`. Merge it with a merge commit so each lane's history stays visible. Pull the milestone branch into your lane branch before you open the PR if it has moved.
+- **One PR per milestone goes into `main`:** milestone branch → `main`, opened when every lane slice is merged, all checks pass and `safety-reviewer` has passed `git diff main...m<N>/<slug>`. It lists the criteria met and the evidence. Squash-merge. Only the repo owner merges to `main`. CI (Cloud Build or GitHub Actions) runs the offline tests on every PR.
+- **Working ahead** (build plan, marked *ahead*): branch from the current milestone branch and keep the branch until that later milestone's branch exists. Then rebase or merge it onto that branch and PR into it.
 - Never commit `.env`, keys, service-account JSON or large raw data. Raw data goes to GCS, and `scripts/fetch_history.py` downloads it.
 - Never force-push `main`. Never rewrite another lane's history.
 
