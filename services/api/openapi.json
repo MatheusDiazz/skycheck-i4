@@ -296,6 +296,13 @@
             "title": "Horizons",
             "type": "array"
           },
+          "pireps": {
+            "items": {
+              "$ref": "#/components/schemas/PirepView"
+            },
+            "title": "Pireps",
+            "type": "array"
+          },
           "raw": {
             "description": "Raw records referenced by facts (raw_ref)",
             "items": {
@@ -344,6 +351,26 @@
             },
             "title": "Statuses",
             "type": "array"
+          },
+          "traffic": {
+            "description": "Observed aircraft (with 2-10 min predictions) and SIM taxis (sim=true)",
+            "items": {
+              "$ref": "#/components/schemas/TrafficTrack"
+            },
+            "title": "Traffic",
+            "type": "array"
+          },
+          "traffic_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source/date shown beside the traffic layer, e.g. \"traffic recorded 18 Jun 2026 (adsb.lol, ODbL)\"",
+            "title": "Traffic Label"
           },
           "valid_at": {
             "description": "The (replay) time the data describes",
@@ -1116,8 +1143,8 @@
           "altitude_ft": {
             "anyOf": [
               {
-                "maximum": 45000,
-                "minimum": 0,
+                "maximum": 45000.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -1127,8 +1154,8 @@
             "title": "Altitude Ft"
           },
           "confidence": {
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Confidence",
             "type": "number"
           },
@@ -1213,6 +1240,74 @@
         "title": "PirepExtraction",
         "type": "object"
       },
+      "PirepView": {
+        "additionalProperties": false,
+        "description": "A PIREP after the reader (M8). Untrusted text never leaves `raw_ref`; only validated\nfields are used, and anything invalid or suspicious is flagged, never applied.",
+        "properties": {
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PirepExtraction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the reader output failed validation"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "raw_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Ref"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "segment_ids": {
+            "description": "Segments it raised",
+            "items": {
+              "type": "string"
+            },
+            "title": "Segment Ids",
+            "type": "array"
+          },
+          "status": {
+            "description": "applied: validated mod+ near a segment; ignored: valid but not relevant; dropped: invalid output; flagged: injection suspected (also never applied)",
+            "enum": [
+              "applied",
+              "ignored",
+              "dropped",
+              "flagged"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "observed_at",
+          "status",
+          "reason"
+        ],
+        "title": "PirepView",
+        "type": "object"
+      },
       "PredictedPoint": {
         "additionalProperties": false,
         "properties": {
@@ -1237,7 +1332,7 @@
           },
           "radius_mi": {
             "description": "Uncertainty radius",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Radius Mi",
             "type": "number"
           },
@@ -1736,7 +1831,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Callsign"
           },
           "icao24": {

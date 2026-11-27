@@ -370,6 +370,8 @@ export interface components {
              * @description Statuses at +60/+120/+180 min (slider). Offset 0 is `statuses`.
              */
             horizons?: components["schemas"]["HorizonStatuses"][];
+            /** Pireps */
+            pireps?: components["schemas"]["PirepView"][];
             /**
              * Raw
              * @description Raw records referenced by facts (raw_ref)
@@ -391,6 +393,16 @@ export interface components {
              * @description Code-decided colors; a segment absent here is red
              */
             statuses?: components["schemas"]["SegmentStatus"][];
+            /**
+             * Traffic
+             * @description Observed aircraft (with 2-10 min predictions) and SIM taxis (sim=true)
+             */
+            traffic?: components["schemas"]["TrafficTrack"][];
+            /**
+             * Traffic Label
+             * @description Source/date shown beside the traffic layer, e.g. "traffic recorded 18 Jun 2026 (adsb.lol, ODbL)"
+             */
+            traffic_label?: string | null;
             /**
              * Valid At
              * Format: date-time
@@ -766,6 +778,37 @@ export interface components {
              */
             severity: "light" | "moderate" | "severe" | "extreme" | "unknown";
         };
+        /**
+         * PirepView
+         * @description A PIREP after the reader (M8). Untrusted text never leaves `raw_ref`; only validated
+         *     fields are used, and anything invalid or suspicious is flagged, never applied.
+         */
+        PirepView: {
+            /** @description None when the reader output failed validation */
+            extraction?: components["schemas"]["PirepExtraction"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Raw Ref */
+            raw_ref?: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Segment Ids
+             * @description Segments it raised
+             */
+            segment_ids?: string[];
+            /**
+             * Status
+             * @description applied: validated mod+ near a segment; ignored: valid but not relevant; dropped: invalid output; flagged: injection suspected (also never applied)
+             * @enum {string}
+             */
+            status: "applied" | "ignored" | "dropped" | "flagged";
+        };
         /** PredictedPoint */
         PredictedPoint: {
             /** Alt Ft */
@@ -996,11 +1039,8 @@ export interface components {
         };
         /** TrafficTrack */
         TrafficTrack: {
-            /**
-             * Callsign
-             * @default null
-             */
-            callsign: string | null;
+            /** Callsign */
+            callsign?: string | null;
             /** Icao24 */
             icao24: string;
             /**

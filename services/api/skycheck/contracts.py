@@ -378,6 +378,24 @@ class HazardArea(Contract):
     raw_ref: str | None = None
 
 
+class PirepView(Contract):
+    """A PIREP after the reader (M8). Untrusted text never leaves `raw_ref`; only validated
+    fields are used, and anything invalid or suspicious is flagged, never applied."""
+
+    id: str
+    raw_ref: str | None = None
+    observed_at: datetime
+    extraction: PirepExtraction | None = Field(
+        default=None, description="None when the reader output failed validation"
+    )
+    status: Literal["applied", "ignored", "dropped", "flagged"] = Field(
+        description="applied: validated mod+ near a segment; ignored: valid but not relevant;"
+        " dropped: invalid output; flagged: injection suspected (also never applied)"
+    )
+    reason: str
+    segment_ids: list[str] = Field(default_factory=list, description="Segments it raised")
+
+
 class HorizonStatuses(Contract):
     """Segment statuses at a time-slider offset (M5): Now / +1 h / +2 h / +3 h."""
 
@@ -420,6 +438,16 @@ class CycleResult(Contract):
     flights: list[FlightDetail] = Field(
         default_factory=list, description="SIM flights of the replay/live day (M3)"
     )
+    traffic: list[TrafficTrack] = Field(
+        default_factory=list,
+        description="Observed aircraft (with 2-10 min predictions) and SIM taxis (sim=true)",
+    )
+    traffic_label: str | None = Field(
+        default=None,
+        description='Source/date shown beside the traffic layer, e.g. "traffic recorded 18 Jun'
+        ' 2026 (adsb.lol, ODbL)"',
+    )
+    pireps: list[PirepView] = Field(default_factory=list)
     horizons: list[HorizonStatuses] = Field(
         default_factory=list,
         description="Statuses at +60/+120/+180 min (slider). Offset 0 is `statuses`.",
