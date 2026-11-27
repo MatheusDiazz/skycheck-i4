@@ -15,10 +15,19 @@ from typing import get_args
 
 from pydantic import BaseModel, ValidationError
 
-from skycheck.alerts import compute_alerts
+from skycheck.alerts import alternative_weather_change, compute_alerts
+from skycheck.api.alternatives import AlternativeEvaluator
 from skycheck.clock import Clock, ReplayClock, SystemClock
 from skycheck.config import Settings
-from skycheck.contracts import CycleResult, FeedName, ReplayRequest, SegmentInfo, SwitchState
+from skycheck.contracts import (
+    Alert,
+    CycleResult,
+    FeedName,
+    Flight,
+    ReplayRequest,
+    SegmentInfo,
+    SwitchState,
+)
 from skycheck.cycle import assigned_stations, load_segments, run_cycle, unavailable_reader
 from skycheck.ingest.source import Source
 from skycheck.ingest.sources import ICAO_RE, LiveSource, ReplaySource, Switchable
@@ -26,10 +35,11 @@ from skycheck.llm.gemini import LLMProvider, LLMResult, get_provider
 from skycheck.llm.pireps import Reader, make_reader
 from skycheck.replay_control import apply_selection, load_selection
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
-from skycheck.store.repo import Repository
+from skycheck.store.repo import FlightDecisionState, Repository
 
 LOG = logging.getLogger(__name__)
 FEEDS: tuple[str, ...] = get_args(FeedName)
+MIN_LIVE_GAP_S = 60  # a live cycle less than this after the last one is skipped
 
 
 def previous_or_none(store: CycleStore) -> CycleResult | None:
@@ -203,6 +213,15 @@ class WorkerRuntime:
         if source_kind == "replay":
             replay_date = f"{self.clock.now():%Y-%m-%d}"
         previous = previous_or_none(self.store)
+        if (
+            source_kind == "live"
+            and previous is not None
+            and previous.source == "live"
+            and 0 <= (self.wall_clock.now() - previous.written_at).total_seconds() < MIN_LIVE_GAP_S
+        ):
+            LOG.info("live cycle skipped: the last one is under %d s old", MIN_LIVE_GAP_S)
+            return previous  # feed etiquette / OpenSky credits: one live pull per minute at most
+        self._forget_future_decisions(previous)
         counter, reader = self._pirep_reader()
         result = run_cycle(
             self.source,
@@ -221,6 +240,20 @@ class WorkerRuntime:
         self.store.put(result)
         self._publish_alerts(previous, result)
         return result
+
+    def _forget_future_decisions(self, previous: CycleResult | None) -> None:
+        """The replay clock went back (restart, new day, earlier start): decisions made at a
+        later data time no longer apply (ADR 0010). Decision rows stay; only state is cleared."""
+        if previous is None or self.repo_factory is None:
+            return
+        now = self.clock.now()
+        if now >= previous.valid_at:
+            return
+        try:
+            n = self.repo_factory().clear_states_after(now)
+            LOG.info("replay went back to %s: %d flight state(s) cleared", now, n)
+        except Exception:
+            LOG.exception("could not clear flight states after a replay rewind")
 
     def _pirep_reader(self) -> tuple[CountingProvider | None, Reader | None]:
         """The PIREP reader with the DB response cache (a second cycle at the same replay time
@@ -243,13 +276,59 @@ class WorkerRuntime:
             return
         try:
             repo = self.repo_factory()
-            created = repo.add_alerts(
-                compute_alerts(previous, result, repo.held_flights(), repo.flight_states())
-            )
+            flights = [d.flight for d in result.flights]
+            states = repo.flight_states(flights, result.valid_at)
+            held = {f: st.decision_id for f, st in states.items() if st.state == "held"}
+            decided = {
+                f: st.state for f, st in states.items() if st.alternative is None
+            }  # approved ALTERNATIVES are judged by their own timings below
+            alerts = compute_alerts(previous, result, held, decided)
+            alerts.extend(self._alternative_alerts(previous, result, flights, states))
+            created = repo.add_alerts(alerts)
             if created:
                 LOG.info("alerts created: %s", [a.id for a in created])
         except Exception:
             LOG.exception("alert computation/persistence failed for cycle %s", result.cycle_id)
+
+    def _alternative_alerts(
+        self,
+        previous: CycleResult | None,
+        result: CycleResult,
+        flights: list[Flight],
+        states: dict[str, FlightDecisionState],
+    ) -> list[Alert]:
+        """weather_change for approved alternatives that are airborne by their own timings."""
+        if previous is None:
+            return []
+        out: list[Alert] = []
+        now_ev = AlternativeEvaluator(result, self.settings.data_dir)
+        old_ev = AlternativeEvaluator(previous, self.settings.data_dir)
+        for fl in flights:
+            st = states.get(fl.id)
+            if st is None or st.state != "approved" or st.alternative is None:
+                continue
+            cand = fl.model_copy(
+                update={
+                    "departure_at": st.alternative.departure_at,
+                    "destination": st.alternative.destination,
+                }
+            )
+            try:
+                alt, after = now_ev.detail(cand)
+                _, before = old_ev.detail(cand)
+            except Exception:
+                LOG.exception("approved alternative of %s not evaluated for alerts", fl.id)
+                continue
+            if not alt.timings or not (
+                alt.departure_at <= result.valid_at <= alt.timings[-1].exit_at
+            ):
+                continue
+            out.extend(
+                alternative_weather_change(
+                    fl.id, alt.timings, before, after, result.valid_at, result.cycle_id
+                )
+            )
+        return out
 
     def set_switch(self, name: str, *, disabled: bool) -> SwitchState:
         """Validate, persist, and apply a feed or station switch. Raises ValueError if unknown."""

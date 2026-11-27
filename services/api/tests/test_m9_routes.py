@@ -451,7 +451,7 @@ def test_report_pdf_has_the_decision_the_hash_and_the_banner(cycle: CycleResult)
         "[SIM]",
         fid,
         "Ana Ruiz",
-        "Alternative chosen",
+        "Alternative approved",
         "Fact list as shown" if view["snapshot"]["briefing"]["fallback"] else "Briefing as shown",
     ):
         assert needle in text, needle

@@ -175,7 +175,7 @@ Closed on local/m2-m10 (2026-11-27). The model alone does not beat persistence; 
 
 ## Demo script
 
-Run it on the recorded stormy afternoon (M0 ADR).
+Run it on the recorded stormy afternoon (M0 ADR). **The re-timed version with the real times and numbers of the 2026-06-18 replay is [`docs/demo-script.md`](demo-script.md); use that one on demo day.**
 
 1. **The problem (30 s).** "FDOT plans air taxis on I-4 by late 2026, flying by sight. Florida storms build in under an hour. Dispatchers need to know what the route will look like when the aircraft gets there."
 2. **The corridor at a glance (30 s).** Mostly green, with a yellow patch near Lakeland. Point at the banner and the SIM tags.

@@ -15,7 +15,7 @@ import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
-from skycheck.contracts import AlternativeOption, AlternativesResponse, Flight
+from skycheck.contracts import AlternativeOption, AlternativesResponse, Fact, Flight
 from skycheck.core import fact_ids
 from skycheck.core import thresholds as th
 
@@ -88,6 +88,39 @@ def _safe_evaluate(evaluate: Evaluate, candidate: Flight) -> Flight | None:
     return result if result.status == "green" else None
 
 
+def _facts(
+    flight: Flight, departure_at: datetime, destination: str, result: Flight, now: datetime
+) -> list[Fact]:
+    """One code-made fact per segment of THIS alternative (its own enter/exit times), so the
+    option's fact_ids resolve (the original flight's timing facts do not cover MCO-TIX)."""
+    out: list[Fact] = []
+    for t in result.timings:
+        enter, leave = t.enter_at.astimezone(UTC), t.exit_at.astimezone(UTC)
+        out.append(
+            Fact(
+                id=fact_ids.alternative(flight.id, departure_at, destination, t.segment_id),
+                kind="timing",
+                text=(
+                    f"Alternative for {flight.id}: departing {departure_at:%H:%MZ} to "
+                    f"{destination}, {t.segment_id} from {enter:%H:%MZ} to {leave:%H:%MZ}; "
+                    f"evaluated {result.status}"
+                ),
+                values={
+                    "segment_id": t.segment_id,
+                    "enter_at_z": f"{enter:%H:%MZ}",
+                    "exit_at_z": f"{leave:%H:%MZ}",
+                    "status": result.status,
+                    "destination": destination,
+                },
+                source="SkyCheck alternatives (timing + rules)",
+                observed_at=now,
+                raw_ref=None,
+                sim=True,
+            )
+        )
+    return out
+
+
 def _summary(departure_at: datetime, shift: int, destination: str) -> str:
     when = departure_at.astimezone(UTC).strftime("%H:%MZ")
     shift_txt = "on time" if shift == 0 else f"{shift:+d} min"
@@ -106,6 +139,7 @@ def suggest(
     if flight.state in ("airborne", "landed"):
         return AlternativesResponse(flight_id=flight.id, options=[], searched=0, note=DEPARTED_NOTE)
     options: list[AlternativeOption] = []
+    facts: list[Fact] = []
     searched = 0
     for shift, dest, route_id in candidates(flight, now):
         if len(options) >= limit:
@@ -118,6 +152,8 @@ def suggest(
         result = _safe_evaluate(evaluate, candidate)
         if result is None:
             continue
+        alt_facts = _facts(flight, departure_at, dest, result, now)
+        facts.extend(alt_facts)
         options.append(
             AlternativeOption(
                 departure_at=departure_at,
@@ -127,10 +163,10 @@ def suggest(
                 status=result.status,
                 timings=list(result.timings),
                 summary=_summary(departure_at, shift, dest),
-                # Flight carries no fact list; the timing facts for its segments are the
-                # evidence the UI and Q&A can resolve (the cycle builds them by these ids).
-                fact_ids=[fact_ids.timing(flight.id, t.segment_id) for t in result.timings],
+                fact_ids=[f.id for f in alt_facts],
             )
         )
     note = None if options else NONE_PASS_NOTE
-    return AlternativesResponse(flight_id=flight.id, options=options, searched=searched, note=note)
+    return AlternativesResponse(
+        flight_id=flight.id, options=options, searched=searched, note=note, facts=facts
+    )
