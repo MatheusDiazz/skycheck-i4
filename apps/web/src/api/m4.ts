@@ -51,13 +51,40 @@ export const fetchAlerts = () => getList<Alert>("/alerts");
 export const postSeen = (alertId: string, body: SeenRequest) =>
   sendJson<Alert>(`/alerts/${encodeURIComponent(alertId)}/seen`, body);
 
-/** True when the server rejected a decision because the flight's color changed (rule 7). */
-export const isColorChanged = (e: unknown): boolean =>
-  e instanceof ApiError &&
-  e.status === 409 &&
-  typeof e.detail === "object" &&
-  e.detail !== null &&
-  (e.detail as { reason?: unknown }).reason === "color_changed";
+/** True when the server rejected a decision with 409 (rule 7: refresh and ask again). */
+export const isConflict = (e: unknown): boolean => e instanceof ApiError && e.status === 409;
+
+/** The 409 reason code, or "" when the body carries none. */
+export function conflictReason(e: unknown): string {
+  if (!(e instanceof ApiError)) return "";
+  const d = e.detail;
+  if (typeof d === "string") return d;
+  if (d && typeof d === "object" && typeof (d as { reason?: unknown }).reason === "string") {
+    return (d as { reason: string }).reason;
+  }
+  return "";
+}
+
+export const COLOR_CHANGED_MESSAGE =
+  "Conditions changed since you opened this briefing — refreshed, please review again";
+
+/** Human message for a 409 reason. Never a bare code. */
+export function conflictMessage(reason: string): string {
+  switch (reason) {
+    case "color_changed":
+      return COLOR_CHANGED_MESSAGE;
+    case "stale_snapshot":
+      return "A newer data cycle arrived — refreshed, please review again";
+    case "decided_since":
+      return "Another decision was recorded for this flight — refreshed";
+    case "departure_passed":
+      return "This flight's departure time has passed — it can no longer be approved or held here";
+    case "action_not_allowed":
+      return "That action isn't allowed at the current color — refreshed";
+    default:
+      return `Refreshed — please review again (${reason || "conflict"})`;
+  }
+}
 
 /** Human text for a server error detail (string, validation-error list, or object). */
 export function errorDetail(e: unknown): string {

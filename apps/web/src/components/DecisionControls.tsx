@@ -1,13 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BriefingView, DecisionAction, DecisionRequest, HoldReasonCode } from "../api";
-import { errorDetail, isColorChanged, postDecision } from "../api/m4";
+import {
+  COLOR_CHANGED_MESSAGE,
+  conflictMessage,
+  conflictReason,
+  errorDetail,
+  isConflict,
+  postDecision,
+} from "../api/m4";
 import { useRoster } from "../hooks/useM4";
 import { HOLD_CODES, HOLD_LABELS, actionButtons, canSubmit, supervisorChoices } from "../lib/decisionView";
+import { useDecisionModal } from "../store/decisionModal";
 import { useUser } from "../store/user";
 
-export const COLOR_CHANGED_MESSAGE =
-  "Conditions changed since you opened this briefing — refreshed, please review again";
+export { COLOR_CHANGED_MESSAGE };
+
+/** Why no decision is possible, from the flight in the snapshot (the server sends no reason). */
+export function noDecisionReason(view: BriefingView): string {
+  const f = view.snapshot.flight;
+  if (f.state !== "scheduled") return `flight is ${f.state}`;
+  if (Date.parse(f.departure_at) <= Date.parse(view.snapshot.valid_at)) return "departure time has passed";
+  return "the server allows no action right now";
+}
 
 function Modal({ title, onCancel, children }: { title: string; onCancel: () => void; children: React.ReactNode }) {
   return (
@@ -32,7 +47,14 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
   const [holdCode, setHoldCode] = useState<HoldReasonCode | "">("");
   const [confirmer, setConfirmer] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const setModalOpen = useDecisionModal((s) => s.setOpen);
+  useEffect(() => {
+    setModalOpen(action !== null);
+    return () => setModalOpen(false);
+  }, [action, setModalOpen]);
 
   const close = () => {
     setAction(null);
@@ -54,13 +76,15 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
     mutationFn: (body: DecisionRequest) => postDecision(flightId, body),
     onSuccess: async (d) => {
       close();
+      setConflict(false);
       setNotice(`Recorded: ${d.request.action} by ${d.request.user}.`);
       await refresh();
     },
     onError: async (e) => {
-      if (isColorChanged(e)) {
+      if (isConflict(e)) {
         close();
-        setNotice(COLOR_CHANGED_MESSAGE);
+        setNotice(conflictMessage(conflictReason(e)));
+        setConflict(true);
         await refresh();
       } else {
         setError(errorDetail(e));
@@ -95,7 +119,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
   return (
     <section className="decision-controls" data-testid="decision-controls" aria-label="Decision">
       {notice && (
-        <p className={notice === COLOR_CHANGED_MESSAGE ? "err" : "muted"} role="status" data-testid="decision-notice">
+        <p className={conflict ? "err" : "muted"} role="status" data-testid="decision-notice">
           {notice}
         </p>
       )}
@@ -109,13 +133,18 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
             data-testid={`btn-${b.action}`}
             onClick={() => {
               setNotice(null);
+              setConflict(false);
               setAction(b.action);
             }}
           >
             {b.label}
           </button>
         ))}
-        {view && buttons.length === 0 && <span className="muted">No actions available.</span>}
+        {view && buttons.length === 0 && (
+          <span className="muted" data-testid="no-decision">
+            No decision possible: {noDecisionReason(view)}
+          </span>
+        )}
       </div>
       {action && (
         <Modal

@@ -7,6 +7,7 @@ import { useUser } from "../store/user";
 import { AlertRow } from "./AlertsPanel";
 import { BriefingPanel } from "./BriefingPanel";
 import { COLOR_CHANGED_MESSAGE, DecisionControls } from "./DecisionControls";
+import { useBriefing } from "../hooks/useM4";
 import { FlightPanel } from "./FlightPanel";
 
 const roster: RosterUser[] = [
@@ -193,6 +194,76 @@ describe("DecisionControls", () => {
     await userEvent.click(screen.getByTestId("decision-submit"));
     expect(await screen.findByTestId("decision-notice")).toHaveTextContent(COLOR_CHANGED_MESSAGE);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    ["stale_snapshot", "A newer data cycle arrived"],
+    ["decided_since", "Another decision was recorded"],
+    ["departure_passed", "departure time has passed"],
+    ["action_not_allowed", "isn't allowed at the current color"],
+    ["unknown_snapshot", "(unknown_snapshot)"],
+    ["something_new", "(something_new)"],
+  ])("409 %s closes the modal, refetches and shows a human message", async (reason, text) => {
+    stubFetch((url, init) =>
+      init?.method === "POST"
+        ? { status: 409, body: { detail: { reason } } }
+        : { body: url.endsWith("/roster") ? roster : [] },
+    );
+    wrap(<DecisionControls flightId="SIM-1" view={view()} />);
+    await userEvent.click(screen.getByTestId("btn-approve"));
+    await userEvent.click(screen.getByTestId("decision-submit"));
+    const notice = await screen.findByTestId("decision-notice");
+    expect(notice).toHaveTextContent(text);
+    expect(notice.textContent).not.toBe(reason);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("409 invalidates briefing, flights, decisions and alerts", async () => {
+    stubFetch((url, init) =>
+      init?.method === "POST"
+        ? { status: 409, body: { detail: { reason: "stale_snapshot" } } }
+        : { body: url.endsWith("/roster") ? roster : [] },
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(client, "invalidateQueries");
+    render(
+      <QueryClientProvider client={client}>
+        <DecisionControls flightId="SIM-1" view={view()} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByTestId("btn-approve"));
+    await userEvent.click(screen.getByTestId("decision-submit"));
+    await screen.findByTestId("decision-notice");
+    const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["briefing", "flights", "decisions", "alerts"]));
+  });
+
+  it("pauses the briefing refetch interval while a decision modal is open", async () => {
+    stubFetch((url) => ({ body: url.endsWith("/roster") ? roster : view() }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Both() {
+      const b = useBriefing("SIM-1");
+      return <DecisionControls flightId="SIM-1" view={b.data} />;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Both />
+      </QueryClientProvider>,
+    );
+    const interval = () =>
+      client.getQueryCache().find({ queryKey: ["briefing", "SIM-1"] })?.observers[0]?.options.refetchInterval;
+    await userEvent.click(await screen.findByTestId("btn-approve"));
+    await waitFor(() => expect(interval()).toBe(false));
+    await userEvent.click(screen.getByText("Cancel"));
+    await waitFor(() => expect(interval()).toBe(60_000));
+  });
+
+  it("empty allowed_actions says why no decision is possible", () => {
+    const v = view({ allowed_actions: [] });
+    (v.snapshot.flight as { departure_at: string }).departure_at = "2026-07-01T17:00:00Z";
+    (v.snapshot.flight as { state: string }).state = "scheduled";
+    wrap(<DecisionControls flightId="SIM-1" view={v} />);
+    expect(screen.getByTestId("no-decision")).toHaveTextContent("No decision possible: departure time has passed");
   });
 
   it("other 4xx shows the server detail inside the dialog", async () => {
