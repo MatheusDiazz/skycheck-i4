@@ -23,6 +23,7 @@ Safety notes:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 
@@ -35,9 +36,8 @@ from skycheck.contracts import (
     RuleHit,
     SegmentStatus,
     StationObs,
-    worst,
 )
-from skycheck.core import fact_ids, thresholds
+from skycheck.core import fact_ids, freshness, rules, thresholds
 
 NO_DATA_RULE = "NO_DATA"
 # Freshness statuses that mean NO_DATA (the checker requires "data missing" wording).
@@ -103,15 +103,16 @@ def _age_min(obs: StationObs, valid_at: datetime) -> int | None:
 
 
 def station_freshness_status(obs: StationObs | None, valid_at: datetime) -> str:
-    """``fresh`` | ``stale`` | ``missing`` | ``incomplete`` (safety rule 2 inputs)."""
-    if obs is None or obs.missing or (obs.observed_at is None and obs.age_s is None):
+    """``fresh`` | ``stale`` | ``missing`` | ``incomplete``, as decided by ``core.freshness``.
+
+    Only a label for the fact: the usable / not usable decision is
+    :func:`skycheck.core.freshness.check_station` (90.4 min old is stale, not "90 min").
+    """
+    if obs is None or obs.missing or obs.observed_at is None:
         return "missing"
-    age = _age_min(obs, valid_at)
-    if age is None or age > thresholds.METAR_MAX_AGE.value:
-        return "stale"
-    if obs.visibility_mi is None or not obs.sky_reported:
-        return "incomplete"
-    return "fresh"
+    if freshness.check_station(obs, valid_at).ok:
+        return "fresh"
+    return "incomplete" if freshness.is_recent(obs, valid_at) else "stale"
 
 
 def is_no_data_fact(f: Fact) -> bool:
@@ -124,7 +125,66 @@ def is_no_data_fact(f: Fact) -> bool:
 
 
 # ---------------------------------------------------------------- fact builders
-def _rule_fact(status: SegmentStatus, hit: RuleHit) -> Fact:
+_STAMP_TAIL = re.compile(r"-\d{12}$")
+_KIND_HEAD = re.compile(r"^(?:METAR|FRESH|TAF)-")
+# Numbers with a unit inside a code-generated hit message ("22 mi from the segment").
+_MSG_QTY = re.compile(
+    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(mi|ft|%|min|kt|mph|nm)"
+    r"(?![A-Za-z])"
+)
+_MSG_UNIT_KEY = {"%": "pct"}
+
+
+def _hit_subject(hit: RuleHit) -> str | None:
+    """The station / feed / hazard a hit is about, from the first fact it references."""
+    if not hit.fact_ids:
+        return None
+    s = hit.fact_ids[0]
+    s = s[2:] if s.startswith("F-") else s
+    return _KIND_HEAD.sub("", _STAMP_TAIL.sub("", s)) or None
+
+
+def rule_fact_ids(status: SegmentStatus) -> list[str]:
+    """One distinct rule-fact id per hit, in hit order.
+
+    A rule id that occurs once on the segment keeps the short id; repeated rule ids (VIS_LT_3
+    at KLAL and at KGIF, NO_DATA for several stations, several TS areas) get the hit's
+    subject, and the hit index if subjects still collide. Never two hits on one id.
+    """
+    counts: dict[str, int] = {}
+    for h in status.hits:
+        counts[h.rule_id] = counts.get(h.rule_id, 0) + 1
+    out: list[str] = []
+    for i, h in enumerate(status.hits, start=1):
+        if counts[h.rule_id] == 1:
+            fid = fact_ids.rule(status.segment_id, h.rule_id, status.valid_at)
+        else:
+            subject = _hit_subject(h) or f"H{i}"
+            fid = fact_ids.rule(status.segment_id, h.rule_id, status.valid_at, subject)
+            if fid in out:
+                fid = fact_ids.rule(status.segment_id, h.rule_id, status.valid_at, f"{subject}-{i}")
+        out.append(fid)
+    return out
+
+
+def _message_values(message: str, values: dict[str, float | str]) -> None:
+    """Make every number+unit of the code-generated message quotable (rule 4): the message
+    is part of the fact text, so its rounded numbers ("22 mi") must be in ``values``."""
+    have = {(str(k).rsplit("_", 1)[-1], v) for k, v in values.items()}
+    n = 0
+    for m in _MSG_QTY.finditer(message):
+        raw, unit = m.group(1).replace(",", ""), m.group(2)
+        num = float(raw)
+        v: float | int = int(num) if num.is_integer() and "." not in raw else num
+        key_unit = _MSG_UNIT_KEY.get(unit, unit)
+        if (key_unit, v) in have or (key_unit, float(v)) in have:
+            continue
+        n += 1
+        values[f"message_{n}_{key_unit}"] = v
+        have.add((key_unit, v))
+
+
+def _rule_fact(status: SegmentStatus, hit: RuleHit, fact_id: str | None = None) -> Fact:
     values: dict[str, float | str] = {
         "segment_id": status.segment_id,
         "rule_id": hit.rule_id,
@@ -137,8 +197,12 @@ def _rule_fact(status: SegmentStatus, hit: RuleHit) -> Fact:
     if hit.threshold is not None:
         key, v = _rule_value(hit.rule_id, hit.threshold)
         values[f"threshold_{key}" if key else "threshold"] = v
+    subject = _hit_subject(hit)
+    if subject:
+        values["subject"] = subject
+    _message_values(hit.message, values)
     return Fact(
-        id=fact_ids.rule(status.segment_id, hit.rule_id, status.valid_at),
+        id=fact_id or fact_ids.rule(status.segment_id, hit.rule_id, status.valid_at),
         kind="rule",
         text=f"{status.segment_id} rule {hit.rule_id} ({hit.color}): {hit.message}",
         values=values,
@@ -222,8 +286,12 @@ def _prediction_fact(status: SegmentStatus) -> Fact | None:
     )
 
 
-def _freshness_fact(icao: str, obs: StationObs | None, valid_at: datetime) -> Fact:
+def _freshness_fact(
+    icao: str, obs: StationObs | None, valid_at: datetime, *, no_data: bool = False
+) -> Fact:
     status = station_freshness_status(obs, valid_at)
+    if no_data and status == "fresh":  # core said NO_DATA (e.g. metar feed failed)
+        status = "missing"
     max_age = _num(thresholds.METAR_MAX_AGE.value)
     values: dict[str, float | str] = {
         "station": icao,
@@ -307,6 +375,14 @@ def _hazard_fact(h: HazardArea, observed_at: datetime) -> Fact:
 
 
 # ---------------------------------------------------------------- assembly
+def _with_status(cyc: Fact, ours: dict[str, float | str]) -> Fact:
+    """A cycle freshness fact without ``status`` gets ours (and the station), never others."""
+    if cyc.kind != "freshness" or "status" in cyc.values or "status" not in ours:
+        return cyc
+    extra = {k: ours[k] for k in ("status", "station") if k in ours and k not in cyc.values}
+    return cyc.model_copy(update={"values": {**cyc.values, **extra}})
+
+
 class _Collector:
     """Ordered, de-duplicated facts. Facts the cycle already has win over synthesized ones."""
 
@@ -319,16 +395,28 @@ class _Collector:
     def add(self, fact: Fact | None) -> None:
         if fact is None or fact.id in self._out:
             return
-        self._out[fact.id] = self._cycle.get(fact.id, fact)
+        cyc = self._cycle.get(fact.id)
+        self._out[fact.id] = fact if cyc is None else _with_status(cyc, fact.values)
 
     def add_ref(self, fid: str) -> None:
-        """A fact id a RuleHit points to: take the cycle's fact, or rebuild a hazard."""
+        """A fact id a RuleHit points to: take the cycle's fact, or rebuild a hazard.
+
+        A freshness fact referenced by a hit is NO_DATA evidence: without a status of its
+        own it is labelled ``missing`` (the checker then requires "data missing" wording).
+        """
         if fid in self._out:
             return
         if fid in self._cycle:
-            self._out[fid] = self._cycle[fid]
+            ours: dict[str, float | str] = {"status": "missing"}
+            subject = _KIND_HEAD.sub("", _STAMP_TAIL.sub("", fid.removeprefix("F-")))
+            if re.fullmatch(r"K[A-Z]{3}", subject):
+                ours["station"] = subject
+            self._out[fid] = _with_status(self._cycle[fid], ours)
         elif fid in self._hazards:
             self._out[fid] = _hazard_fact(self._hazards[fid], self._valid_at)
+
+    def get(self, fid: str) -> Fact | None:
+        return self._out.get(fid)
 
     def facts(self) -> list[Fact]:
         return list(self._out.values())
@@ -354,16 +442,19 @@ def _add_statuses(
             stations_seen.extend(info.stations if info else [])
             continue
         c.add(_segment_fact(status))
-        for hit in status.hits:
-            c.add(_rule_fact(status, hit))
+        for hit, rid in zip(status.hits, rule_fact_ids(status), strict=True):
+            c.add(_rule_fact(status, hit, rid))
             for fid in hit.fact_ids:
                 c.add_ref(fid)
         c.add(_prediction_fact(status))
         stations_seen.extend(status.stations)
+    core_missing = {m for s in statuses for m in s.missing_stations}
     for icao in dict.fromkeys(stations_seen):  # ordered unique
         obs = obs_by_icao.get(icao)
-        c.add(_freshness_fact(icao, obs, result.valid_at))
-        if obs is not None and station_freshness_status(obs, result.valid_at) == "fresh":
+        fresh = _freshness_fact(icao, obs, result.valid_at, no_data=icao in core_missing)
+        c.add(fresh)
+        shown = c.get(fresh.id) or fresh
+        if obs is not None and fresh.values.get("status") == shown.values.get("status") == "fresh":
             c.add(_metar_fact(obs))
 
 
@@ -380,13 +471,15 @@ def facts_for_segments(result: CycleResult, segment_ids: Sequence[str]) -> list[
 
 
 def flight_color(flight: Flight, statuses_at_eta: Sequence[SegmentStatus]) -> Color:
-    """Worst of the flight's stored status and its segments at ETA; a missing segment is red.
+    """The color the flight facts state: ``core.rules.combine`` of the flight's stored
+    status and its code-decided segment colors at ETA. Nothing is decided here: a segment
+    without a status is the NO_DATA red the absent-segment facts also state (rule 2).
 
     Only ever more cautious than ``flight.status`` (safety rule 3).
     """
     seen = {s.segment_id: s.color for s in statuses_at_eta}
-    seg_colors: list[Color] = [seen.get(t.segment_id, "red") for t in flight.timings]
-    return worst(flight.status, *seg_colors)
+    no_data: Color = "red"
+    return rules.combine(flight.status, *(seen.get(t.segment_id, no_data) for t in flight.timings))
 
 
 def facts_for_flight(

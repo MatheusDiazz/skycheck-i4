@@ -42,7 +42,12 @@ def timing(flight_id: str, segment_id: str) -> str:
     return f"F-TIME-{flight_id}-{segment_id}"
 
 
-def rule(segment_id: str, rule_id: str, valid_at: datetime) -> str:
+def rule(segment_id: str, rule_id: str, valid_at: datetime, subject: str | None = None) -> str:
+    """One rule hit on one segment. ``subject`` tells apart hits with the same rule id on the
+    same segment (VIS_LT_3 at KLAL and at KGIF; NO_DATA for KLAL, KGIF, KBOW; two CWAs): the
+    station, feed or hazard id the hit is about, or a hit index when it has none."""
+    if subject:
+        return f"F-RULE-{segment_id}-{rule_id}-{subject.upper()}-{_stamp(valid_at)}"
     return f"F-RULE-{segment_id}-{rule_id}-{_stamp(valid_at)}"
 
 
