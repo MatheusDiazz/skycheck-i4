@@ -326,3 +326,12 @@ def test_worker_survives_unreadable_previous_result(tmp_path) -> None:  # type: 
     store = LocalCycleStore(tmp_path)
     (tmp_path / "latest.json").write_text('{"cycle_id": "old-format"}')
     assert previous_or_none(store) is None
+
+
+def test_replay_date_selects_the_root_that_has_it() -> None:
+    from skycheck.api.runtime import recordings_dir
+
+    demo = Settings(data_dir=REPO_ROOT / "data", skycheck_replay_date="2026-06-18")
+    assert recordings_dir(demo).parts[-2:] == ("demo-day", "recordings")
+    fx = Settings(data_dir=REPO_ROOT / "data", skycheck_replay_date="2026-11-26")
+    assert recordings_dir(fx).parts[-2:] == ("fixtures", "recordings")
