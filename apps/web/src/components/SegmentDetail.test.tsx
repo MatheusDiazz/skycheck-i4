@@ -57,7 +57,7 @@ describe("SegmentDetail", () => {
     expect(screen.getByTestId("segment-chip")).toHaveTextContent("NO-GO");
     expect(screen.getByTestId("hits")).toHaveTextContent("visibility 2 mi, minimum 3 mi");
     expect(screen.getByTestId("hits")).toHaveTextContent("FAA VFR/MVFR – CONFIRM");
-    expect(screen.getByTestId("hits")).toHaveTextContent("unconfirmed");
+    expect(screen.getByTestId("hits")).toHaveTextContent("UNCONFIRMED");
     expect(screen.getByTestId("borrowed-flag")).toHaveTextContent(
       "Borrows KLAL, KGIF, KBOW — no station at SunTrax",
     );

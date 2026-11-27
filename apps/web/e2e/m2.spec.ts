@@ -86,7 +86,7 @@ test("click a segment: detail panel shows rules, stations, borrowed flag and raw
   await expect(panel.getByTestId("segment-chip")).toContainText("NO-GO");
   await expect(panel.getByTestId("hits")).toContainText("visibility 2 mi, minimum 3 mi");
   await expect(panel.getByTestId("hits")).toContainText("FAA VFR/MVFR – CONFIRM");
-  await expect(panel.getByTestId("hits")).toContainText("unconfirmed");
+  await expect(panel.getByTestId("hits")).toContainText("UNCONFIRMED");
   await expect(panel.getByTestId("borrowed-flag")).toContainText("Borrows KLAL, KGIF, KBOW");
   await expect(panel.getByTestId("no-forecast")).toContainText("No forecast model yet");
   await expect(panel.getByTestId("stations")).toContainText("KGIF ▲ missing");

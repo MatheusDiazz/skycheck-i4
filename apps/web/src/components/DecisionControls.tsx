@@ -9,6 +9,7 @@ import {
   isConflict,
   postDecision,
 } from "../api/m4";
+import { SourcesInUse } from "./ThresholdSource";
 import { useRoster } from "../hooks/useM4";
 import { alternativeFor, HOLD_CODES, HOLD_LABELS, actionButtons, canSubmit, supervisorChoices } from "../lib/decisionView";
 import { useDecisionModal } from "../store/decisionModal";
@@ -138,6 +139,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
           <a href={reportUrl(flightId, lastDecisionId)} target="_blank" rel="noreferrer" data-testid="report-link-new">
             Download report (PDF)
           </a>
+          <SourcesInUse statuses={view?.snapshot.statuses} />
         </p>
       )}
       {chosen && (

@@ -12,6 +12,7 @@ import { TimeSlider } from "./TimeSlider";
 import { cycleAtHorizon, horizonLabel, replayLabel } from "../lib/horizon";
 import { SegmentDetail } from "./SegmentDetail";
 import type { Color } from "../api";
+import { SourcesInUse } from "./ThresholdSource";
 import { LayerPanel } from "./LayerPanel";
 import { TrafficBanner } from "./TrafficBanner";
 import { stormGeoJson, trafficGeoJson, visibleAircraft } from "../lib/traffic";
@@ -311,6 +312,9 @@ export function CorridorMap() {
           {COLORS.map((c) => COLOR_LABEL[c]).join(" / ")}: solid / dashed / dotted. No status = red NO DATA.
         </div>
         <div className="legend-note">STX: borrows KLAL/KGIF/KBOW</div>
+        <div className="legend-note">
+          <SourcesInUse statuses={cycle.data?.statuses} />
+        </div>
       </div>
     </>
   );

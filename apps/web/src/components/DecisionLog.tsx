@@ -4,6 +4,7 @@ import { useDecisions } from "../hooks/useM4";
 import { shortSha } from "../lib/decisionView";
 import { HOLD_LABELS } from "../lib/decisionView";
 import { formatLocalTime } from "../lib/feedAge";
+import { SourcesInUse } from "./ThresholdSource";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 
 export function DecisionRow({ d }: { d: Decision }) {
@@ -46,6 +47,7 @@ export function DecisionRow({ d }: { d: Decision }) {
         <a href={reportUrl(d.flight_id, d.id)} target="_blank" rel="noreferrer" data-testid="report-link">
           Download report (PDF)
         </a>
+        <SourcesInUse statuses={d.snapshot.statuses} />
       </div>
     </li>
   );

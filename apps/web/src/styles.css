@@ -103,3 +103,6 @@ html, body, #root { height: 100%; margin: 0; }
 .met-bad { color: #8a1c00; font-weight: 600; }
 .what-if, .alternatives, .question-box { margin: 8px 0; }
 .alt-list { padding-left: 16px; }
+.badge-unconfirmed { border-color: #7a0000; background: #ffe3e3; color: #5a0000; }
+.badge-demo { border-color: #444; background: #eee; color: #222; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

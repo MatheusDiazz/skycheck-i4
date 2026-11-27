@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CycleResult, SegmentStatus } from "../api";
-import { borrowedLabel, noForecast, rawRefsForHit, segmentView, sourceBadge, stationAge } from "./segmentView";
+import { borrowedLabel, noForecast, rawRefsForHit, segmentView, stationAge } from "./segmentView";
 
 const status = (over: Partial<SegmentStatus> = {}): SegmentStatus => ({
   segment_id: "LAL-TPA",
@@ -34,11 +34,6 @@ describe("segmentView", () => {
 });
 
 describe("helpers", () => {
-  it("source badge", () => {
-    expect(sourceBadge("FAA VFR/MVFR – CONFIRM")).toBe("unconfirmed");
-    expect(sourceBadge("TEAM DEMO SETTING")).toBe("demo setting");
-    expect(sourceBadge("FDOT plan p.26")).toBeNull();
-  });
   it("borrowed label", () => {
     expect(borrowedLabel(["KLAL", "KGIF", "KBOW"])).toBe("Borrows KLAL, KGIF, KBOW — no station at SunTrax");
   });

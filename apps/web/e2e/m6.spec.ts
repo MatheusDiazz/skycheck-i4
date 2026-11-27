@@ -159,7 +159,7 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
 
   // Segment detail shows the traffic hit labeled as a team demo setting.
   await page.getByRole("button", { name: /Segment LAL-TPA/ }).click();
-  await expect(page.getByTestId("traffic-hits")).toContainText("team demo setting, not an FAA standard");
+  await expect(page.getByTestId("traffic-hits")).toContainText("team demo setting (not an FAA standard)");
 
   // Slider +1 h: notice, no real aircraft.
   await page.getByRole("radio", { name: "+1 h" }).click();
