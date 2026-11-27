@@ -499,3 +499,41 @@ def test_startup_refuses_a_database_at_an_older_revision(tmp_path: Any) -> None:
         Repository(make_engine(Settings(database_url=url)))
     command.upgrade(cfg, "head")
     Repository(make_engine(Settings(database_url=url)))  # current: starts
+
+
+# --- integrity notes
+def test_decision_log_lists_a_tampered_row_with_integrity_ok_false(cycle: CycleResult) -> None:
+    c, _, repo, _ = api(cycle)
+    fid, _, dec = approve_alternative(c)
+    assert c.get("/api/decisions").json()[0]["integrity_ok"] is True
+    _tamper_alternative_column(repo, dec["id"])
+    r = c.get("/api/decisions")
+    assert r.status_code == 200
+    row = next(d for d in r.json() if d["id"] == dec["id"])
+    assert row["integrity_ok"] is False and row["flight_id"] == fid
+
+
+def test_a_tampered_decision_does_not_blind_the_alert_job(
+    cycle: CycleResult, caplog: pytest.LogCaptureFixture
+) -> None:
+    c, store, repo, _ = api(cycle)
+    _, _, dec = approve_alternative(c)
+    _tamper_alternative_column(repo, dec["id"])
+    rt = WorkerRuntime.from_settings(worker_settings(), store=store, repo_factory=lambda: repo)
+    stale = [f.model_copy(update={"stale": True, "ok": False}) for f in cycle.feeds[:1]]
+    current = cycle.model_copy(update={"feeds": [*stale, *cycle.feeds[1:]]})
+    with caplog.at_level("ERROR"):
+        rt._publish_alerts(cycle, current)
+    assert "failed its integrity check" in caplog.text
+    kinds = {a.kind for a in repo.list_alerts()}
+    assert "feed_stale" in kinds  # alerts for everything else still appear
+
+
+# --- a stale env start without a stored selection: every cold start is a new run
+def test_env_replay_start_without_a_stored_selection_makes_each_cold_start_a_new_run() -> None:
+    store = MemoryCycleStore()
+    env = worker_settings()  # SKYCHECK_REPLAY_START set in the environment
+    a = WorkerRuntime.from_settings(env, store=store).run_once()
+    store.put(a)
+    b = WorkerRuntime.from_settings(env, store=store).run_once()  # a cold instance
+    assert b.run_id != a.run_id  # decisions of the first run are gone: keep a stored selection

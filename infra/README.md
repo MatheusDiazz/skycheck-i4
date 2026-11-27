@@ -228,3 +228,10 @@ The app creates missing TABLES at start but never alters existing ones, and it n
 0003). Before deploying a new image against an existing database, run
 `DATABASE_URL=<cloud sql url> uv run alembic upgrade head` from `services/api` (through the Cloud SQL
 proxy or a one-off Cloud Run job with the same image and `DATABASE_URL`). `deploy.sh` does not run it yet.
+
+## Keep the demo on a stored replay selection
+
+Pick the replay day through the UI (or `POST /api/replay`) so the selection is stored in the cycle store.
+Setting only `SKYCHECK_REPLAY_START` in the environment, with no stored selection, restarts the replay
+clock on EVERY cold start, and every restart is a new run: dispatcher decisions of the earlier run stop
+applying (ADR 0010). A stored selection lets a cold instance resume the same replay and keep its run.

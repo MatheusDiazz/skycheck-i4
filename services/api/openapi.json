@@ -1016,6 +1016,12 @@
             "title": "Id",
             "type": "string"
           },
+          "integrity_ok": {
+            "default": true,
+            "description": "False when the stored row no longer matches its hash or its alternative (the log shows it; flights depending on it are never served)",
+            "title": "Integrity Ok",
+            "type": "boolean"
+          },
           "request": {
             "$ref": "#/components/schemas/DecisionRequest"
           },
