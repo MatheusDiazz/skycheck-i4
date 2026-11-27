@@ -26,6 +26,7 @@ from pathlib import Path
 
 from skycheck.contracts import PredictedPoint, TrackPoint, TrafficTrack
 from skycheck.core import thresholds as th
+from skycheck.core.conflict import dead_reckon
 from skycheck.core.geo import point_to_polyline_mi
 from skycheck.ingest.aviationweather import BBOX
 from skycheck.ingest.source import FeedResult
@@ -124,6 +125,21 @@ def trajectory_predictor(artifact: Path | str | None = None) -> Predictor | None
     return predict
 
 
+def cautious_predictions(
+    learned: Sequence[PredictedPoint], reckoned: Sequence[PredictedPoint]
+) -> list[PredictedPoint]:
+    """Learned and dead-reckoned points merged by time: at each time the point with the LARGER
+    uncertainty radius is kept (the more cautious one; the learned radius is normally larger, so
+    a learned point wins where it exists and dead reckoning fills in where the model has none).
+    The conflict check (`core/conflict.py`) runs both predictors itself; this set is for display."""
+    best: dict[datetime, PredictedPoint] = {}
+    for p in [*reckoned, *learned]:
+        cur = best.get(p.t)
+        if cur is None or p.radius_mi >= cur.radius_mi:
+            best[p.t] = p
+    return [best[t] for t in sorted(best)]
+
+
 def source_name(origin_url: str | None) -> str:
     return ADSB_LOL_SOURCE if origin_url and "adsb.lol" in origin_url else OPENSKY_SOURCE
 
@@ -200,7 +216,9 @@ def build_tracks(
                 callsign=calls.get(icao),
                 sim=False,
                 positions=recent,
-                predicted=predictor(recent) if predictor else [],
+                predicted=cautious_predictions(
+                    predictor(recent) if predictor else [], dead_reckon(recent)
+                ),
                 source=source,
                 observed_at=recent[-1].t,
             )
