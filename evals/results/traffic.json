@@ -1,0 +1,828 @@
+{
+  "eval": "traffic",
+  "date": "2026-11-27",
+  "generated_at": "2026-11-27T21:18:49.724787+00:00",
+  "provider": "code",
+  "model": "trajectory-v1",
+  "models": {
+    "trajectory": "trajectory-v1",
+    "trajectory_artifact_sha256": "e2f9934c927f35e872596fb9c5394538bd913e248b3041699b93ce269be82c1c",
+    "trajectory_data_sha256": "a6db412b64cc7e7cbad96ea7f7d41f60acbcc4d6be9d591943bcc5bb6a41f8a2",
+    "trajectory_local_recordings_until": "2026-11-27T06:00:00+00:00",
+    "dead_reckoning": "core/conflict.py straight line"
+  },
+  "test_period": "replayed SIM days 2026-06-18, 2026-11-26, 2026-11-27",
+  "days": [
+    {
+      "day": "2026-06-18",
+      "traffic_source": "adsb.lol demo-day pack",
+      "window": {
+        "start": "2026-06-18T12:00:00+00:00",
+        "end": "2026-06-19T02:00:00+00:00"
+      },
+      "cycles_traffic_ok": 841,
+      "sim_airborne_hours": 11.933,
+      "staged": "6/6"
+    },
+    {
+      "day": "2026-11-26",
+      "traffic_source": "OpenSky local recorder",
+      "window": {
+        "start": "2026-11-26T12:00:00+00:00",
+        "end": "2026-11-27T02:00:00+00:00"
+      },
+      "cycles_traffic_ok": 489,
+      "sim_airborne_hours": 6.217,
+      "staged": "5/6"
+    },
+    {
+      "day": "2026-11-27",
+      "traffic_source": "OpenSky local recorder",
+      "window": {
+        "start": "2026-11-27T12:00:00+00:00",
+        "end": "2026-11-27T21:00:00+00:00"
+      },
+      "cycles_traffic_ok": 230,
+      "sim_airborne_hours": 2.067,
+      "staged": "4/4"
+    }
+  ],
+  "days_skipped": [],
+  "set_size": 16,
+  "set_sizes": {
+    "days": 3,
+    "cycles": 2223,
+    "cycles_traffic_ok": 1560,
+    "cycles_traffic_down": 663,
+    "staged_calls": 16,
+    "sim_airborne_hours": 20.217
+  },
+  "data_sha256": "c2209f959b15c0765f61820b172020b10065d346372c0021e956bab0c525b97c",
+  "settings": {
+    "alert_lateral_mi": 1.0,
+    "alert_vertical_ft": 500,
+    "entry_exit_zone_factor": 1.5,
+    "lookahead_min": [
+      2,
+      10
+    ],
+    "threshold_source": "TEAM DEMO SETTING",
+    "cycle_step_min": 1.0,
+    "seed": "v1"
+  },
+  "targets": {
+    "staged_caught": 1.0,
+    "pct_close_calls_caught": 100.0
+  },
+  "metrics": {
+    "close_calls_caught": 15,
+    "close_calls_total": 16,
+    "pct_close_calls_caught": 93.8,
+    "staged_caught": 0.9375,
+    "min_warning_min": 2.6166666666666667,
+    "median_warning_min": 9.616666666666667,
+    "max_warning_min": 11.616666666666667,
+    "median_alert_ends_min_before_pass": 1.62,
+    "caught_by_both": 5,
+    "caught_by_dead_reckoning_only": 10,
+    "caught_by_learned_only": 0,
+    "false_alarms_per_hour": 10.734,
+    "false_alarms_per_hour_upper": 17.164,
+    "near_advisories_per_hour": 60.593,
+    "real_aircraft_in_zone_episodes": 355,
+    "real_aircraft_confirmed_close": 8,
+    "false_alarm_episodes": 217,
+    "unverifiable_episodes": 130
+  },
+  "targets_met": false,
+  "per_day": [
+    {
+      "day": "2026-06-18",
+      "traffic_source": "adsb.lol demo-day pack",
+      "window": {
+        "start": "2026-06-18T12:00:00+00:00",
+        "end": "2026-06-19T02:00:00+00:00"
+      },
+      "cycles": 841,
+      "cycles_traffic_ok": 841,
+      "cycles_traffic_down": 0,
+      "cycles_conflict_error": 0,
+      "sim_airborne_hours": 11.933,
+      "staged_total": 6,
+      "staged_caught": 6,
+      "warning_min": {
+        "min": 2.6166666666666667,
+        "median": 10.616666666666667,
+        "max": 11.616666666666667
+      },
+      "staged_calls": [
+        {
+          "id": "STG-2026-06-18-1",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg001",
+          "kind": "head_on",
+          "flight_id": "SIM-125",
+          "near": null,
+          "t_event": "2026-06-18T21:39:37+00:00",
+          "designed_miss_mi": 0.327,
+          "designed_vertical_ft": 93.2,
+          "taxi_alt_ft": 1000.0,
+          "true_cpa_mi": 0.327,
+          "true_cpa_vertical_ft": 93.2,
+          "caught": true,
+          "warning_min": 9.616666666666667,
+          "warning_min_dead_reckoning": 9.616666666666667,
+          "warning_min_learned": 9.616666666666667,
+          "caught_by": "both",
+          "in_zone_cycles_before_event": 9,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 2,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-06-18-2",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg002",
+          "kind": "crossing_90",
+          "flight_id": "SIM-127",
+          "near": null,
+          "t_event": "2026-06-18T23:09:37+00:00",
+          "designed_miss_mi": 0.35,
+          "designed_vertical_ft": 167.6,
+          "taxi_alt_ft": 2000.0,
+          "true_cpa_mi": 0.35,
+          "true_cpa_vertical_ft": 167.6,
+          "caught": true,
+          "warning_min": 10.616666666666667,
+          "warning_min_dead_reckoning": 10.616666666666667,
+          "warning_min_learned": 8.616666666666667,
+          "caught_by": "both",
+          "in_zone_cycles_before_event": 10,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 1,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-06-18-3",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg003",
+          "kind": "overtaking",
+          "flight_id": "SIM-117",
+          "near": null,
+          "t_event": "2026-06-18T18:24:37+00:00",
+          "designed_miss_mi": 0.41,
+          "designed_vertical_ft": -236.1,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.41,
+          "true_cpa_vertical_ft": 236.1,
+          "caught": true,
+          "warning_min": 11.616666666666667,
+          "warning_min_dead_reckoning": 11.616666666666667,
+          "warning_min_learned": 9.616666666666667,
+          "caught_by": "both",
+          "in_zone_cycles_before_event": 12,
+          "last_in_zone_min_before_event": 0.62,
+          "in_zone_at_last_cycle_before_event": true,
+          "near_cycles_before_event": 2,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-06-18-4",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg004",
+          "kind": "entry_exit",
+          "flight_id": "SIM-102",
+          "near": "MLB",
+          "t_event": "2026-06-18T12:24:37+00:00",
+          "designed_miss_mi": 0.371,
+          "designed_vertical_ft": 111.2,
+          "taxi_alt_ft": 2000.0,
+          "true_cpa_mi": 0.371,
+          "true_cpa_vertical_ft": 111.2,
+          "caught": true,
+          "warning_min": 10.616666666666667,
+          "warning_min_dead_reckoning": 10.616666666666667,
+          "warning_min_learned": 9.616666666666667,
+          "caught_by": "both",
+          "in_zone_cycles_before_event": 9,
+          "last_in_zone_min_before_event": 2.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 1,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-06-18-5",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg005",
+          "kind": "climbing",
+          "flight_id": "SIM-122",
+          "near": null,
+          "t_event": "2026-06-18T20:24:37+00:00",
+          "designed_miss_mi": 0.395,
+          "designed_vertical_ft": 111.4,
+          "taxi_alt_ft": 2500.0,
+          "true_cpa_mi": 0.395,
+          "true_cpa_vertical_ft": 111.4,
+          "caught": true,
+          "warning_min": 2.6166666666666667,
+          "warning_min_dead_reckoning": 2.6166666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 2,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 2,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-06-18-6",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg006",
+          "kind": "junction",
+          "flight_id": "SIM-132",
+          "near": "ISM",
+          "t_event": "2026-06-19T01:56:37+00:00",
+          "designed_miss_mi": 0.405,
+          "designed_vertical_ft": -50.8,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.405,
+          "true_cpa_vertical_ft": 50.8,
+          "caught": true,
+          "warning_min": 10.616666666666667,
+          "warning_min_dead_reckoning": 10.616666666666667,
+          "warning_min_learned": 8.616666666666667,
+          "caught_by": "both",
+          "in_zone_cycles_before_event": 10,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 1,
+          "cycles_before_event": 15
+        }
+      ],
+      "real_traffic_alerts": {
+        "in_zone_episodes": 309,
+        "outcomes": {
+          "real": 8,
+          "false_alarm": 203,
+          "unverifiable": 98,
+          "altitude_unknown": 0
+        },
+        "false_alarm_episodes_reaching_in_zone_by": {
+          "dead_reckoning": 86,
+          "learned": 135
+        },
+        "near_episodes": 993,
+        "non_false_alarm_examples": [
+          {
+            "at": "2026-06-18T12:03:00+00:00",
+            "flight_id": "SIM-102",
+            "icao24": "a8bfeb",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:05:00+00:00",
+            "flight_id": "SIM-102",
+            "icao24": "abdc56",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:06:00+00:00",
+            "flight_id": "SIM-102",
+            "icao24": "abb595",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:10:00+00:00",
+            "flight_id": "SIM-101",
+            "icao24": "a67c3a",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:10:00+00:00",
+            "flight_id": "SIM-102",
+            "icao24": "a01d8f",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:54:00+00:00",
+            "flight_id": "SIM-103",
+            "icao24": "a228e6",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:54:00+00:00",
+            "flight_id": "SIM-103",
+            "icao24": "a845f4",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:56:00+00:00",
+            "flight_id": "SIM-103",
+            "icao24": "a228e6",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:57:00+00:00",
+            "flight_id": "SIM-103",
+            "icao24": "a5d627",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-06-18T12:58:00+00:00",
+            "flight_id": "SIM-103",
+            "icao24": "a228e6",
+            "outcome": "unverifiable"
+          }
+        ]
+      },
+      "false_alarms_per_hour": 17.011,
+      "false_alarms_per_hour_upper": 25.223,
+      "near_advisories_per_hour": 83.212,
+      "notes": [],
+      "runtime_s": 124.4
+    },
+    {
+      "day": "2026-11-26",
+      "traffic_source": "OpenSky local recorder",
+      "window": {
+        "start": "2026-11-26T12:00:00+00:00",
+        "end": "2026-11-27T02:00:00+00:00"
+      },
+      "cycles": 841,
+      "cycles_traffic_ok": 489,
+      "cycles_traffic_down": 352,
+      "cycles_conflict_error": 0,
+      "sim_airborne_hours": 6.217,
+      "staged_total": 6,
+      "staged_caught": 5,
+      "warning_min": {
+        "min": 7.616666666666666,
+        "median": 8.616666666666667,
+        "max": 9.616666666666667
+      },
+      "staged_calls": [
+        {
+          "id": "STG-2026-11-26-1",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg001",
+          "kind": "head_on",
+          "flight_id": "SIM-128",
+          "near": null,
+          "t_event": "2026-11-26T23:21:37+00:00",
+          "designed_miss_mi": 0.484,
+          "designed_vertical_ft": 83.5,
+          "taxi_alt_ft": 3000.0,
+          "true_cpa_mi": 0.484,
+          "true_cpa_vertical_ft": 83.5,
+          "caught": true,
+          "warning_min": 8.616666666666667,
+          "warning_min_dead_reckoning": 8.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 7,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 0,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-26-2",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg002",
+          "kind": "crossing_90",
+          "flight_id": "SIM-127",
+          "near": null,
+          "t_event": "2026-11-26T23:11:37+00:00",
+          "designed_miss_mi": 0.616,
+          "designed_vertical_ft": -246.1,
+          "taxi_alt_ft": 2500.0,
+          "true_cpa_mi": 0.616,
+          "true_cpa_vertical_ft": 246.1,
+          "caught": true,
+          "warning_min": 8.616666666666667,
+          "warning_min_dead_reckoning": 8.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 6,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 1,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-26-3",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg003",
+          "kind": "overtaking",
+          "flight_id": "SIM-125",
+          "near": null,
+          "t_event": "2026-11-26T22:00:37+00:00",
+          "designed_miss_mi": 0.555,
+          "designed_vertical_ft": -290.2,
+          "taxi_alt_ft": 1000.0,
+          "true_cpa_mi": 0.555,
+          "true_cpa_vertical_ft": 290.2,
+          "caught": true,
+          "warning_min": 9.616666666666667,
+          "warning_min_dead_reckoning": 9.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 7,
+          "last_in_zone_min_before_event": 0.62,
+          "in_zone_at_last_cycle_before_event": true,
+          "near_cycles_before_event": 0,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-26-4",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg004",
+          "kind": "entry_exit",
+          "flight_id": "SIM-129",
+          "near": "STX",
+          "t_event": "2026-11-26T23:53:37+00:00",
+          "designed_miss_mi": 0.404,
+          "designed_vertical_ft": -163.6,
+          "taxi_alt_ft": 1000.0,
+          "true_cpa_mi": 0.404,
+          "true_cpa_vertical_ft": 163.6,
+          "caught": true,
+          "warning_min": 7.616666666666666,
+          "warning_min_dead_reckoning": 7.616666666666666,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 5,
+          "last_in_zone_min_before_event": 2.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 0,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-26-5",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg005",
+          "kind": "climbing",
+          "flight_id": "SIM-131",
+          "near": null,
+          "t_event": "2026-11-27T01:37:37+00:00",
+          "designed_miss_mi": 0.423,
+          "designed_vertical_ft": 11.6,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.423,
+          "true_cpa_vertical_ft": 11.6,
+          "caught": false,
+          "warning_min": null,
+          "warning_min_dead_reckoning": null,
+          "warning_min_learned": null,
+          "caught_by": null,
+          "in_zone_cycles_before_event": 0,
+          "last_in_zone_min_before_event": null,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 5,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-26-6",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg006",
+          "kind": "junction",
+          "flight_id": "SIM-108",
+          "near": "ISM",
+          "t_event": "2026-11-26T15:02:37+00:00",
+          "designed_miss_mi": 0.508,
+          "designed_vertical_ft": -111.4,
+          "taxi_alt_ft": 2000.0,
+          "true_cpa_mi": 0.508,
+          "true_cpa_vertical_ft": 111.4,
+          "caught": true,
+          "warning_min": 8.616666666666667,
+          "warning_min_dead_reckoning": 8.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 6,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 0,
+          "cycles_before_event": 15
+        }
+      ],
+      "real_traffic_alerts": {
+        "in_zone_episodes": 20,
+        "outcomes": {
+          "real": 0,
+          "false_alarm": 10,
+          "unverifiable": 10,
+          "altitude_unknown": 0
+        },
+        "false_alarm_episodes_reaching_in_zone_by": {
+          "dead_reckoning": 10,
+          "learned": 0
+        },
+        "near_episodes": 104,
+        "non_false_alarm_examples": [
+          {
+            "at": "2026-11-26T13:57:00+00:00",
+            "flight_id": "SIM-104",
+            "icao24": "a3a02a",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T14:11:00+00:00",
+            "flight_id": "SIM-106",
+            "icao24": "a866aa",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T14:11:00+00:00",
+            "flight_id": "SIM-107",
+            "icao24": "a866aa",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T14:42:00+00:00",
+            "flight_id": "SIM-106",
+            "icao24": "a91d8e",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T18:51:00+00:00",
+            "flight_id": "SIM-112",
+            "icao24": "ad076c",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T18:54:00+00:00",
+            "flight_id": "SIM-112",
+            "icao24": "ad076c",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T21:41:00+00:00",
+            "flight_id": "SIM-124",
+            "icao24": "a12f75",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T21:54:00+00:00",
+            "flight_id": "SIM-125",
+            "icao24": "ab355c",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T23:31:00+00:00",
+            "flight_id": "SIM-129",
+            "icao24": "a8bc71",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-26T23:39:00+00:00",
+            "flight_id": "SIM-130",
+            "icao24": "a1b9c0",
+            "outcome": "unverifiable"
+          }
+        ]
+      },
+      "false_alarms_per_hour": 1.609,
+      "false_alarms_per_hour_upper": 3.217,
+      "near_advisories_per_hour": 16.729,
+      "notes": [],
+      "runtime_s": 1.4
+    },
+    {
+      "day": "2026-11-27",
+      "traffic_source": "OpenSky local recorder",
+      "window": {
+        "start": "2026-11-27T12:00:00+00:00",
+        "end": "2026-11-27T21:00:00+00:00"
+      },
+      "cycles": 541,
+      "cycles_traffic_ok": 230,
+      "cycles_traffic_down": 311,
+      "cycles_conflict_error": 0,
+      "sim_airborne_hours": 2.067,
+      "staged_total": 4,
+      "staged_caught": 4,
+      "warning_min": {
+        "min": 8.616666666666667,
+        "median": 9.616666666666667,
+        "max": 9.616666666666667
+      },
+      "staged_calls": [
+        {
+          "id": "STG-2026-11-27-1",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg001",
+          "kind": "head_on",
+          "flight_id": "SIM-108",
+          "near": null,
+          "t_event": "2026-11-27T15:09:37+00:00",
+          "designed_miss_mi": 0.463,
+          "designed_vertical_ft": -224.9,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.463,
+          "true_cpa_vertical_ft": 224.9,
+          "caught": true,
+          "warning_min": 9.616666666666667,
+          "warning_min_dead_reckoning": 9.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 6,
+          "last_in_zone_min_before_event": 2.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 1,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-27-2",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg002",
+          "kind": "crossing_90",
+          "flight_id": "SIM-107",
+          "near": null,
+          "t_event": "2026-11-27T14:46:37+00:00",
+          "designed_miss_mi": 0.624,
+          "designed_vertical_ft": -176.6,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.624,
+          "true_cpa_vertical_ft": 176.6,
+          "caught": true,
+          "warning_min": 8.616666666666667,
+          "warning_min_dead_reckoning": 8.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 3,
+          "last_in_zone_min_before_event": 6.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 2,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-27-3",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg003",
+          "kind": "head_on",
+          "flight_id": "SIM-108",
+          "near": null,
+          "t_event": "2026-11-27T15:16:37+00:00",
+          "designed_miss_mi": 0.451,
+          "designed_vertical_ft": 60.1,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.451,
+          "true_cpa_vertical_ft": 60.1,
+          "caught": true,
+          "warning_min": 9.616666666666667,
+          "warning_min_dead_reckoning": 9.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 6,
+          "last_in_zone_min_before_event": 2.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 2,
+          "cycles_before_event": 15
+        },
+        {
+          "id": "STG-2026-11-27-4",
+          "staged": true,
+          "sim": true,
+          "icao24": "stg004",
+          "kind": "crossing_90",
+          "flight_id": "SIM-107",
+          "near": null,
+          "t_event": "2026-11-27T14:40:37+00:00",
+          "designed_miss_mi": 0.49,
+          "designed_vertical_ft": 251.7,
+          "taxi_alt_ft": 1500.0,
+          "true_cpa_mi": 0.49,
+          "true_cpa_vertical_ft": 251.7,
+          "caught": true,
+          "warning_min": 9.616666666666667,
+          "warning_min_dead_reckoning": 9.616666666666667,
+          "warning_min_learned": null,
+          "caught_by": "dead_reckoning_only",
+          "in_zone_cycles_before_event": 6,
+          "last_in_zone_min_before_event": 1.62,
+          "in_zone_at_last_cycle_before_event": false,
+          "near_cycles_before_event": 0,
+          "cycles_before_event": 13
+        }
+      ],
+      "real_traffic_alerts": {
+        "in_zone_episodes": 26,
+        "outcomes": {
+          "real": 0,
+          "false_alarm": 4,
+          "unverifiable": 22,
+          "altitude_unknown": 0
+        },
+        "false_alarm_episodes_reaching_in_zone_by": {
+          "dead_reckoning": 4,
+          "learned": 0
+        },
+        "near_episodes": 128,
+        "non_false_alarm_examples": [
+          {
+            "at": "2026-11-27T12:59:00+00:00",
+            "flight_id": "SIM-102",
+            "icao24": "adeca0",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T13:01:00+00:00",
+            "flight_id": "SIM-103",
+            "icao24": "a466fc",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T13:21:00+00:00",
+            "flight_id": "SIM-104",
+            "icao24": "a12b76",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T14:38:00+00:00",
+            "flight_id": "SIM-107",
+            "icao24": "a445dd",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T15:00:00+00:00",
+            "flight_id": "SIM-108",
+            "icao24": "a3fa01",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T15:00:00+00:00",
+            "flight_id": "SIM-108",
+            "icao24": "ac74e4",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T15:07:00+00:00",
+            "flight_id": "SIM-108",
+            "icao24": "a4d245",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T15:13:00+00:00",
+            "flight_id": "SIM-108",
+            "icao24": "ace829",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T16:46:00+00:00",
+            "flight_id": "SIM-109",
+            "icao24": "ab674b",
+            "outcome": "unverifiable"
+          },
+          {
+            "at": "2026-11-27T16:46:00+00:00",
+            "flight_id": "SIM-109",
+            "icao24": "ac2549",
+            "outcome": "unverifiable"
+          }
+        ]
+      },
+      "false_alarms_per_hour": 1.935,
+      "false_alarms_per_hour_upper": 12.581,
+      "near_advisories_per_hour": 61.935,
+      "notes": [
+        "2026-11-27: no SIM flight time fits a staged 'overtaking' call",
+        "2026-11-27: no SIM flight time fits a staged 'entry_exit' call",
+        "2026-11-27: no SIM flight time fits a staged 'climbing' call",
+        "2026-11-27: no SIM flight time fits a staged 'junction' call",
+        "2026-11-27: only 2 geometry kinds fit the recorded coverage; 2 more staged calls added on the same flights (>= 5 min apart per flight)",
+        "2026-11-27: only 4 staged calls fit the recorded coverage"
+      ],
+      "runtime_s": 2.3
+    }
+  ],
+  "notes": [
+    "Staged close calls are SYNTHETIC intruders (labeled staged, sim) injected into real recorded traffic; they fly ideal straight lines with small seeded noise, so they are easier to predict than real aircraft.",
+    "The cycle is evaluated every 1 min (production runs every 5 min); a new alert episode is counted when a (flight, aircraft) pair is in zone and was not at the previous minute.",
+    "False alarms are judged against the RECORDED future path of the real aircraft vs the SIM taxi's scheduled path (alert zone 1 mi / 500 ft, team demo setting). ADS-B / OpenSky altitudes are barometric and coarse; an aircraft that lands or leaves coverage before the predicted closest point is 'unverifiable' and only in the upper-bound rate.",
+    "SIM taxis cruise at a constant 1,000-3,000 ft with no climb/descent, so real airliners on approach to TPA/MCO cross their altitude band often: false alarms cluster there.",
+    "OpenSky local-recorder days have ~3.6 min between snapshots (anonymous access), so tracks have 1-2 fixes in the 6-min window: the learned model (needs >= 3 fixes) rarely runs there and dead reckoning carries the check. Local days are frozen at 2026-11-27T21:00Z.",
+    "The conflict check looks 2-10 min ahead (TRAFFIC_LOOKAHEAD_MIN = 2, spec), so a caught close call's in-zone alert stops about 2 min BEFORE the closest pass (median_alert_ends_min_before_pass); nothing in the check covers the last 2 minutes.",
+    "A climbing intruder that levels off >1,000 ft below the taxi until ~2-4 min before the pass is the hardest geometry: dead reckoning sees it only once the climb shows in two fixes, and with the 2-min floor that leaves little or no warning.",
+    "The trajectory model was fitted on 2026-06-18 12:00-17:00Z and on local recordings up to 2026-11-27T06:00Z, so those parts of the replay are in-sample for the learned model (dead reckoning has no fitted parameters)."
+  ],
+  "source": "cd services/api && uv run python -m evals.run traffic",
+  "runtime_s": 128.1
+}
