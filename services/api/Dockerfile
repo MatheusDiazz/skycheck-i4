@@ -26,6 +26,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY services/api/skycheck ./skycheck
 COPY data/corridor /app/data/corridor
 COPY data/fixtures /app/data/fixtures
+# Committed eval results behind GET /api/accuracy (config.evals_dir = /app/evals/results).
+COPY evals/results /app/evals/results
 # The committed models: weather-v1* (ml/weather_model.py) and trajectory-v1* (ingest/traffic.py).
 COPY models/artifacts /app/models/artifacts
 RUN uv sync --frozen --no-dev

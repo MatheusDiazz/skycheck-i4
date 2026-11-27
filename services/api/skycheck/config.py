@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     skycheck_store: Literal["local", "gcs"] = "local"
     skycheck_local_scheduler: bool = False  # APScheduler every 5 min (local dev only)
     skycheck_replay_speed: float = Field(default=1.0, gt=0, le=10)
+    # Private worker service URL: POST /api/replay pings its /internal/cycle so a new replay day
+    # shows at once (best effort; without it the next scheduled cycle applies the selection).
+    worker_url: str | None = None
     database_url: str = "sqlite:///./skycheck.db"
     # Cloud Run sets K_SERVICE. There the container disk is ephemeral and per instance, so a
     # SQLite DATABASE_URL would silently lose decisions (rule 7): refused unless explicitly allowed.
@@ -36,6 +39,8 @@ class Settings(BaseSettings):
     allow_ephemeral_db: bool = False
     feed_user_agent: str = "SkyCheck-I4-prototype"
     data_dir: Path = REPO_ROOT / "data"
+    # Committed eval results behind GET /api/accuracy (the image copies evals/results to /app).
+    evals_dir: Path = REPO_ROOT / "evals" / "results"
     # Weather model #1 artifact stem (`.../weather-v1`); None = models/artifacts/weather-v1.
     weather_model_path: Path | None = None
     # Trajectory model #3 artifact stem; None = models/artifacts/trajectory-v1.

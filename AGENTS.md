@@ -89,6 +89,8 @@ uv run --project services/api python -m models.trajectory.evaluate   # -> evals/
 # demo-day replay pack (data lane, from repo root; see ADR 0003)
 uv run --project services/api python scripts/build_demo_day.py build --tracks <tracks.json.gz>
 SKYCHECK_REPLAY_DATE=2026-06-18 ...   # replays data/fixtures/demo-day/recordings
+# switch the replay day from the UI picker or: curl -X POST :8000/api/replay -H 'content-type: application/json' -d '{"date":"2026-06-18","speed":1}'
+# (stored in the cycle store, applied at the worker's next cycle; set WORKER_URL=http://localhost:8001 to apply it at once; ADR 0010)
 
 # history + demo day (models lane)
 uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/

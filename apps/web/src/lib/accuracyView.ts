@@ -15,6 +15,8 @@ export function formatMetricValue(unit: AccuracyMetric["unit"], v: number | null
       return `${r(v, 0)} ft`;
     case "s":
       return `${r(v, 1)} s`;
+    case "min":
+      return `${r(v, 1)} min`;
     case "count":
       return r(v, 0);
   }
@@ -22,12 +24,12 @@ export function formatMetricValue(unit: AccuracyMetric["unit"], v: number | null
 
 /** "≤ 5%" or "≥ 80%" from the metric's direction. */
 export function formatTarget(m: AccuracyMetric): string | null {
-  if (m.target === null) return null;
+  if (m.target == null) return null;
   return `${m.better === "lower" ? "≤" : "≥"} ${formatMetricValue(m.unit, m.target)}`;
 }
 
 export function formatBaseline(m: AccuracyMetric): string | null {
-  if (m.baseline === null) return null;
+  if (m.baseline == null) return null;
   const label = m.baseline_label ? ` (${m.baseline_label})` : "";
   return `${formatMetricValue(m.unit, m.baseline)}${label}`;
 }

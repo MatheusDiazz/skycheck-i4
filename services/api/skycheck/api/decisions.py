@@ -24,11 +24,16 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 
+from skycheck.api.alternatives import AlternativeEvaluator
+from skycheck.api.report import render_report
 from skycheck.api.roster import Roster, same_person
 from skycheck.clock import Clock
 from skycheck.config import get_settings
 from skycheck.contracts import (
     Alert,
+    AlternativeChoice,
+    AlternativeOption,
+    AlternativesResponse,
     Briefing,
     BriefingView,
     Color,
@@ -41,6 +46,7 @@ from skycheck.contracts import (
     RosterUser,
     SeenRequest,
 )
+from skycheck.core.alternatives import suggest
 from skycheck.cycle import reage_result, schedule_error
 from skycheck.hashing import sha256_of
 from skycheck.llm.facts import facts_for_flight, flight_color
@@ -200,6 +206,37 @@ class DecisionService:
                 return res, d
         raise HTTPException(404, detail=f"unknown flight {flight_id!r}")
 
+    # ------------------------------------------------------------ alternatives
+    def _options(self, res: CycleResult, detail: FlightDetail) -> AlternativesResponse:
+        """What the API would suggest for this flight right now (recomputed every time)."""
+        return suggest(detail.flight, self.data_now(res), AlternativeEvaluator(res, self._data_dir))
+
+    def alternatives(self, flight_id: str) -> AlternativesResponse:
+        """Proposals only (rule 6): nothing is written and no flight changes state."""
+        res, detail = self._find(flight_id)
+        return self._options(res, detail)
+
+    def _match_alternative(
+        self, res: CycleResult, detail: FlightDetail, chosen: AlternativeChoice
+    ) -> AlternativeOption:
+        """The chosen alternative must be one the API suggests for this flight NOW (recomputed
+        from the latest cycle); a hand-made or outdated one is refused (422)."""
+        for opt in self._options(res, detail).options:
+            if opt.departure_at == chosen.departure_at and opt.destination == chosen.destination:
+                return opt
+        raise HTTPException(
+            422, detail="alternative is not one of the options currently suggested for this flight"
+        )
+
+    # ------------------------------------------------------------ report
+    def report_pdf(self, flight_id: str, decision_id: str) -> bytes:
+        decision = next(
+            (d for d in self.repo.list_decisions(flight_id) if d.id == decision_id), None
+        )
+        if decision is None or decision.flight_id != flight_id:
+            raise HTTPException(404, detail=f"unknown decision {decision_id!r} for {flight_id!r}")
+        return render_report(decision, self._clock.now())
+
     # ------------------------------------------------------------ briefing
     def briefing_view(self, flight_id: str) -> BriefingView:
         res, detail = self._find(flight_id)
@@ -276,8 +313,8 @@ class DecisionService:
     def decide(self, flight_id: str, req: DecisionRequest) -> Decision:
         res, detail = self._find(flight_id)
         user, confirmer = self._identity(req)
-        if req.alternative is not None:
-            raise HTTPException(422, detail="alternatives are proposed by the server (M9)")
+        if req.alternative is not None and req.action != "approve":
+            raise HTTPException(422, detail="an alternative can only be approved, not held")
         repo = self.repo
         try:
             snapshot = repo.get_snapshot(req.shown_snapshot_sha256, flight_id)
@@ -316,16 +353,27 @@ class DecisionService:
         if repo.current_decision_id(flight_id) != seen:  # decided since this was served
             raise HTTPException(409, detail={"reason": "decided_since", "current": color})
         reason = (req.reason or "").strip() or None
-        if req.action not in allowed_actions(color):
+        alternative: AlternativeChoice | None = None
+        action_color = color
+        if req.alternative is not None:
+            # An accepted alternative passed every check (green): the approve flow applies with
+            # ITS color, so a plain approve suffices. The flight shown in the snapshot is
+            # unchanged and stays red/yellow in the row (rule 7).
+            opt = self._match_alternative(res, detail, req.alternative)
+            alternative = AlternativeChoice(
+                departure_at=opt.departure_at, destination=opt.destination
+            )
+            action_color = opt.status
+        if req.action not in allowed_actions(action_color):
             raise HTTPException(
                 409,
                 detail={
                     "reason": "action_not_allowed",
                     "current": color,
-                    "allowed_actions": allowed_actions(color),
+                    "allowed_actions": allowed_actions(action_color),
                 },
             )
-        if req.action == "approve" and color == "yellow" and reason is None:
+        if req.action == "approve" and action_color == "yellow" and reason is None:
             raise HTTPException(422, detail="approving on yellow needs a typed reason")
         if req.action == "override_approve" and reason is None:
             raise HTTPException(422, detail="override needs a typed reason")
@@ -339,7 +387,7 @@ class DecisionService:
                 "role": user.role,
                 "confirmed_by": confirmer.name if confirmer else None,
                 "confirmed_by_role": "supervisor" if confirmer else None,
-                "alternative": req.alternative,
+                "alternative": alternative,
                 "shown_snapshot_sha256": req.shown_snapshot_sha256,
             }
         )

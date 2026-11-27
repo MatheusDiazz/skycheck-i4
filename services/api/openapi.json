@@ -61,7 +61,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Provider"
           },
           "set_size": {
@@ -122,7 +121,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Baseline"
           },
           "baseline_label": {
@@ -134,7 +132,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Baseline Label"
           },
           "better": {
@@ -159,7 +156,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Met"
           },
           "name": {
@@ -176,7 +172,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Target"
           },
           "unit": {
@@ -186,6 +181,7 @@
               "mi",
               "ft",
               "s",
+              "min",
               "count"
             ],
             "title": "Unit",
@@ -424,7 +420,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "\"no option passes every check\"",
             "title": "Note"
           },
@@ -1835,7 +1830,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "YYYY-MM-DD recorded day; null = live",
             "title": "Date"
           },
@@ -1856,7 +1850,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "UTC; default the day's first record",
             "title": "Start At"
           }
@@ -2514,6 +2507,27 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/accuracy": {
+      "get": {
+        "operationId": "accuracy_api_accuracy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccuracyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Accuracy",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/alerts": {
       "get": {
         "operationId": "alerts_api_alerts_get",
@@ -2734,6 +2748,49 @@
         ]
       }
     },
+    "/api/flights/{flight_id}/alternatives": {
+      "post": {
+        "description": "Proposals only (rule 6): no decision is written, no flight changes.",
+        "operationId": "alternatives_api_flights__flight_id__alternatives_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_id",
+            "required": true,
+            "schema": {
+              "title": "Flight Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlternativesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alternatives",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/flights/{flight_id}/briefing": {
       "get": {
         "operationId": "briefing_api_flights__flight_id__briefing_get",
@@ -2823,6 +2880,53 @@
           }
         },
         "summary": "Decide",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/flights/{flight_id}/report.pdf": {
+      "get": {
+        "operationId": "report_pdf_api_flights__flight_id__report_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_id",
+            "required": true,
+            "schema": {
+              "title": "Flight Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Pdf",
         "tags": [
           "public"
         ]
@@ -2956,6 +3060,67 @@
           }
         },
         "summary": "Raw Record",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/replay": {
+      "get": {
+        "operationId": "replay_get_api_replay_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Replay Get",
+        "tags": [
+          "public"
+        ]
+      },
+      "post": {
+        "description": "Choose the replay day/speed (or live). Stored for the worker, which applies it at\nthe start of its next cycle (pinged now when WORKER_URL is set). ADR 0010.",
+        "operationId": "replay_set_api_replay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay Set",
         "tags": [
           "public"
         ]
