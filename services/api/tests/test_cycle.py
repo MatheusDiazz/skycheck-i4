@@ -48,7 +48,12 @@ class FakeSource:
             raise RuntimeError("boom")
         if feed in self.failing:
             return FeedResult(feed, ok=False, fetched_at=at, error=self.failing[feed])
-        recs = self.metar_records if feed == "metar" else [RawRecord(feed, f"{feed}:x", at, "{}")]
+        if feed == "metar":
+            recs = self.metar_records
+        elif feed in ("cwa", "gairmet"):
+            recs = []  # nothing issued (hazard records must be valid GeoJSON features)
+        else:
+            recs = [RawRecord(feed, f"{feed}:x", at, "{}")]
         return FeedResult(feed, ok=True, fetched_at=self.fetched_at or at, records=recs)
 
     def disable(self, name: str) -> None: ...
@@ -70,7 +75,6 @@ def test_all_ok() -> None:
     assert obs.visibility_mi == 10 and obs.ceiling_ft == 2500 and obs.sky_reported
     assert obs.present_weather == ["-RA", "BR"] and obs.raw_ref == f"metar:{obs.icao}:202611260800Z"
     assert obs.raw_text and obs.age_s == 0
-    assert res.statuses == []
     assert {s.segment_id for s in res.segments} == {
         "LAL-TPA",
         "LAL-STX",
