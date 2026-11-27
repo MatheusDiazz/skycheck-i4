@@ -1048,6 +1048,12 @@ export interface components {
              */
             segment_ids?: string[];
             /**
+             * Sim
+             * @description True for the staged demo PIREP (never recorded data)
+             * @default false
+             */
+            sim: boolean;
+            /**
              * Status
              * @description applied: validated mod+ near a segment; ignored: valid but not relevant; dropped: invalid output; flagged: injection suspected (also never applied)
              * @enum {string}
@@ -1176,7 +1182,7 @@ export interface components {
              * Rule Id
              * @enum {string}
              */
-            rule_id: "VIS_LT_3" | "VIS_3_5" | "CEIL_LT_1000" | "CEIL_1000_3000" | "TS_WITHIN_20" | "NO_DATA" | "NO_PREDICTION" | "P_BELOW_GT_30" | "P_BELOW_GT_60" | "PIREP_MOD_PLUS" | "TRAFFIC_NEAR" | "TRAFFIC_IN_ZONE" | "TRAFFIC_COVERAGE_GAP";
+            rule_id: "VIS_LT_3" | "VIS_3_5" | "CEIL_LT_1000" | "CEIL_1000_3000" | "TS_WITHIN_20" | "NO_DATA" | "NO_PREDICTION" | "P_BELOW_GT_30" | "P_BELOW_GT_60" | "PIREP_MOD_PLUS" | "PIREP_UNREADABLE" | "TRAFFIC_NEAR" | "TRAFFIC_IN_ZONE" | "TRAFFIC_COVERAGE_GAP";
             /** Threshold */
             threshold?: number | string | null;
             /**

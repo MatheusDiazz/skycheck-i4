@@ -1691,6 +1691,12 @@
             "title": "Segment Ids",
             "type": "array"
           },
+          "sim": {
+            "default": false,
+            "description": "True for the staged demo PIREP (never recorded data)",
+            "title": "Sim",
+            "type": "boolean"
+          },
           "status": {
             "description": "applied: validated mod+ near a segment; ignored: valid but not relevant; dropped: invalid output; flagged: injection suspected (also never applied)",
             "enum": [
@@ -1980,6 +1986,7 @@
               "P_BELOW_GT_30",
               "P_BELOW_GT_60",
               "PIREP_MOD_PLUS",
+              "PIREP_UNREADABLE",
               "TRAFFIC_NEAR",
               "TRAFFIC_IN_ZONE",
               "TRAFFIC_COVERAGE_GAP"

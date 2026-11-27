@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { PirepView } from "../api";
 import { PirepItems } from "./PirepList";
 
-const base = { observed_at: "2026-06-18T18:00:00Z", reason: "r" };
+const base = { observed_at: "2026-06-18T18:00:00Z", reason: "r", sim: false };
 const pireps: PirepView[] = [
   { ...base, id: "a", status: "applied", segment_ids: ["LAL-TPA"], raw_ref: "pirep:1", extraction: { hazard: "turbulence", severity: "moderate", altitude_ft: 2000, location_ident: "LAL", lat: 28, lon: -82, injection_suspected: false, confidence: 0.9 } },
   { ...base, id: "b", status: "flagged", segment_ids: [], extraction: null },
@@ -26,5 +26,19 @@ describe("PirepItems", () => {
     expect(chips[3]).toBe("ignored");
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("<img src=x");
+  });
+
+  it("tags a staged PIREP with SIM and only that one", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PirepItems
+          pireps={[
+            { ...base, id: "s", status: "flagged", segment_ids: [], extraction: null, sim: true },
+            { ...base, id: "t", status: "dropped", segment_ids: [], extraction: null },
+          ]}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByTestId("pirep-sim")).toHaveLength(1);
   });
 });

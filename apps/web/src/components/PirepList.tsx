@@ -30,6 +30,13 @@ export function PirepItems({ pireps }: { pireps: PirepView[] }) {
             <span className={`pirep-chip chip-${c.color}`} data-testid="pirep-chip">
               {c.label}
             </span>{" "}
+            {p.sim && (
+              <>
+                <span className="sim-tag" data-testid="pirep-sim">
+                  SIM
+                </span>{" "}
+              </>
+            )}
             {pirepSummary(p)}{" "}
             <span className="muted">
               {formatLocalTime(p.observed_at)} · {p.reason}

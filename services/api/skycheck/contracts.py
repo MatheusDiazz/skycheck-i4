@@ -37,6 +37,7 @@ RuleId = Literal[
     "P_BELOW_GT_30",
     "P_BELOW_GT_60",
     "PIREP_MOD_PLUS",
+    "PIREP_UNREADABLE",
     "TRAFFIC_NEAR",
     "TRAFFIC_IN_ZONE",
     "TRAFFIC_COVERAGE_GAP",
@@ -396,6 +397,9 @@ class PirepView(Contract):
     )
     reason: str
     segment_ids: list[str] = Field(default_factory=list, description="Segments it raised")
+    sim: bool = Field(
+        default=False, description="True for the staged demo PIREP (never recorded data)"
+    )
 
 
 class HorizonStatuses(Contract):
