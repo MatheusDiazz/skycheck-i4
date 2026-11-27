@@ -92,3 +92,14 @@ html, body, #root { height: 100%; margin: 0; }
 .time-slider [role="radio"] { padding: 4px 10px; border: 1px solid #555; background: #fff; cursor: pointer; }
 .time-slider [role="radio"][aria-checked="true"] { background: #0b5cad; color: #fff; font-weight: 700; }
 .time-slider [role="radio"]:focus-visible { outline: 3px solid #f0b400; outline-offset: 1px; }
+.replay-mode-badge { position: fixed; top: 0; right: 8px; z-index: 1001; background: #6a1b9a; color: #fff; padding: 6px 12px; font-weight: 700; font-size: 14px; border-radius: 0 0 4px 4px; }
+.replay-picker { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.view-tabs { display: flex; gap: 4px; padding: 4px 16px; border-bottom: 1px solid #ccc; }
+.view-tabs button[aria-selected="true"] { font-weight: 700; border-bottom: 3px solid #1a1a1a; }
+.main-accuracy { overflow: auto; padding: 8px 16px; display: block; }
+.eval-card { border: 1px solid #ccc; border-radius: 4px; padding: 8px 12px; margin: 8px 0; max-width: 900px; }
+.metric-list { padding-left: 20px; }
+.met-ok { color: #0b5c2e; font-weight: 600; }
+.met-bad { color: #8a1c00; font-weight: 600; }
+.what-if, .alternatives, .question-box { margin: 8px 0; }
+.alt-list { padding-left: 16px; }

@@ -57,6 +57,63 @@ function FactTag({
   );
 }
 
+/** Plain fact list with source tags (used for fallbacks in briefing and answers). */
+export function FactListView({ list, refIso }: { list: Fact[]; refIso: string }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <ul className="fact-list" data-testid="fact-list">
+      {list.map((f) => (
+        <li key={f.id}>
+          {f.text} {f.sim && <span className="sim-tag">SIM</span>}{" "}
+          <FactTag id={f.id} fact={f} open={openId === f.id} onToggle={() => setOpenId((c) => (c === f.id ? null : f.id))} />
+          <span className="muted"> {formatAge((Date.parse(refIso) - Date.parse(f.observed_at)) / 1000)}</span>
+          {openId === f.id && <FactDetail fact={f} refIso={refIso} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Sentences with fact-id chips and data age; clicking a chip opens the fact and its raw record. */
+export function SentenceList({
+  sentences,
+  facts,
+  refIso,
+  testId = "sentences",
+}: {
+  sentences: { text: string; fact_ids: string[] }[];
+  facts: Map<string, Fact>;
+  refIso: string;
+  testId?: string;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id));
+  const openFact = openId ? facts.get(openId) : undefined;
+  return (
+    <>
+      <ol className="sentences" data-testid={testId}>
+        {sentences.map((s, i) => {
+          const age = newestFactAge(s.fact_ids, facts, refIso);
+          return (
+            <li key={i} data-testid="sentence">
+              <span>{s.text}</span>{" "}
+              <span className="tags">
+                {s.fact_ids.map((id) => (
+                  <FactTag key={id} id={id} fact={facts.get(id)} open={openId === id} onToggle={() => toggle(id)} />
+                ))}
+              </span>
+              <div className="muted" data-testid="sentence-age">
+                {age ? `data ${age.text} (observed ${formatLocalTime(age.observedAt)})` : "data age unknown"}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {openFact && <FactDetail fact={openFact} refIso={refIso} />}
+    </>
+  );
+}
+
 export function BriefingPanel({
   view,
   pending,
@@ -68,7 +125,6 @@ export function BriefingPanel({
   error: boolean;
   extraFacts?: Fact[];
 }) {
-  const [openId, setOpenId] = useState<string | null>(null);
   if (pending) return <p className="muted">Loading briefing…</p>;
   if (error || !view) return <p className="err">Briefing unavailable. No actions can be offered.</p>;
 
@@ -76,21 +132,8 @@ export function BriefingPanel({
   const briefing = snap.briefing;
   const facts = factMap(briefing?.facts, snap.facts, extraFacts);
   const refIso = briefing?.generated_at ?? snap.valid_at;
-  const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id));
-  const openFact = openId ? facts.get(openId) : undefined;
 
-  const factList = (list: Fact[]) => (
-    <ul className="fact-list" data-testid="fact-list">
-      {list.map((f) => (
-        <li key={f.id}>
-          {f.text} {f.sim && <span className="sim-tag">SIM</span>}{" "}
-          <FactTag id={f.id} fact={f} open={openId === f.id} onToggle={() => toggle(f.id)} />
-          <span className="muted"> {formatAge((Date.parse(refIso) - Date.parse(f.observed_at)) / 1000)}</span>
-          {openId === f.id && <FactDetail fact={f} refIso={refIso} />}
-        </li>
-      ))}
-    </ul>
-  );
+  const factList = (list: Fact[]) => <FactListView list={list} refIso={refIso} />;
 
   return (
     <section className="briefing" data-testid="briefing" aria-label="Briefing">
@@ -110,28 +153,8 @@ export function BriefingPanel({
           {factList(briefing.facts.length > 0 ? briefing.facts : snap.facts)}
         </>
       ) : (
-        <ol className="sentences" data-testid="sentences">
-          {briefing.sentences.map((s, i) => {
-            const age = newestFactAge(s.fact_ids, facts, refIso);
-            return (
-              <li key={i} data-testid="sentence">
-                <span>{s.text}</span>{" "}
-                <span className="tags">
-                  {s.fact_ids.map((id) => (
-                    <FactTag key={id} id={id} fact={facts.get(id)} open={openId === id} onToggle={() => toggle(id)} />
-                  ))}
-                </span>
-                <div className="muted" data-testid="sentence-age">
-                  {age
-                    ? `data ${age.text} (observed ${formatLocalTime(age.observedAt)})`
-                    : "data age unknown"}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+        <SentenceList sentences={briefing.sentences} facts={facts} refIso={refIso} />
       )}
-      {openFact && !briefing?.fallback && briefing !== null && <FactDetail fact={openFact} refIso={refIso} />}
       {briefing && (
         <p className="muted" data-testid="briefing-model">
           {briefing.model === "mock" ? "mock" : `Gemini model: ${briefing.model}`} · generated{" "}

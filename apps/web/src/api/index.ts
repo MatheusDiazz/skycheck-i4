@@ -77,3 +77,14 @@ export async function fetchFlights(): Promise<FlightDetail[]> {
   if (!Array.isArray(data)) throw new ApiError(502, "/flights: not a list");
   return data as FlightDetail[];
 }
+
+export type AccuracyReport = S["AccuracyReport"];
+export type AccuracyEval = S["AccuracyEval"];
+export type AccuracyMetric = S["AccuracyMetric"];
+export type ReplayRequest = S["ReplayRequest"];
+export type ReplayState = S["ReplayState"];
+export type AlternativeOption = S["AlternativeOption"];
+export type AlternativesResponse = S["AlternativesResponse"];
+export type QuestionRequest = S["QuestionRequest"];
+export type Answer = S["Answer"];
+export type WhatIf = S["WhatIf"];

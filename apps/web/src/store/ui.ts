@@ -18,7 +18,11 @@ export const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   corridor: true,
 };
 
+export type ViewTab = "monitor" | "accuracy";
+
 interface UiState {
+  view: ViewTab;
+  setView: (v: ViewTab) => void;
   horizonMin: number;
   setHorizon: (m: number) => void;
   selectedSegment: string | null;
@@ -30,6 +34,8 @@ interface UiState {
 }
 
 export const useUi = create<UiState>((set) => ({
+  view: "monitor",
+  setView: (view) => set({ view }),
   horizonMin: 0,
   setHorizon: (m) => set({ horizonMin: m }),
   selectedSegment: null,

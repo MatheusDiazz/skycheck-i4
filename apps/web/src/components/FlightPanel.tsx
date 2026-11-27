@@ -6,6 +6,8 @@ import { useBriefing } from "../hooks/useM4";
 import { BriefingPanel } from "./BriefingPanel";
 import { DecisionControls } from "./DecisionControls";
 import { HitList } from "./SegmentDetail";
+import { AlternativesPanel } from "./AlternativesPanel";
+import { QuestionBox } from "./QuestionBox";
 
 export function FlightPanel({
   detail,
@@ -60,6 +62,8 @@ export function FlightPanel({
         error={briefing.isError}
         extraFacts={allFacts}
       />
+      <QuestionBox key={`q-${f.id}`} flightId={f.id} extraFacts={allFacts} />
+      {f.state === "scheduled" && f.status !== "green" && <AlternativesPanel key={`a-${f.id}`} flightId={f.id} />}
       <DecisionControls flightId={f.id} view={briefing.data} />
     </section>
   );
