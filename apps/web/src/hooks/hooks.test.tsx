@@ -53,12 +53,35 @@ describe("useFreshness", () => {
     await waitFor(() => expect(result.current.chips.every((c) => c.red)).toBe(true));
   });
 
-  it("goes green when every feed is fresh", async () => {
+  it("goes green when every feed is fresh (live clock)", async () => {
     const feeds = ["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"].map((feed) => ({
-      feed, ok: true, last_success_at: "2026-01-01T17:00:00Z", age_s: 60, stale: false, error: null,
+      feed, ok: true, last_success_at: new Date(Date.now() - 60_000).toISOString(), age_s: 60, stale: false, error: null,
     }));
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => feeds }));
+    const replay = { mode: "live", date: null, now: new Date().toISOString(), speed: 1, available_dates: [] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => ({
+        ok: true, status: 200, json: async () => (url.includes("replay") ? replay : feeds),
+      })),
+    );
     const { result } = renderHook(() => useFreshness(), { wrapper });
     await waitFor(() => expect(result.current.chips.every((c) => !c.red)).toBe(true));
+  });
+
+  it("measures age on the replay clock, not the wall clock", async () => {
+    const now = "2026-06-18T18:00:00Z";
+    const feeds = ["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"].map((feed) => ({
+      feed, ok: true, last_success_at: "2026-06-18T17:56:00Z", age_s: 5000, stale: false, error: null,
+    }));
+    const replay = { mode: "replay", date: "2026-06-18", now, speed: 1, available_dates: [] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => ({
+        ok: true, status: 200, json: async () => (url.includes("replay") ? replay : feeds),
+      })),
+    );
+    const { result } = renderHook(() => useFreshness(), { wrapper });
+    await waitFor(() => expect(result.current.chips.every((c) => !c.red)).toBe(true));
+    expect(result.current.chips[0]?.text).toMatch(/^METAR [45] min old$/);
   });
 });

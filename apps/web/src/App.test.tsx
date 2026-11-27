@@ -62,6 +62,12 @@ describe("App", () => {
       vi.fn(async (url: string) =>
         url.endsWith("/freshness")
           ? { ok: true, status: 200, json: async () => feeds }
+          : url.endsWith("/replay")
+            ? {
+                ok: true,
+                status: 200,
+                json: async () => ({ mode: "replay", date: "2026-01-01", now: "2026-01-01T17:04:00Z", speed: 1, available_dates: [] }),
+              }
           : { ok: true, status: 200, json: async () => ({ type: "FeatureCollection", features: [] }) },
       ),
     );

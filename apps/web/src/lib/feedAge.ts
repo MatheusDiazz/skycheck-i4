@@ -40,12 +40,20 @@ export function formatUtcTime(iso: string): string {
 }
 
 export type FreshnessInput =
-  | { kind: "data"; feeds: FeedStatus[]; fetchedAtMs: number }
+  | {
+      kind: "data";
+      feeds: FeedStatus[];
+      /** Wall time when the freshness answer arrived (hung-refetch safety net). */
+      fetchedAtMs: number;
+      /** The data clock (replay time) at fetchedAtMs and its speed. Default: wall clock, 1x. */
+      clock?: { atFetchMs: number; speed: number };
+    }
   | { kind: "error" }; // 503, network error, or any failed request
 
 /**
- * Pure decision: one chip per feed. The age ticks locally from the moment the
- * data was fetched. Failed request, missing feed, ok=false, stale=true or an
+ * Pure decision: one chip per feed. The age is the data clock (replay time in
+ * replay mode) minus the feed's own last_success_at, never the server's age_s
+ * (which is wall-based and wrong under replay). "stale" is the server's flag. Failed request, missing feed, ok=false, stale=true or an
  * unknown age are all red.
  */
 export function buildChips(input: FreshnessInput, nowMs: number): FeedChip[] {
@@ -63,10 +71,16 @@ export function buildChips(input: FreshnessInput, nowMs: number): FeedChip[] {
     });
     if (input.kind === "error") return nodata("freshness unavailable");
     const s = input.feeds.find((f) => f.feed === feed);
-    if (!s || s.age_s === null) return nodata(s?.error ?? "no data reported");
-    const ageS = s.age_s + Math.max(0, (nowMs - input.fetchedAtMs) / 1000);
-    const dataTooOld = nowMs - input.fetchedAtMs > FRESHNESS_DATA_MAX_AGE_MS;
-    const bad = s.stale || !s.ok || ageS > maxAgeSeconds(feed) || dataTooOld;
+    const last = s?.last_success_at ? Date.parse(s.last_success_at) : NaN;
+    if (!s || Number.isNaN(last)) return nodata(s?.error ?? "no data reported");
+    const wallElapsed = Math.max(0, nowMs - input.fetchedAtMs);
+    const clock = input.clock ?? { atFetchMs: input.fetchedAtMs, speed: 1 };
+    const dataNow = clock.atFetchMs + wallElapsed * clock.speed;
+    const ageS = Math.max(0, (dataNow - last) / 1000);
+    const dataTooOld = wallElapsed > FRESHNESS_DATA_MAX_AGE_MS;
+    // Only traffic has a client-side limit (its server limit is fixed); other feeds
+    // follow the server's per-feed `stale` flag.
+    const bad = s.stale || !s.ok || (feed === "traffic" && ageS > maxAgeSeconds(feed)) || dataTooOld;
     return {
       feed,
       label,
