@@ -116,6 +116,16 @@ GAIRMET_SNAPSHOT_SPAN = Threshold(3, "h", TEAM)
 # PIREP query box is widened by it). Must be >= TS_RADIUS in miles in BOTH directions (tested).
 BBOX_MARGIN_DEG = Threshold(0.5, "deg", TEAM)
 
+# --- "Suggest alternative" search (core/alternatives.py; it only proposes, rule 6) ---
+ALT_SHIFT_STEP = Threshold(15, "min", SPEC)  # departure shifts in steps of 15 min ...
+ALT_SHIFT_MAX = Threshold(60, "min", SPEC)  # ... up to +-60 min
+ALT_SHIFTS_MIN: tuple[int, ...] = tuple(
+    range(int(ALT_SHIFT_STEP.value), int(ALT_SHIFT_MAX.value) + 1, int(ALT_SHIFT_STEP.value))
+)  # (15, 30, 45, 60)
+# No proposed departure earlier than now + this (time to brief, board and launch).
+ALT_MIN_LEAD = Threshold(10, "min", TEAM)
+ALT_MAX_OPTIONS = Threshold(2, "options", SPEC)  # "returns 1-2 options"
+
 # --- SIM schedule (docs/decisions/0005-sim-schedule.md). Demo sizing, not an FDOT number. ---
 SIM_FLIGHTS_PER_DAY = Threshold(32, "flights", TEAM)  # demo-friendly; plan p.39 gives the mix
 
