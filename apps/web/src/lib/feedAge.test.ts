@@ -1,10 +1,12 @@
 import type { FeedStatus } from "../api";
 import { anyRed, buildChips, FEED_ORDER, formatAge, formatLocalTime, formatUtcTime } from "./feedAge";
 
+/** Wall clock 0 is T0 on the data clock. */
+const T0 = Date.parse("2026-01-01T17:04:00Z");
 const status = (feed: FeedStatus["feed"], over: Partial<FeedStatus> = {}): FeedStatus => ({
   feed,
   ok: true,
-  last_success_at: "2026-01-01T17:00:00Z",
+  last_success_at: new Date(T0 - 240_000).toISOString(),
   age_s: 240,
   stale: false,
   error: null,
@@ -35,8 +37,10 @@ describe("time formatting", () => {
 describe("client-side age limits (hung refetch safety net)", () => {
   // traffic reported 300 s old by the server; local time adds to it
   const feeds300 = () =>
-    allFresh().map((f) => (f.feed === "traffic" ? { ...f, age_s: 300 } : f));
-  const at = (nowMs: number) => buildChips({ kind: "data", feeds: feeds300(), fetchedAtMs: 0 }, nowMs);
+    allFresh().map((f) =>
+      f.feed === "traffic" ? { ...f, age_s: 300, last_success_at: new Date(T0 - 300_000).toISOString() } : f,
+    );
+  const at = (nowMs: number) => buildChips({ kind: "data", feeds: feeds300(), fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, nowMs);
 
   it("traffic goes red once its local age passes 360 s, others stay ok", () => {
     const chips = at(61_000); // 300 s server age + 61 s = 361 s
@@ -49,15 +53,15 @@ describe("client-side age limits (hung refetch safety net)", () => {
   });
 
   it("other feeds go red past 15 min of local age", () => {
-    const feeds = allFresh().map((f) => ({ ...f, age_s: 880 }));
-    const chips = (now: number) => buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, now);
-    expect(chips(20_000).find((c) => c.feed === "metar")?.red).toBe(false); // 900 s
-    expect(chips(21_000).find((c) => c.feed === "metar")?.red).toBe(true); // 901 s
+    // The server's per-feed `stale` flag is authoritative; only the hung-refetch net applies.
+    const chips = (now: number) => buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, now);
+    expect(chips(120_000).find((c) => c.feed === "metar")?.red).toBe(false);
+    expect(chips(121_000).find((c) => c.feed === "metar")?.red).toBe(true);
   });
 
   it("everything is red when the data is older than 2x the refetch interval", () => {
-    const feeds = allFresh().map((f) => ({ ...f, age_s: 0 }));
-    const chips = (now: number) => buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, now);
+    const feeds = allFresh().map((f) => ({ ...f, age_s: 0, last_success_at: new Date(T0).toISOString() }));
+    const chips = (now: number) => buildChips({ kind: "data", feeds, fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, now);
     expect(anyRed(chips(120_000))).toBe(false);
     expect(chips(120_001).every((c) => c.red)).toBe(true);
   });
@@ -65,14 +69,14 @@ describe("client-side age limits (hung refetch safety net)", () => {
 
 describe("buildChips", () => {
   it("is green only for fresh, ok feeds", () => {
-    const chips = buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0 }, 0);
+    const chips = buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 0);
     expect(chips.every((c) => !c.red && c.state === "ok")).toBe(true);
     expect(chips[0]?.text).toBe("METAR 4 min old");
     expect(anyRed(chips)).toBe(false);
   });
 
   it("ticks the age locally since the fetch", () => {
-    const chips = buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0 }, 120_000);
+    const chips = buildChips({ kind: "data", feeds: allFresh(), fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 120_000);
     expect(chips[0]?.text).toBe("METAR 6 min old");
   });
 
@@ -85,7 +89,7 @@ describe("buildChips", () => {
 
   it("stale=true -> that chip red, the others unaffected, bar red", () => {
     const feeds = allFresh().map((f) => (f.feed === "traffic" ? { ...f, stale: true } : f));
-    const chips = buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, 0);
+    const chips = buildChips({ kind: "data", feeds, fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 0);
     expect(chips.filter((c) => c.red).map((c) => c.feed)).toEqual(["traffic"]);
     expect(chips.find((c) => c.feed === "traffic")?.text).toContain("stale");
     expect(anyRed(chips)).toBe(true);
@@ -93,15 +97,43 @@ describe("buildChips", () => {
 
   it("ok=false is red even if stale=false", () => {
     const feeds = allFresh().map((f) => (f.feed === "metar" ? { ...f, ok: false } : f));
-    expect(buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, 0)[0]?.red).toBe(true);
+    expect(buildChips({ kind: "data", feeds, fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 0)[0]?.red).toBe(true);
   });
 
   it("unknown age or a feed missing from the answer is red no data", () => {
     const feeds = allFresh()
       .filter((f) => f.feed !== "cwa")
       .map((f) => (f.feed === "taf" ? { ...f, age_s: null, last_success_at: null } : f));
-    const chips = buildChips({ kind: "data", feeds, fetchedAtMs: 0 }, 0);
+    const chips = buildChips({ kind: "data", feeds, fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 0);
     expect(chips.find((c) => c.feed === "cwa")).toMatchObject({ red: true, state: "nodata" });
     expect(chips.find((c) => c.feed === "taf")).toMatchObject({ red: true, state: "nodata" });
+  });
+
+  it("ignores the server age_s: a chip with an old time never reads <1 min", () => {
+    const feeds = allFresh().map((f) =>
+      f.feed === "gairmet"
+        ? { ...f, age_s: 10, stale: true, last_success_at: new Date(T0 - 3 * 3600_000).toISOString() }
+        : f,
+    );
+    const g = buildChips({ kind: "data", feeds, fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 0).find((c) => c.feed === "gairmet");
+    expect(g?.text).toBe("GAIRMET 3 h old (stale)");
+    expect(g?.red).toBe(true);
+  });
+
+  it("is not red for age alone when the server says stale=false", () => {
+    const feeds = allFresh().map((f) =>
+      f.feed === "gairmet" ? { ...f, last_success_at: new Date(T0 - 3 * 3600_000).toISOString() } : f,
+    );
+    const g = buildChips({ kind: "data", feeds, fetchedAtMs: 0, clock: { atFetchMs: T0, speed: 1 } }, 0).find((c) => c.feed === "gairmet");
+    expect(g?.red).toBe(false);
+  });
+
+  it("replay clock runs at replay speed between refetches; never-succeeded is no data", () => {
+    const feeds = allFresh().map((f) =>
+      f.feed === "cwa" ? { ...f, ok: false, last_success_at: null, age_s: null } : f,
+    );
+    const chips = buildChips({ kind: "data", feeds, fetchedAtMs: 1000, clock: { atFetchMs: T0, speed: 10 } }, 7000);
+    expect(chips[0]?.text).toBe("METAR 5 min old"); // 240 s + 6 s * 10
+    expect(chips.find((c) => c.feed === "cwa")).toMatchObject({ state: "nodata", red: true, text: "CWA no data" });
   });
 });

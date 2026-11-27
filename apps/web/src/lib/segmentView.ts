@@ -36,13 +36,6 @@ export function segmentView(id: string, cycle: CycleResult | undefined): Segment
   };
 }
 
-/** Badge for threshold sources that are not confirmed FAA/FDOT values. */
-export function sourceBadge(source: string): string | null {
-  if (/CONFIRM/i.test(source)) return "unconfirmed";
-  if (/TEAM DEMO SETTING/i.test(source)) return "demo setting";
-  return null;
-}
-
 export function borrowedLabel(stations: string[]): string {
   return `Borrows ${stations.join(", ")} — no station at SunTrax`;
 }

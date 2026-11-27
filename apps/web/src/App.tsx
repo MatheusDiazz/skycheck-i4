@@ -50,12 +50,16 @@ export function App() {
           <CorridorMap />
         </section>
         <aside className="side-pane" aria-label="Flights and decisions">
-          <FlightQueue flights={flights.data} error={flights.isError} lost={flights.lost} />
-          {selected && (
-            <FlightPanel detail={selected} lost={flights.lost}facts={cycle.data?.facts ?? []} onClose={() => select(null)} />
-          )}
-          <PirepPanel pireps={cycle.data?.pireps} />
-          <LogTabs />
+          <div className={`side-queue${selected ? " compact" : ""}`} data-testid="side-queue">
+            <FlightQueue flights={flights.data} error={flights.isError} lost={flights.lost} />
+          </div>
+          <div className="side-main" data-testid="side-main">
+            {selected && (
+              <FlightPanel detail={selected} lost={flights.lost} facts={cycle.data?.facts ?? []} onClose={() => select(null)} />
+            )}
+            <PirepPanel pireps={cycle.data?.pireps} />
+            <LogTabs />
+          </div>
         </aside>
       </main>
       )}

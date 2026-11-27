@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { BriefingView, Fact } from "../api";
+import { ThresholdSource } from "./ThresholdSource";
 import { useRaw } from "../hooks/useCycle";
 import { factMap, newestFactAge, tagLabel } from "../lib/decisionView";
 import { formatAge, formatLocalTime } from "../lib/feedAge";
@@ -13,7 +14,7 @@ function FactDetail({ fact, refIso }: { fact: Fact; refIso: string }) {
         {fact.sim && <span className="sim-tag">SIM</span>}
       </p>
       <p className="muted">
-        Source: {fact.source} · observed {formatLocalTime(fact.observed_at)} (
+        Source: <ThresholdSource source={fact.source} /> · observed {formatLocalTime(fact.observed_at)} (
         {formatAge((Date.parse(refIso) - Date.parse(fact.observed_at)) / 1000)})
       </p>
       {Object.keys(fact.values).length > 0 && (

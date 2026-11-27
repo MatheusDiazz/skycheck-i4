@@ -9,6 +9,7 @@ import {
   isConflict,
   postDecision,
 } from "../api/m4";
+import { SourcesInUse } from "./ThresholdSource";
 import { useRoster } from "../hooks/useM4";
 import { alternativeFor, HOLD_CODES, HOLD_LABELS, actionButtons, canSubmit, supervisorChoices } from "../lib/decisionView";
 import { useDecisionModal } from "../store/decisionModal";
@@ -27,11 +28,18 @@ export function noDecisionReason(view: BriefingView): string {
   return "the server allows no action right now";
 }
 
-function Modal({ title, onCancel, children }: { title: string; onCancel: () => void; children: React.ReactNode }) {
+function Modal({ title, sim, onCancel, children }: { title: string; sim: boolean; onCancel: () => void; children: React.ReactNode }) {
   return (
     <div className="modal-backdrop">
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} data-testid="decision-modal">
-        <h3>{title}</h3>
+        <h3>
+          {title}{" "}
+          {sim && (
+            <span className="sim-tag" data-testid="modal-sim-tag">
+              SIM
+            </span>
+          )}
+        </h3>
         {children}
         <button type="button" onClick={onCancel}>
           Cancel
@@ -138,6 +146,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
           <a href={reportUrl(flightId, lastDecisionId)} target="_blank" rel="noreferrer" data-testid="report-link-new">
             Download report (PDF)
           </a>
+          <SourcesInUse statuses={view?.snapshot.statuses} />
         </p>
       )}
       {chosen && (
@@ -188,6 +197,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
       </div>
       {action && (
         <Modal
+          sim={view?.snapshot.flight.sim ?? false}
           title={
             action === "approve"
               ? needsReason

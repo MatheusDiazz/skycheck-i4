@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CycleResult, Fact, SegmentStatus } from "../api";
 import { useRaw } from "../hooks/useCycle";
+import { ThresholdSource } from "./ThresholdSource";
 import { PirepItems } from "./PirepList";
 import { pirepsForSegment } from "../lib/pirepView";
 import { formatLocalTime } from "../lib/feedAge";
@@ -12,7 +13,6 @@ import {
   noForecast,
   rawRefsForHit,
   segmentView,
-  sourceBadge,
   stationAge,
 } from "../lib/segmentView";
 
@@ -36,7 +36,6 @@ export function HitList({ status, facts }: { status: SegmentStatus | null; facts
   return (
     <ul data-testid="hits">
       {status?.hits?.map((h, i) => {
-        const badge = sourceBadge(h.threshold_source);
         const refs = rawRefsForHit(h, facts);
         return (
           <li key={`${h.rule_id}-${i}`}>
@@ -46,8 +45,7 @@ export function HitList({ status, facts }: { status: SegmentStatus | null; facts
             {h.message}
             <div className="muted">
               observed {formatValue(h.observed)} · threshold {formatValue(h.threshold)} · source{" "}
-              {h.threshold_source}
-              {badge && <span className="badge">{badge}</span>}
+              <ThresholdSource source={h.threshold_source} />
             </div>
             {refs.map((r) => (
               <RawViewer key={r} refId={r} />
@@ -134,8 +132,7 @@ export function SegmentDetail({
                 {h.message}
                 {h.rule_id !== "TRAFFIC_COVERAGE_GAP" && h.rule_id !== "NO_DATA" && (
                   <div className="muted">
-                    alert zone source: {h.threshold_source}
-                    {h.threshold_source === "TEAM DEMO SETTING" && " (team demo setting, not an FAA standard)"}
+                    alert zone source: <ThresholdSource source={h.threshold_source} />
                   </div>
                 )}
               </li>
