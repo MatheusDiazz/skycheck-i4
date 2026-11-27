@@ -79,7 +79,11 @@ def test_only_green_at_plus_30() -> None:
     o = res.options[0]
     assert o.status == "green" and o.departure_at == T0 + timedelta(minutes=30)
     assert o.summary == "depart 18:30Z (+30 min) to TPA: every segment green"
-    assert o.fact_ids == [fact_ids.timing("SIM-102", t.segment_id) for t in o.timings]
+    assert o.fact_ids == [
+        fact_ids.alternative("SIM-102", o.departure_at, o.destination, t.segment_id)
+        for t in o.timings
+    ]
+    assert {f.id for f in res.facts} == set(o.fact_ids)  # every cited id resolves
     assert o.timings[0].enter_at == o.departure_at  # timings come from the evaluator
     assert res.note is None and res.searched == 8 and res.flight_id == "SIM-102"
 

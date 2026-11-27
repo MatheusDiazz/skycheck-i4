@@ -47,7 +47,13 @@ from skycheck.contracts import (
 from skycheck.cycle import reage, reage_result, select_horizon, summarize
 from skycheck.ingest.source import Source
 from skycheck.llm.gemini import LLMProvider, get_provider
-from skycheck.replay_control import available_dates, current_state, ping_worker, validate
+from skycheck.replay_control import (
+    available_dates,
+    current_state,
+    load_selection,
+    ping_worker,
+    validate,
+)
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 from skycheck.store.repo import Repository
 
@@ -257,12 +263,16 @@ def create_app(
             problem = validate(body, settings, available_dates(roots))
             if problem is not None:
                 raise HTTPException(problem[0], detail=problem[1])
+            changed = load_selection(store) != body
             try:
                 store.save_replay(body)
             except Exception as exc:  # not stored = not selected: never claim success
                 LOG.exception("replay selection not stored")
                 raise HTTPException(503, detail="replay selection could not be stored") from exc
-            (worker_ping or (lambda: ping_worker(settings)))()
+            if (
+                changed
+            ):  # an unchanged selection must not trigger another (live: credit-costing) cycle
+                (worker_ping or (lambda: ping_worker(settings)))()
             return current_state(settings, store, clock.now(), roots)
 
         layer_cache: dict[str, dict[str, Any]] = {}
