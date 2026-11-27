@@ -141,6 +141,25 @@ class Flight(Contract):
     state: Literal["scheduled", "approved", "held", "airborne", "landed"]
 
 
+class FlightDetail(Contract):
+    """A SIM flight with the segment statuses evaluated AT ITS OWN ETAs (M3), not "now"."""
+
+    flight: Flight
+    statuses_at_eta: list[SegmentStatus] = Field(
+        description="One per timing, in flight order; valid_at = that segment's enter_at"
+    )
+
+    @model_validator(mode="after")
+    def _status_is_worst_at_eta(self) -> FlightDetail:
+        ids = [t.segment_id for t in self.flight.timings]
+        if [s.segment_id for s in self.statuses_at_eta] != ids:
+            raise ValueError("statuses_at_eta must match the flight's timings, in order")
+        expected = worst(*(s.color for s in self.statuses_at_eta)) if ids else "red"
+        if self.flight.status != expected:
+            raise ValueError(f"flight status {self.flight.status} != worst at ETAs ({expected})")
+        return self
+
+
 # ---------------------------------------------------------------- traffic
 class TrackPoint(Contract):
     lat: float
@@ -354,6 +373,9 @@ class CycleResult(Contract):
     hazards: list[HazardArea] = Field(default_factory=list)
     raw: list[RawRecordOut] = Field(
         default_factory=list, description="Raw records referenced by facts (raw_ref)"
+    )
+    flights: list[FlightDetail] = Field(
+        default_factory=list, description="SIM flights of the replay/live day (M3)"
     )
 
 

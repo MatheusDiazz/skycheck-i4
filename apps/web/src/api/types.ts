@@ -208,6 +208,11 @@ export interface components {
             /** Feeds */
             feeds: components["schemas"]["FeedStatus"][];
             /**
+             * Flights
+             * @description SIM flights of the replay/live day (M3)
+             */
+            flights?: components["schemas"]["FlightDetail"][];
+            /**
              * Generated At
              * Format: date-time
              */
@@ -473,6 +478,18 @@ export interface components {
             status: "green" | "yellow" | "red";
             /** Timings */
             timings: components["schemas"]["FlightSegmentTiming"][];
+        };
+        /**
+         * FlightDetail
+         * @description A SIM flight with the segment statuses evaluated AT ITS OWN ETAs (M3), not "now".
+         */
+        FlightDetail: {
+            flight: components["schemas"]["Flight"];
+            /**
+             * Statuses At Eta
+             * @description One per timing, in flight order; valid_at = that segment's enter_at
+             */
+            statuses_at_eta: components["schemas"]["SegmentStatus"][];
         };
         /** FlightSegmentTiming */
         FlightSegmentTiming: {

@@ -232,6 +232,14 @@
             "title": "Feeds",
             "type": "array"
           },
+          "flights": {
+            "description": "SIM flights of the replay/live day (M3)",
+            "items": {
+              "$ref": "#/components/schemas/FlightDetail"
+            },
+            "title": "Flights",
+            "type": "array"
+          },
           "generated_at": {
             "format": "date-time",
             "title": "Generated At",
@@ -750,15 +758,15 @@
         "properties": {
           "cruise_alt_ft": {
             "description": "FDOT plan p.3",
-            "maximum": 3000,
-            "minimum": 1000,
+            "maximum": 3000.0,
+            "minimum": 1000.0,
             "title": "Cruise Alt Ft",
             "type": "integer"
           },
           "cruise_mph": {
             "description": "FDOT plan p.3",
-            "maximum": 200,
-            "minimum": 120,
+            "maximum": 200.0,
+            "minimum": 120.0,
             "title": "Cruise Mph",
             "type": "number"
           },
@@ -823,6 +831,29 @@
           "state"
         ],
         "title": "Flight",
+        "type": "object"
+      },
+      "FlightDetail": {
+        "additionalProperties": false,
+        "description": "A SIM flight with the segment statuses evaluated AT ITS OWN ETAs (M3), not \"now\".",
+        "properties": {
+          "flight": {
+            "$ref": "#/components/schemas/Flight"
+          },
+          "statuses_at_eta": {
+            "description": "One per timing, in flight order; valid_at = that segment's enter_at",
+            "items": {
+              "$ref": "#/components/schemas/SegmentStatus"
+            },
+            "title": "Statuses At Eta",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flight",
+          "statuses_at_eta"
+        ],
+        "title": "FlightDetail",
         "type": "object"
       },
       "FlightSegmentTiming": {
