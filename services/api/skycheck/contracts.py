@@ -132,7 +132,9 @@ class FlightSegmentTiming(Contract):
 class Flight(Contract):
     id: str = Field(description='"SIM-102"')
     sim: Literal[True] = True
-    route_id: str = Field(description='"ORL-TPA"')
+    route_id: str = Field(description='"ORL-TPA" (canonical; flown either way)')
+    origin: str = Field(description='Route end the flight departs from, e.g. "TPA"')
+    destination: str = Field(description='Route end it flies to, e.g. "ORL"')
     departure_at: datetime
     cruise_mph: float = Field(ge=120, le=200, description="FDOT plan p.3")
     cruise_alt_ft: int = Field(ge=1000, le=3000, description="FDOT plan p.3")
@@ -147,6 +149,10 @@ class FlightDetail(Contract):
     flight: Flight
     statuses_at_eta: list[SegmentStatus] = Field(
         description="One per timing, in flight order; valid_at = that segment's enter_at"
+    )
+    facts: list[Fact] = Field(
+        default_factory=list,
+        description="Facts cited by statuses_at_eta hits (raw links resolve from here)",
     )
 
     @model_validator(mode="after")
@@ -255,13 +261,19 @@ class DecisionSnapshot(Contract):
     briefing: Briefing | None
 
 
+HoldReasonCode = Literal[
+    "weather_at_eta", "no_data", "traffic", "aircraft_or_crew", "vertiport", "other"
+]
+Role = Literal["dispatcher", "supervisor"]
+
+
 class DecisionRequest(Contract):
     """Client input. Identity comes from the demo name+role picker (no real auth, AGENTS.md
     §9): the server re-derives the color, rejects stale snapshots (409) and checks roles."""
 
     action: Literal["approve", "hold", "override_approve"]
     reason: str | None = None
-    hold_reason_code: str | None = None
+    hold_reason_code: HoldReasonCode | None = None
     user: str = Field(min_length=1)
     role: Literal["dispatcher", "supervisor"]
     confirmed_by: str | None = None
@@ -283,6 +295,29 @@ class DecisionRequest(Contract):
             if self.confirmed_by.strip().casefold() == self.user.strip().casefold():
                 raise ValueError("supervisor must be a different person (safety rule 6)")
         return self
+
+
+class RosterUser(Contract):
+    """Server-side demo roster (no real auth, AGENTS.md §9). Supervisors confirm overrides."""
+
+    name: str
+    role: Role
+
+
+class BriefingView(Contract):
+    """What the flight panel shows, plus the hash the UI echoes back when deciding."""
+
+    snapshot: DecisionSnapshot
+    snapshot_sha256: str = Field(pattern=SHA256_HEX, description="sha256_of(snapshot)")
+    allowed_actions: list[Literal["approve", "hold", "override_approve"]] = Field(
+        description="Code-decided by the current color (red -> hold or override only)"
+    )
+    approve_needs_reason: bool = Field(description="True on yellow (typed reason required)")
+
+
+class SeenRequest(Contract):
+    user: str = Field(min_length=1)
+    role: Role
 
 
 class Decision(Contract):

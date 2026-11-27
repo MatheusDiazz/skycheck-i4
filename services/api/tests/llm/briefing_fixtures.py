@@ -206,6 +206,8 @@ def flight(status: str = "red") -> Flight:
     return Flight(
         id="SIM-102",
         route_id="TPA-STX",
+        origin="TPA",
+        destination="STX",
         departure_at=dep,
         cruise_mph=150,
         cruise_alt_ft=1500,

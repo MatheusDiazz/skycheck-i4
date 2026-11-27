@@ -231,6 +231,28 @@ export interface components {
             text: string;
         };
         /**
+         * BriefingView
+         * @description What the flight panel shows, plus the hash the UI echoes back when deciding.
+         */
+        BriefingView: {
+            /**
+             * Allowed Actions
+             * @description Code-decided by the current color (red -> hold or override only)
+             */
+            allowed_actions: ("approve" | "hold" | "override_approve")[];
+            /**
+             * Approve Needs Reason
+             * @description True on yellow (typed reason required)
+             */
+            approve_needs_reason: boolean;
+            snapshot: components["schemas"]["DecisionSnapshot"];
+            /**
+             * Snapshot Sha256
+             * @description sha256_of(snapshot)
+             */
+            snapshot_sha256: string;
+        };
+        /**
          * CycleResult
          * @description What one worker cycle produced; the public API only ever serves this.
          */
@@ -365,7 +387,7 @@ export interface components {
              * Hold Reason Code
              * @default null
              */
-            hold_reason_code: string | null;
+            hold_reason_code: ("weather_at_eta" | "no_data" | "traffic" | "aircraft_or_crew" | "vertiport" | "other") | null;
             /**
              * Reason
              * @default null
@@ -487,13 +509,23 @@ export interface components {
              */
             departure_at: string;
             /**
+             * Destination
+             * @description Route end it flies to, e.g. "ORL"
+             */
+            destination: string;
+            /**
              * Id
              * @description "SIM-102"
              */
             id: string;
             /**
+             * Origin
+             * @description Route end the flight departs from, e.g. "TPA"
+             */
+            origin: string;
+            /**
              * Route Id
-             * @description "ORL-TPA"
+             * @description "ORL-TPA" (canonical; flown either way)
              */
             route_id: string;
             /**
@@ -521,6 +553,11 @@ export interface components {
          * @description A SIM flight with the segment statuses evaluated AT ITS OWN ETAs (M3), not "now".
          */
         FlightDetail: {
+            /**
+             * Facts
+             * @description Facts cited by statuses_at_eta hits (raw links resolve from here)
+             */
+            facts?: components["schemas"]["Fact"][];
             flight: components["schemas"]["Flight"];
             /**
              * Statuses At Eta
@@ -682,6 +719,19 @@ export interface components {
              */
             sim: boolean;
         };
+        /**
+         * RosterUser
+         * @description Server-side demo roster (no real auth, AGENTS.md §9). Supervisors confirm overrides.
+         */
+        RosterUser: {
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "dispatcher" | "supervisor";
+        };
         /** RuleHit */
         RuleHit: {
             /**
@@ -710,6 +760,16 @@ export interface components {
              * @description From core/thresholds.py, shown in the UI
              */
             threshold_source: string;
+        };
+        /** SeenRequest */
+        SeenRequest: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "dispatcher" | "supervisor";
+            /** User */
+            user: string;
         };
         /** SegmentInfo */
         SegmentInfo: {

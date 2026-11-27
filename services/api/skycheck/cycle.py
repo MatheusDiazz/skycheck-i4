@@ -344,9 +344,13 @@ def flight_state(
 def _flight_detail(
     planned: PlannedFlight, statuses: list[SegmentStatus], now: datetime
 ) -> FlightDetail:
+    first, last = planned.route_id.split("-", 1)
+    origin, destination = (last, first) if planned.reverse else (first, last)
     flight = Flight(
         id=planned.id,
         route_id=planned.route_id,
+        origin=origin,
+        destination=destination,
         departure_at=planned.departure_at,
         cruise_mph=planned.cruise_mph,
         cruise_alt_ft=planned.cruise_alt_ft,
@@ -513,7 +517,7 @@ def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
                 PlannedFlight(
                     id=d.flight.id,
                     route_id=d.flight.route_id,
-                    reverse=False,
+                    reverse=d.flight.origin != d.flight.route_id.split("-", 1)[0],
                     departure_at=d.flight.departure_at,
                     cruise_mph=d.flight.cruise_mph,
                     cruise_alt_ft=d.flight.cruise_alt_ft,

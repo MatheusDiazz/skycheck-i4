@@ -209,6 +209,47 @@
         "title": "BriefingSentence",
         "type": "object"
       },
+      "BriefingView": {
+        "additionalProperties": false,
+        "description": "What the flight panel shows, plus the hash the UI echoes back when deciding.",
+        "properties": {
+          "allowed_actions": {
+            "description": "Code-decided by the current color (red -> hold or override only)",
+            "items": {
+              "enum": [
+                "approve",
+                "hold",
+                "override_approve"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approve_needs_reason": {
+            "description": "True on yellow (typed reason required)",
+            "title": "Approve Needs Reason",
+            "type": "boolean"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/DecisionSnapshot"
+          },
+          "snapshot_sha256": {
+            "description": "sha256_of(snapshot)",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot",
+          "snapshot_sha256",
+          "allowed_actions",
+          "approve_needs_reason"
+        ],
+        "title": "BriefingView",
+        "type": "object"
+      },
       "CycleResult": {
         "additionalProperties": false,
         "description": "What one worker cycle produced; the public API only ever serves this.",
@@ -497,6 +538,14 @@
           "hold_reason_code": {
             "anyOf": [
               {
+                "enum": [
+                  "weather_at_eta",
+                  "no_data",
+                  "traffic",
+                  "aircraft_or_crew",
+                  "vertiport",
+                  "other"
+                ],
                 "type": "string"
               },
               {
@@ -775,13 +824,23 @@
             "title": "Departure At",
             "type": "string"
           },
+          "destination": {
+            "description": "Route end it flies to, e.g. \"ORL\"",
+            "title": "Destination",
+            "type": "string"
+          },
           "id": {
             "description": "\"SIM-102\"",
             "title": "Id",
             "type": "string"
           },
+          "origin": {
+            "description": "Route end the flight departs from, e.g. \"TPA\"",
+            "title": "Origin",
+            "type": "string"
+          },
           "route_id": {
-            "description": "\"ORL-TPA\"",
+            "description": "\"ORL-TPA\" (canonical; flown either way)",
             "title": "Route Id",
             "type": "string"
           },
@@ -823,6 +882,8 @@
         "required": [
           "id",
           "route_id",
+          "origin",
+          "destination",
           "departure_at",
           "cruise_mph",
           "cruise_alt_ft",
@@ -837,6 +898,14 @@
         "additionalProperties": false,
         "description": "A SIM flight with the segment statuses evaluated AT ITS OWN ETAs (M3), not \"now\".",
         "properties": {
+          "facts": {
+            "description": "Facts cited by statuses_at_eta hits (raw links resolve from here)",
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
           "flight": {
             "$ref": "#/components/schemas/Flight"
           },
@@ -1205,6 +1274,30 @@
         "title": "RawRecordOut",
         "type": "object"
       },
+      "RosterUser": {
+        "additionalProperties": false,
+        "description": "Server-side demo roster (no real auth, AGENTS.md \u00a79). Supervisors confirm overrides.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "dispatcher",
+              "supervisor"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
+        ],
+        "title": "RosterUser",
+        "type": "object"
+      },
       "RuleHit": {
         "additionalProperties": false,
         "properties": {
@@ -1289,6 +1382,30 @@
           "threshold_source"
         ],
         "title": "RuleHit",
+        "type": "object"
+      },
+      "SeenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "dispatcher",
+              "supervisor"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user": {
+            "minLength": 1,
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "role"
+        ],
+        "title": "SeenRequest",
         "type": "object"
       },
       "SegmentInfo": {

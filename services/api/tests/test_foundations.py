@@ -74,6 +74,8 @@ def test_flight_contract_enforces_fdot_envelope() -> None:
         contracts.Flight(
             id="SIM-1",
             route_id="ORL-TPA",
+            origin="ORL",
+            destination="TPA",
             departure_at=T0,
             cruise_mph=250,
             cruise_alt_ft=2000,
