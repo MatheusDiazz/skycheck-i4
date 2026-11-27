@@ -188,6 +188,13 @@ infra/deploy.sh        # build image → skycheck-api (public) + skycheck-worker
 
 ## Testing and accuracy
 
+The offline briefing checker regression suite runs from the repository root with
+`uv run --project services/api python -m evals.run briefing`. Its dated report in
+`evals/results/briefing.json` includes unsafe-output recall, precision/F1, false
+acceptance, valid acceptance and confidence intervals. These are synthetic
+checker tests, not live Gemini or weather-model accuracy. Details and metric
+definitions are in [`evals/briefing_README.md`](evals/briefing_README.md).
+
 The headline metric is the **missed-danger rate**: how often SkyCheck said green when the weather or traffic was actually unsafe.
 
 | Part | Test set | Pass mark (team target) |

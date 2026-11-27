@@ -75,7 +75,7 @@ pnpm test && pnpm lint && pnpm typecheck
 pnpm gen:api                       # regenerate src/api/types.ts from the API's OpenAPI
 
 # evals (from repo root)
-uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
+uv run --project services/api python -m evals.run all  # offline briefing checker; evals/results/*.json
 
 # history + demo day (models lane)
 uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
