@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CycleResult, Fact, SegmentStatus } from "../api";
 import { useRaw } from "../hooks/useCycle";
+import { PirepItems } from "./PirepList";
+import { pirepsForSegment } from "../lib/pirepView";
 import { formatLocalTime } from "../lib/feedAge";
 import { predictionText } from "../lib/horizon";
 import {
@@ -79,6 +81,8 @@ export function SegmentDetail({
 
   const v = segmentView(segmentId, cycle);
   const facts = cycle?.facts ?? [];
+  const trafficHits = (v.status?.hits ?? []).filter((h) => h.rule_id.startsWith("TRAFFIC_"));
+  const segPireps = pirepsForSegment(cycle?.pireps, segmentId);
   const stationIds = v.status?.stations ?? v.info?.stations ?? [];
   const missing = v.status?.missing_stations ?? [];
   const borrowed = v.status?.borrowed_station ?? v.info?.borrowed_station ?? false;
@@ -117,6 +121,28 @@ export function SegmentDetail({
 
       <h3>Rules that fired</h3>
       <HitList status={v.status} facts={facts} />
+
+      {trafficHits.length > 0 && (
+        <div data-testid="traffic-hits">
+          <h3>Traffic</h3>
+          <ul>
+            {trafficHits.map((h, i) => (
+              <li key={i}>
+                <span className={`color-chip color-${h.color}`}>
+                  {COLOR_ICON[h.color]} {h.rule_id}
+                </span>{" "}
+                {h.message}
+                <div className="muted">
+                  alert zone {h.threshold_source}: team demo setting, not an FAA standard (1 mi lateral, ±500 ft)
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <h3>PIREPs</h3>
+      <PirepItems pireps={segPireps} />
 
       {v.status && (
         <p className="muted" data-testid={noForecast(v.status) ? "no-forecast" : "prediction"}>

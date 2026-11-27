@@ -41,6 +41,16 @@ html, body, #root { height: 100%; margin: 0; }
 .link { background: none; border: 0; color: #0b5cad; text-decoration: underline; cursor: pointer; padding: 0; font-size: 12px; }
 .seg-detail pre { white-space: pre-wrap; word-break: break-all; background: #f3f3f3; padding: 4px; font-size: 11px; }
 .footer { padding: 4px 16px; font-size: 12px; border-top: 1px solid #ccc; color: #444; }
+.layer-panel { position: absolute; left: 8px; top: 8px; background: #fffffff0; border: 1px solid #999; border-radius: 4px; padding: 6px 10px; font-size: 12px; z-index: 6; max-width: 260px; max-height: 55%; overflow: auto; }
+.layer-panel label { display: block; }
+.layer-panel .notice { background: #fff3cd; border: 1px solid #b8860b; padding: 2px 4px; margin-top: 4px; }
+.traffic-list { padding-left: 14px; margin: 4px 0 0; }
+.traffic-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9; background: #fff; border: 2px solid #b30000; border-radius: 4px; padding: 6px 10px; font-size: 13px; max-width: 420px; }
+.pirep-chip { border-radius: 3px; padding: 0 5px; font-size: 12px; border: 1px solid #666; }
+.chip-yellow { background: #ffd54a; }
+.chip-red { background: #b30000; color: #fff; }
+.chip-neutral { background: #e8e8e8; }
+.pirep-panel { margin-top: 8px; font-size: 13px; }
 .sim-tag { display: inline-block; padding: 0 5px; border: 1px solid #333; background: #222; color: #fff; border-radius: 3px; font-size: 11px; font-weight: 700; }
 .flight-queue h2, .flight-panel h2 { font-size: 15px; margin: 4px 0; }
 .flight-queue ul { list-style: none; margin: 0; padding: 0; }

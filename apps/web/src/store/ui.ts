@@ -1,5 +1,23 @@
 import { create } from "zustand";
 
+export type LayerKey = "storm" | "traffic" | "airspace" | "troutes" | "entry_exit" | "corridor";
+export const LAYER_LABELS: Record<LayerKey, string> = {
+  storm: "Storm cells",
+  traffic: "Traffic",
+  airspace: "Controlled airspace",
+  troutes: "T-routes",
+  entry_exit: "Entry/exit points",
+  corridor: "Corridor",
+};
+export const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
+  storm: true,
+  traffic: false,
+  airspace: false,
+  troutes: false,
+  entry_exit: true,
+  corridor: true,
+};
+
 interface UiState {
   horizonMin: number;
   setHorizon: (m: number) => void;
@@ -7,6 +25,8 @@ interface UiState {
   selectSegment: (id: string | null) => void;
   selectedFlight: string | null;
   selectFlight: (id: string | null) => void;
+  layers: Record<LayerKey, boolean>;
+  toggleLayer: (k: LayerKey) => void;
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -16,4 +36,6 @@ export const useUi = create<UiState>((set) => ({
   selectSegment: (id) => set({ selectedSegment: id }),
   selectedFlight: null,
   selectFlight: (id) => set({ selectedFlight: id }),
+  layers: DEFAULT_LAYERS,
+  toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
 }));
