@@ -44,6 +44,7 @@ from skycheck.core.thresholds import (
 from skycheck.llm.facts import hhmmz
 from skycheck.llm.gemini import LLMProvider, ResponseCache
 from skycheck.llm.pirep_reader import (
+    KNOWN_IDENTS,
     ReaderResult,
     in_pirep_area,
     injection_heuristic,
@@ -58,7 +59,9 @@ APPLY_HAZARDS: frozenset[str] = frozenset(
     {"turbulence", "icing", "wind_shear", "thunderstorm", "low_visibility", "low_ceiling"}
 )
 #: No intensity scale in PIREPs for these: any validated report of them counts.
-ANY_SEVERITY_HAZARDS: frozenset[str] = frozenset({"thunderstorm", "wind_shear"})
+ANY_SEVERITY_HAZARDS: frozenset[str] = frozenset(
+    {"thunderstorm", "wind_shear", "low_visibility", "low_ceiling"}
+)  # ADR 0012: PIREPs give these no intensity, so any validated report counts
 _HAZARD_TEXT = {
     "turbulence": "turbulence",
     "icing": "icing",
@@ -184,11 +187,31 @@ def build_pirep_fact(
     ext: PirepExtraction,
     distances: Mapping[str, float],
     valid_at: datetime,
+    *,
+    point: tuple[float, float] | None = None,
+    ident_coords: Mapping[str, tuple[float, float]] | None = None,
 ) -> Fact:
-    """The PIREP fact, from validated fields only (never ``p.raw_text``)."""
+    """The PIREP fact, from validated fields only (never ``p.raw_text``).
+
+    The extraction's ident is quoted only when it is a corridor ident or in
+    ``ident_coords`` (a known place); otherwise the position is described in code as the
+    distance from the nearest corridor waypoint."""
     when = hhmmz(p.observed_at)
     age = max(0, int((valid_at - p.observed_at).total_seconds() // 60))
-    where = f" near {ext.location_ident}" if ext.location_ident else ""
+    coords = ident_coords or {}
+    ident = ext.location_ident
+    trusted = ident is not None and (ident in KNOWN_IDENTS or ident in coords)
+    where = f" near {ident}" if trusted else ""
+    extra: dict[str, float | str] = {}
+    if not trusted and point is not None:
+        wps = {k: v for k, v in coords.items() if len(k) == 3}
+        if wps:
+            wp, d = min(
+                ((k, geo.haversine_mi(point[0], point[1], v[0], v[1])) for k, v in wps.items()),
+                key=lambda kv: (kv[1], kv[0]),
+            )
+            where = f", {_mi(d)} mi from {wp}"
+            extra[f"distance_from_{wp}_mi"] = _mi(d)
     segs = sorted(distances)
     near = ", ".join(f"{_mi(distances[s])} mi from {s}" for s in segs)
     values: dict[str, float | str] = {
@@ -199,8 +222,9 @@ def build_pirep_fact(
     }
     if ext.altitude_ft is not None:
         values["altitude_ft"] = ext.altitude_ft
-    if ext.location_ident:
-        values["location"] = ext.location_ident
+    if trusted and ident:
+        values["location"] = ident
+    values.update(extra)
     for s in segs:
         values[f"distance_{s.replace('-', '_')}_mi"] = _mi(distances[s])
     return Fact(
@@ -262,8 +286,8 @@ def _assess_one(
     valid_at: datetime,
     reader: Reader,
     ident_coords: Mapping[str, tuple[float, float]],
-) -> tuple[PirepView, dict[str, float]]:
-    """(view, {segment_id: distance}) -- distances only when the report is applied."""
+) -> tuple[PirepView, dict[str, float], tuple[float, float] | None]:
+    """(view, {segment_id: distance}, point) -- distances only when the report applies."""
     heur = injection_heuristic(p.raw_text)
     age = valid_at - p.observed_at
     pre: str | None = None
@@ -279,31 +303,37 @@ def _assess_one(
             pre = f"{_mi(nearest)} mi from the nearest segment (limit {int(radius)} mi)"
     if pre is not None:  # not relevant: no model call; still flagged if it looks injected
         if heur:
-            return _view(p, "flagged", f"{_flagged(heur)}; also {pre}"), {}
-        return _view(p, "ignored", pre), {}
+            return _view(p, "flagged", f"{_flagged(heur)}; also {pre}"), {}, None
+        return _view(p, "ignored", pre), {}, None
 
     try:
         rr = reader(p.raw_text)
     except Exception as e:  # noqa: BLE001 - a reader crash drops the report, never applies it
         rr = ReaderResult(None, "dropped", f"reader error ({type(e).__name__})", tuple(heur))
-    if heur or rr.status == "flagged":
-        reason = rr.reason if rr.status == "flagged" else _flagged(heur)
+    model_flag = rr.extraction is not None and rr.extraction.injection_suspected
+    if heur or rr.status == "flagged" or model_flag:  # defence in depth: any flag
+        if rr.status == "flagged":
+            reason = rr.reason
+        elif heur:
+            reason = _flagged(heur)
+        else:
+            reason = "injection suspected (reader model flagged it); never applied"
         ext = rr.extraction
         if ext is not None and not ext.injection_suspected:
             ext = ext.model_copy(update={"injection_suspected": True})
-        return _view(p, "flagged", reason, ext), {}
+        return _view(p, "flagged", reason, ext), {}, None
     if rr.status != "ok" or rr.extraction is None:
-        return _view(p, "dropped", rr.reason), {}
+        return _view(p, "dropped", rr.reason), {}, None
     ext = rr.extraction
 
     pt = feed_pt or _valid_point(ext.lat, ext.lon)
     if pt is None and ext.location_ident:
         pt = ident_coords.get(ext.location_ident)
     if pt is None:
-        return _view(p, "ignored", "location unknown (no position in the area)", ext), {}
+        return _view(p, "ignored", "location unknown (no position in the area)", ext), {}, None
     if not _counts(ext):
         what = "no hazard" if ext.hazard == "none" else f"{ext.severity} {ext.hazard}"
-        return _view(p, "ignored", f"{what}: below the moderate-or-worse rule", ext), {}
+        return _view(p, "ignored", f"{what}: below the moderate-or-worse rule", ext), {}, None
     if ext.altitude_ft is not None and ext.altitude_ft > PIREP_MAX_ALT.value:
         return (
             _view(
@@ -313,6 +343,7 @@ def _assess_one(
                 ext,
             ),
             {},
+            None,
         )
     dists = _distances(pt, segments)
     near = {s: d for s, d in dists.items() if d <= radius}
@@ -322,10 +353,11 @@ def _assess_one(
         return (
             _view(p, "ignored", f"{txt} from the nearest segment (limit {int(radius)} mi)", ext),
             {},
+            None,
         )
     segs = sorted(near)
     reason = f"{_hazard_phrase(ext)} {_alt_text(ext.altitude_ft)} within {int(radius)} mi"
-    return _view(p, "applied", reason + f" of {', '.join(segs)}", ext, segs), near
+    return _view(p, "applied", reason + f" of {', '.join(segs)}", ext, segs), near, pt
 
 
 def assess_pireps_with_facts(
@@ -352,13 +384,16 @@ def assess_pireps_with_facts(
             continue
         seen.add(p.id)
         try:
-            view, near = _assess_one(p, segments, valid_at, reader, coords)
+            view, near, pt = _assess_one(p, segments, valid_at, reader, coords)
         except Exception as e:  # noqa: BLE001 - one bad report never breaks the others
             log.warning("pireps.assess_error id=%s type=%s", p.id, type(e).__name__)
-            view, near = _view(p, "dropped", f"assessment error ({type(e).__name__})"), {}
+            view = _view(p, "dropped", f"assessment error ({type(e).__name__})")
+            near, pt = {}, None
         views.append(view)
         if view.status == "applied" and view.extraction is not None and near:
-            facts.append(build_pirep_fact(p, view.extraction, near, valid_at))
+            facts.append(
+                build_pirep_fact(p, view.extraction, near, valid_at, point=pt, ident_coords=coords)
+            )
             for sid in sorted(near):
                 hits.setdefault(sid, []).append(_hit(p, view.extraction, sid, near[sid]))
     log.info(

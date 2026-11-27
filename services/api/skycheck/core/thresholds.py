@@ -141,6 +141,9 @@ PIREP_MAX_ALT = Threshold(5000, "ft", TEAM)
 # Longest raw PIREP the reader accepts (real IEM summer-2025 PIREPs are under 300 chars).
 PIREP_MAX_CHARS = Threshold(600, "chars", TEAM)
 
+# --- Q&A what-if (M9): scenarios further than this from now are not computed ---
+QA_WHATIF_MAX_SHIFT = Threshold(360, "min", TEAM)  # +-6 h around now
+
 # --- SIM schedule (docs/decisions/0005-sim-schedule.md). Demo sizing, not an FDOT number. ---
 SIM_FLIGHTS_PER_DAY = Threshold(32, "flights", TEAM)  # demo-friendly; plan p.39 gives the mix
 

@@ -631,7 +631,13 @@ def _color_contradictions(
     return reasons
 
 
-_HYPOTHETICAL = re.compile(r"\b(?:would|if|what-if|what if|hypothetical(?:ly)?)\b", re.IGNORECASE)
+_WOULD = re.compile(r"\bwould\b", re.IGNORECASE)
+# A color stated as a hypothetical: "would be GREEN", "would turn yellow", "would stay red".
+_HYPO_COLOR = re.compile(
+    r"\bwould\s+(?:be|turn|stay|remain|become|go)\s+(?:\w+\s+)?"
+    r"(?P<color>green|yellow|amber|red)\b",
+    re.IGNORECASE,
+)
 
 
 def _norm_colors(colors: Mapping[str, Color] | None) -> dict[str, Color]:
@@ -742,9 +748,10 @@ def check_briefing(
 
     Q&A what-if: when ``scenario_flight_color`` is given, a sentence that cites any fact
     whose id starts with ``scenario_prefix`` (``F-WHATIF-``) is checked against the
-    code-computed *scenario* colors instead of the current ones, and must be worded as a
-    hypothetical ("would", "if"), so it can never read as the current state. Every other
-    sentence is checked against the current colors as usual.
+    code-computed *scenario* colors instead of the current ones. It must cite only what-if
+    facts, contain "would", and state every color inside a hypothetical construction
+    ("would be GREEN"); forbidden and decision wording is checked against the worse of the
+    current and scenario colors. Every other sentence is checked against the current colors.
     """
     seg_colors = _norm_colors(segment_colors)
     sc_colors = _norm_colors(scenario_segment_colors)
@@ -814,12 +821,24 @@ def check_briefing(
 
         # 5. wording vs. code-decided color (current, or the code-computed what-if)
         fc, segc = flight_color, seg_colors
-        if scenario_flight_color is not None and any(x.startswith(scenario_prefix) for x in ids):
-            fc, segc = scenario_flight_color, sc_colors
-            if not _HYPOTHETICAL.search(text):
-                reasons.append(f"{tag}: cites a what-if fact but is not worded as one")
         mentioned = _mentioned_segments(text)
         ctx = worst(fc, *(segc[x] for x in mentioned if x in segc))
+        if scenario_flight_color is not None and any(x.startswith(scenario_prefix) for x in ids):
+            # A what-if sentence: only what-if facts, only hypothetical color statements,
+            # colors checked against the scenario, wording against the worse of both.
+            fc, segc = scenario_flight_color, sc_colors
+            if any(not x.startswith(scenario_prefix) for x in ids):
+                reasons.append(f"{tag}: mixes what-if and current facts in one sentence")
+            if not _WOULD.search(text):
+                reasons.append(f"{tag}: cites a what-if fact but is not worded as one")
+            hypo = {m.start("color") for m in _HYPO_COLOR.finditer(text)}
+            for m in _COLOR_WORD.finditer(text):
+                if m.start() not in hypo:
+                    reasons.append(
+                        f"{tag}: color {m.group(1)!r} in a what-if sentence is not stated as "
+                        'a hypothetical ("would be ...")'
+                    )
+            ctx = worst(ctx, fc, *(segc[x] for x in mentioned if x in segc))
         if ctx in ("yellow", "red") and (m2 := _YELLOW_FORBIDDEN.search(text)):
             reasons.append(f"{tag}: {m2.group(0)!r} contradicts code-decided {ctx}")
         if ctx == "red" and (m2 := _RED_FORBIDDEN.search(text)):
