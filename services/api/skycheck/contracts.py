@@ -481,3 +481,100 @@ class Health(Contract):
     source: Literal["live", "replay"]
     now: datetime
     prototype_notice: str
+
+
+# --- M9: Accuracy tab, Replay, Suggest alternative, Ask a question ---------------------
+
+
+class AccuracyMetric(Contract):
+    name: str = Field(description='e.g. "missed_danger_rate"; the UI lists it first')
+    label: str = Field(description='Plain words: "Missed danger (said OK, was below limits)"')
+    value: float | None
+    unit: Literal["ratio", "pct", "mi", "ft", "s", "count"]
+    better: Literal["lower", "higher"]
+    target: float | None = None
+    baseline: float | None = None
+    baseline_label: str | None = None
+    met: bool | None = None
+
+
+class AccuracyEval(Contract):
+    id: str = Field(
+        description='"weather", "traffic_model", "traffic", "briefing", "pirep", "injection"'
+    )
+    title: str
+    model: str | None
+    provider: str | None = None
+    test_period: str = Field(description='"2026-06-01 to 2026-10-31" or the run date')
+    set_size: int | None
+    generated_at: datetime | None
+    metrics: list[AccuracyMetric] = Field(description="Missed danger first when the eval has it")
+    targets_met: bool | None
+    notes: list[str] = Field(default_factory=list)
+    file: str = Field(description="evals/results/<file>.json the numbers come from")
+
+
+class AccuracyReport(Contract):
+    evals: list[AccuracyEval]
+
+
+class ReplayRequest(Contract):
+    date: str | None = Field(default=None, description="YYYY-MM-DD recorded day; null = live")
+    speed: float = Field(default=1.0, ge=1.0, le=10.0)
+    start_at: datetime | None = Field(
+        default=None, description="UTC; default the day's first record"
+    )
+
+
+class ReplayState(Contract):
+    mode: Literal["live", "replay"]
+    date: str | None
+    speed: float
+    now: datetime
+    available_dates: list[str]
+
+
+class AlternativeOption(Contract):
+    """One proposal that passes every check. The dispatcher chooses (rule 6)."""
+
+    departure_at: datetime
+    destination: str
+    route_id: str
+    shift_min: int = Field(description="Departure shift from the scheduled time, minutes")
+    status: Color
+    timings: list[FlightSegmentTiming]
+    summary: str = Field(description='Code-made: "depart 15:45 (+30 min): all segments green"')
+    fact_ids: list[str]
+
+
+class AlternativesResponse(Contract):
+    flight_id: str
+    options: list[AlternativeOption] = Field(max_length=2)
+    searched: int = Field(description="Candidates checked")
+    note: str | None = Field(default=None, description='"no option passes every check"')
+
+
+class QuestionRequest(Contract):
+    question: str = Field(min_length=1, max_length=500)
+
+
+class WhatIf(Contract):
+    """A code-computed scenario the answer may cite (timing + rules re-run)."""
+
+    departure_at: datetime
+    destination: str
+    color: Color
+    segment_colors: dict[str, Color]
+    fact_ids: list[str]
+
+
+class Answer(Contract):
+    flight_id: str
+    question: str
+    generated_at: datetime
+    sentences: list[BriefingSentence]
+    facts: list[Fact]
+    what_if: WhatIf | None
+    fallback: bool
+    fallback_reason: str | None
+    model: str

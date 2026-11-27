@@ -1,6 +1,235 @@
 {
   "components": {
     "schemas": {
+      "AccuracyEval": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "evals/results/<file>.json the numbers come from",
+            "title": "File",
+            "type": "string"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "id": {
+            "description": "\"weather\", \"traffic_model\", \"traffic\", \"briefing\", \"pirep\", \"injection\"",
+            "title": "Id",
+            "type": "string"
+          },
+          "metrics": {
+            "description": "Missed danger first when the eval has it",
+            "items": {
+              "$ref": "#/components/schemas/AccuracyMetric"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider"
+          },
+          "set_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set Size"
+          },
+          "targets_met": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets Met"
+          },
+          "test_period": {
+            "description": "\"2026-06-01 to 2026-10-31\" or the run date",
+            "title": "Test Period",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "model",
+          "test_period",
+          "set_size",
+          "generated_at",
+          "metrics",
+          "targets_met",
+          "file"
+        ],
+        "title": "AccuracyEval",
+        "type": "object"
+      },
+      "AccuracyMetric": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Baseline"
+          },
+          "baseline_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Baseline Label"
+          },
+          "better": {
+            "enum": [
+              "lower",
+              "higher"
+            ],
+            "title": "Better",
+            "type": "string"
+          },
+          "label": {
+            "description": "Plain words: \"Missed danger (said OK, was below limits)\"",
+            "title": "Label",
+            "type": "string"
+          },
+          "met": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Met"
+          },
+          "name": {
+            "description": "e.g. \"missed_danger_rate\"; the UI lists it first",
+            "title": "Name",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Target"
+          },
+          "unit": {
+            "enum": [
+              "ratio",
+              "pct",
+              "mi",
+              "ft",
+              "s",
+              "count"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "value",
+          "unit",
+          "better"
+        ],
+        "title": "AccuracyMetric",
+        "type": "object"
+      },
+      "AccuracyReport": {
+        "additionalProperties": false,
+        "properties": {
+          "evals": {
+            "items": {
+              "$ref": "#/components/schemas/AccuracyEval"
+            },
+            "title": "Evals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "evals"
+        ],
+        "title": "AccuracyReport",
+        "type": "object"
+      },
       "Alert": {
         "additionalProperties": false,
         "properties": {
@@ -113,6 +342,186 @@
           "destination"
         ],
         "title": "AlternativeChoice",
+        "type": "object"
+      },
+      "AlternativeOption": {
+        "additionalProperties": false,
+        "description": "One proposal that passes every check. The dispatcher chooses (rule 6).",
+        "properties": {
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fact Ids",
+            "type": "array"
+          },
+          "route_id": {
+            "title": "Route Id",
+            "type": "string"
+          },
+          "shift_min": {
+            "description": "Departure shift from the scheduled time, minutes",
+            "title": "Shift Min",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Code-made: \"depart 15:45 (+30 min): all segments green\"",
+            "title": "Summary",
+            "type": "string"
+          },
+          "timings": {
+            "items": {
+              "$ref": "#/components/schemas/FlightSegmentTiming"
+            },
+            "title": "Timings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "departure_at",
+          "destination",
+          "route_id",
+          "shift_min",
+          "status",
+          "timings",
+          "summary",
+          "fact_ids"
+        ],
+        "title": "AlternativeOption",
+        "type": "object"
+      },
+      "AlternativesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "flight_id": {
+            "title": "Flight Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "\"no option passes every check\"",
+            "title": "Note"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/AlternativeOption"
+            },
+            "maxItems": 2,
+            "title": "Options",
+            "type": "array"
+          },
+          "searched": {
+            "description": "Candidates checked",
+            "title": "Searched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "flight_id",
+          "options",
+          "searched"
+        ],
+        "title": "AlternativesResponse",
+        "type": "object"
+      },
+      "Answer": {
+        "additionalProperties": false,
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "fallback": {
+            "title": "Fallback",
+            "type": "boolean"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "flight_id": {
+            "title": "Flight Id",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingSentence"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "what_if": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatIf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "flight_id",
+          "question",
+          "generated_at",
+          "sentences",
+          "facts",
+          "what_if",
+          "fallback",
+          "fallback_reason",
+          "model"
+        ],
+        "title": "Answer",
         "type": "object"
       },
       "Briefing": {
@@ -1352,6 +1761,22 @@
         "title": "PredictedPoint",
         "type": "object"
       },
+      "QuestionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "QuestionRequest",
+        "type": "object"
+      },
       "RawRecordOut": {
         "additionalProperties": false,
         "description": "An original feed record, served by `GET /api/raw/{ref}` (evidence for a Fact).",
@@ -1396,6 +1821,96 @@
           "payload"
         ],
         "title": "RawRecordOut",
+        "type": "object"
+      },
+      "ReplayRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "YYYY-MM-DD recorded day; null = live",
+            "title": "Date"
+          },
+          "speed": {
+            "default": 1.0,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Speed",
+            "type": "number"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTC; default the day's first record",
+            "title": "Start At"
+          }
+        },
+        "title": "ReplayRequest",
+        "type": "object"
+      },
+      "ReplayState": {
+        "additionalProperties": false,
+        "properties": {
+          "available_dates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Dates",
+            "type": "array"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "mode": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "speed": {
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mode",
+          "date",
+          "speed",
+          "now",
+          "available_dates"
+        ],
+        "title": "ReplayState",
         "type": "object"
       },
       "RosterUser": {
@@ -1936,6 +2451,58 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WhatIf": {
+        "additionalProperties": false,
+        "description": "A code-computed scenario the answer may cite (timing + rules re-run).",
+        "properties": {
+          "color": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fact Ids",
+            "type": "array"
+          },
+          "segment_colors": {
+            "additionalProperties": {
+              "enum": [
+                "green",
+                "yellow",
+                "red"
+              ],
+              "type": "string"
+            },
+            "title": "Segment Colors",
+            "type": "object"
+          }
+        },
+        "required": [
+          "departure_at",
+          "destination",
+          "color",
+          "segment_colors",
+          "fact_ids"
+        ],
+        "title": "WhatIf",
         "type": "object"
       }
     }

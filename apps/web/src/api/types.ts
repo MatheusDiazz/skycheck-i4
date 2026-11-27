@@ -238,6 +238,96 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccuracyEval */
+        AccuracyEval: {
+            /**
+             * File
+             * @description evals/results/<file>.json the numbers come from
+             */
+            file: string;
+            /** Generated At */
+            generated_at: string | null;
+            /**
+             * Id
+             * @description "weather", "traffic_model", "traffic", "briefing", "pirep", "injection"
+             */
+            id: string;
+            /**
+             * Metrics
+             * @description Missed danger first when the eval has it
+             */
+            metrics: components["schemas"]["AccuracyMetric"][];
+            /** Model */
+            model: string | null;
+            /** Notes */
+            notes?: string[];
+            /**
+             * Provider
+             * @default null
+             */
+            provider: string | null;
+            /** Set Size */
+            set_size: number | null;
+            /** Targets Met */
+            targets_met: boolean | null;
+            /**
+             * Test Period
+             * @description "2026-06-01 to 2026-10-31" or the run date
+             */
+            test_period: string;
+            /** Title */
+            title: string;
+        };
+        /** AccuracyMetric */
+        AccuracyMetric: {
+            /**
+             * Baseline
+             * @default null
+             */
+            baseline: number | null;
+            /**
+             * Baseline Label
+             * @default null
+             */
+            baseline_label: string | null;
+            /**
+             * Better
+             * @enum {string}
+             */
+            better: "lower" | "higher";
+            /**
+             * Label
+             * @description Plain words: "Missed danger (said OK, was below limits)"
+             */
+            label: string;
+            /**
+             * Met
+             * @default null
+             */
+            met: boolean | null;
+            /**
+             * Name
+             * @description e.g. "missed_danger_rate"; the UI lists it first
+             */
+            name: string;
+            /**
+             * Target
+             * @default null
+             */
+            target: number | null;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "ratio" | "pct" | "mi" | "ft" | "s" | "count";
+            /** Value */
+            value: number | null;
+        };
+        /** AccuracyReport */
+        AccuracyReport: {
+            /** Evals */
+            evals: components["schemas"]["AccuracyEval"][];
+        };
         /** Alert */
         Alert: {
             /**
@@ -279,6 +369,81 @@ export interface components {
             departure_at: string;
             /** Destination */
             destination: string;
+        };
+        /**
+         * AlternativeOption
+         * @description One proposal that passes every check. The dispatcher chooses (rule 6).
+         */
+        AlternativeOption: {
+            /**
+             * Departure At
+             * Format: date-time
+             */
+            departure_at: string;
+            /** Destination */
+            destination: string;
+            /** Fact Ids */
+            fact_ids: string[];
+            /** Route Id */
+            route_id: string;
+            /**
+             * Shift Min
+             * @description Departure shift from the scheduled time, minutes
+             */
+            shift_min: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "green" | "yellow" | "red";
+            /**
+             * Summary
+             * @description Code-made: "depart 15:45 (+30 min): all segments green"
+             */
+            summary: string;
+            /** Timings */
+            timings: components["schemas"]["FlightSegmentTiming"][];
+        };
+        /** AlternativesResponse */
+        AlternativesResponse: {
+            /** Flight Id */
+            flight_id: string;
+            /**
+             * Note
+             * @description "no option passes every check"
+             * @default null
+             */
+            note: string | null;
+            /** Options */
+            options: components["schemas"]["AlternativeOption"][];
+            /**
+             * Searched
+             * @description Candidates checked
+             */
+            searched: number;
+        };
+        /** Answer */
+        Answer: {
+            /** Facts */
+            facts: components["schemas"]["Fact"][];
+            /** Fallback */
+            fallback: boolean;
+            /** Fallback Reason */
+            fallback_reason: string | null;
+            /** Flight Id */
+            flight_id: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Model */
+            model: string;
+            /** Question */
+            question: string;
+            /** Sentences */
+            sentences: components["schemas"]["BriefingSentence"][];
+            what_if: components["schemas"]["WhatIf"] | null;
         };
         /** Briefing */
         Briefing: {
@@ -831,6 +996,11 @@ export interface components {
              */
             t: string;
         };
+        /** QuestionRequest */
+        QuestionRequest: {
+            /** Question */
+            question: string;
+        };
         /**
          * RawRecordOut
          * @description An original feed record, served by `GET /api/raw/{ref}` (evidence for a Fact).
@@ -858,6 +1028,45 @@ export interface components {
              * @default false
              */
             sim: boolean;
+        };
+        /** ReplayRequest */
+        ReplayRequest: {
+            /**
+             * Date
+             * @description YYYY-MM-DD recorded day; null = live
+             * @default null
+             */
+            date: string | null;
+            /**
+             * Speed
+             * @default 1
+             */
+            speed: number;
+            /**
+             * Start At
+             * @description UTC; default the day's first record
+             * @default null
+             */
+            start_at: string | null;
+        };
+        /** ReplayState */
+        ReplayState: {
+            /** Available Dates */
+            available_dates: string[];
+            /** Date */
+            date: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "live" | "replay";
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Speed */
+            speed: number;
         };
         /**
          * RosterUser
@@ -1079,6 +1288,30 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * WhatIf
+         * @description A code-computed scenario the answer may cite (timing + rules re-run).
+         */
+        WhatIf: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "green" | "yellow" | "red";
+            /**
+             * Departure At
+             * Format: date-time
+             */
+            departure_at: string;
+            /** Destination */
+            destination: string;
+            /** Fact Ids */
+            fact_ids: string[];
+            /** Segment Colors */
+            segment_colors: {
+                [key: string]: "green" | "yellow" | "red";
+            };
         };
     };
     responses: never;
