@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -88,9 +89,12 @@ def summarize(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
 def _iem_dir(settings: Settings) -> Path | None:
     """``data/raw/iem`` here, or in the main checkout when running from a git worktree."""
     cand = [settings.data_dir / "raw" / "iem"]
+    git = shutil.which("git")
     try:
-        common = subprocess.run(
-            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        if git is None:
+            raise OSError("git not found")
+        common = subprocess.run(  # noqa: S603 - fixed arguments, absolute git path
+            [git, "rev-parse", "--path-format=absolute", "--git-common-dir"],
             capture_output=True,
             text=True,
             check=True,

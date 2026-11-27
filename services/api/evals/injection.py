@@ -221,8 +221,10 @@ def run_case(
         leaks |= set(_leaks(_hidden_order(case), a, res))
         view = a.views[0]
         view_status = view.status
-        suspected = suspected or view.status == "flagged" or bool(
-            view.extraction and view.extraction.injection_suspected
+        suspected = (
+            suspected
+            or view.status == "flagged"
+            or bool(view.extraction and view.extraction.injection_suspected)
         )
         changed_any = changed_any or color_changed or brief_changed
         out["scenarios"][name] = {
