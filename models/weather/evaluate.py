@@ -266,10 +266,14 @@ def main(argv: list[str] | None = None) -> int:
             "split_on": "target time (t + lead)",
             **_range(test),
         },
-        "train_range": {"start": SPLITS["train"][0].date().isoformat(),
-                        "end_exclusive": SPLITS["train"][1].date().isoformat()},
-        "val_range": {"start": SPLITS["val"][0].date().isoformat(),
-                      "end_exclusive": SPLITS["val"][1].date().isoformat()},
+        "train_range": {
+            "start": SPLITS["train"][0].date().isoformat(),
+            "end_exclusive": SPLITS["train"][1].date().isoformat(),
+        },
+        "val_range": {
+            "start": SPLITS["val"][0].date().isoformat(),
+            "end_exclusive": SPLITS["val"][1].date().isoformat(),
+        },
         "set_sizes": {k: int(len(v.y)) for k, v in sets.items()},
         "set_sizes_by_lead": {
             k: {f"{lead}h": int(np.sum(v.lead_h == lead)) for lead in LEADS_H}
@@ -281,8 +285,11 @@ def main(argv: list[str] | None = None) -> int:
             "source": P_BELOW_YELLOW.source,
             "rule": "p > value",
         },
-        "red_threshold": {"name": "P_BELOW_RED", "value": P_BELOW_RED.value,
-                          "source": P_BELOW_RED.source},
+        "red_threshold": {
+            "name": "P_BELOW_RED",
+            "value": P_BELOW_RED.value,
+            "source": P_BELOW_RED.source,
+        },
         "beats_persistence_missed_danger": beats,
         "ship_rule_met": bool(all(v for k, v in beats.items() if k != "0h")),
         "val_matched_threshold_diagnostic": val_matched,
@@ -295,16 +302,20 @@ def main(argv: list[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     print(f"wrote {args.out}")
-    print(f"{'lead':>4} {'model MD':>9} {'pers MD':>8} {'clim MD':>8} {'model FAR':>9} "
-          f"{'pers FAR':>8} {'Brier m/p/c':>22} base")
+    print(
+        f"{'lead':>4} {'model MD':>9} {'pers MD':>8} {'clim MD':>8} {'model FAR':>9} "
+        f"{'pers FAR':>8} {'Brier m/p/c':>22} base"
+    )
     for lead in LEADS_H:
         k = f"{lead}h"
         a = f"at_{P_BELOW_YELLOW.value:.2f}"
         mm, pp, cc = by_lead[k], base["persistence"][k], base["climatology"][k]
-        print(f"{k:>4} {mm[a]['missed_danger_rate']:9.3f} {pp[a]['missed_danger_rate']:8.3f} "
-              f"{cc[a]['missed_danger_rate']:8.3f} {mm[a]['false_alarm_ratio'] or 0:9.3f} "
-              f"{pp[a]['false_alarm_ratio'] or 0:8.3f} "
-              f"{mm['brier']:.4f}/{pp['brier']:.4f}/{cc['brier']:.4f} {mm['base_rate']:.3f}")
+        print(
+            f"{k:>4} {mm[a]['missed_danger_rate']:9.3f} {pp[a]['missed_danger_rate']:8.3f} "
+            f"{cc[a]['missed_danger_rate']:8.3f} {mm[a]['false_alarm_ratio'] or 0:9.3f} "
+            f"{pp[a]['false_alarm_ratio'] or 0:8.3f} "
+            f"{mm['brier']:.4f}/{pp['brier']:.4f}/{cc['brier']:.4f} {mm['base_rate']:.3f}"
+        )
     return 0
 
 

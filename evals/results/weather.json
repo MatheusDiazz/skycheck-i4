@@ -1,6 +1,6 @@
 {
   "model": "weather-v1",
-  "generated_at": "2026-11-27T05:53:03+00:00",
+  "generated_at": "2026-11-27T05:56:29+00:00",
   "data_sha256": "cb97d89a0c060004aa1ec36380cd9aea6febaa6d0f468c4245a3e6d54663b844",
   "test_range": {
     "start": "2026-06-01",

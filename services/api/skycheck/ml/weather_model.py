@@ -195,7 +195,12 @@ class WeatherModel:
         cache: dict[str, dict[str, float]] = {}
         rows = [
             build_features(
-                series, s, issue_time, lead, stations=self.stations, coords=self.coords,
+                series,
+                s,
+                issue_time,
+                lead,
+                stations=self.stations,
+                coords=self.coords,
                 own_cache=cache,
             )
             for s in stations
@@ -209,17 +214,17 @@ class WeatherModel:
         }
         out = []
         for i, s in enumerate(stations):
-            probs = {CAUSE_KEYS[k]: float(v[i]) for k, v in cause_p.items()}
+            probs: dict[Cause, float] = {CAUSE_KEYS[k]: float(v[i]) for k, v in cause_p.items()}
             # Ties resolve in CAUSE_KEYS order (thunderstorm first): deterministic.
-            cause = max(probs, key=lambda c: probs[c])
+            cause: Cause = max(probs, key=lambda c: probs[c])
             out.append(
                 Prediction(
                     station=s,
                     issue_time=issue_time,
                     lead_min=float(lead_min),
                     p_below_limits=float(p_main[i]),
-                    cause=cause,  # type: ignore[arg-type]
-                    cause_probs=probs,
+                    cause=cause,
+                    cause_probs={str(c): v for c, v in probs.items()},
                     model_version=self.version,
                 )
             )
@@ -253,8 +258,11 @@ class WeatherModel:
         valid_at = pred.issue_time + timedelta(minutes=pred.lead_min)
         pct = round(pred.p_below_limits * 100)
         lead = round(pred.lead_min)
-        cause_word = {"thunderstorm": "thunderstorm", "visibility": "low visibility",
-                      "ceiling": "low ceiling"}[pred.cause]
+        cause_word = {
+            "thunderstorm": "thunderstorm",
+            "visibility": "low visibility",
+            "ceiling": "low ceiling",
+        }[pred.cause]
         return Fact(
             id=fact_ids.prediction(segment_id, valid_at),
             kind="prediction",

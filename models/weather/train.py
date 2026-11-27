@@ -161,8 +161,10 @@ def main(argv: list[str] | None = None) -> int:
             "last": hist.last.isoformat(),
             "gcs": GCS_RAW,
         },
-        "files": {k: {"name": p.name, "sha256": _sha(p), "bytes": p.stat().st_size}
-                  for k, p in files.items()},
+        "files": {
+            k: {"name": p.name, "sha256": _sha(p), "bytes": p.stat().st_size}
+            for k, p in files.items()
+        },
         "top_features_total_gain": [[k, round(v, 1)] for k, v in top],
         "versions": {
             "python": platform.python_version(),

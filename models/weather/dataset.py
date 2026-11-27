@@ -210,7 +210,9 @@ def build(hist: History, split: str) -> Dataset:
     )
 
 
-def load_all(csv_path: str | None = None, *, use_cache: bool = True) -> tuple[History, dict[str, Dataset]]:
+def load_all(
+    csv_path: str | None = None, *, use_cache: bool = True
+) -> tuple[History, dict[str, Dataset]]:
     """History + train/val/test datasets, cached on disk by data hash + feature version."""
     path = resolve_csv(csv_path)
     hist = load_history(path)
