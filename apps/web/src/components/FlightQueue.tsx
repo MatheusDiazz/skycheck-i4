@@ -8,7 +8,7 @@ export function FlightCard({ detail, lost = false }: { detail: FlightDetail; los
   const selected = useUi((s) => s.selectedFlight);
   const select = useUi((s) => s.selectFlight);
   const f = detail.flight;
-  const label = routeLabel(f.route_id, f.timings);
+  const label = routeLabel(f);
   return (
     <li className={`flight-card${f.state === "landed" ? " landed" : ""}`} data-testid="flight-card">
       <button
