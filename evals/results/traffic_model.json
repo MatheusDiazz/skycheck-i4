@@ -1,0 +1,455 @@
+{
+  "model": "trajectory-v1",
+  "source_label": "SkyCheck trajectory model v1",
+  "data_sha256": "a6db412b64cc7e7cbad96ea7f7d41f60acbcc4d6be9d591943bcc5bb6a41f8a2",
+  "artifact_sha256": "e2f9934c927f35e872596fb9c5394538bd913e248b3041699b93ce269be82c1c",
+  "horizons_min": [
+    2,
+    4,
+    6,
+    8,
+    10
+  ],
+  "train_ranges": {
+    "fit": {
+      "start": "2026-06-18T12:00:00+00:00",
+      "end_exclusive": "2026-06-18T15:30:00+00:00"
+    },
+    "val": {
+      "start": "2026-06-18T15:30:00+00:00",
+      "end_exclusive": "2026-06-18T17:00:00+00:00"
+    },
+    "local_recordings_used": true
+  },
+  "set_sizes": {
+    "fit": 16700,
+    "fit_local": 1800,
+    "val": 4760,
+    "train": 21460,
+    "test": 15271,
+    "test_night": 2579
+  },
+  "chosen": {
+    "k": 32,
+    "n_clusters": 8,
+    "radius": {
+      "spread_quantile": 0.9,
+      "target_coverage": 0.9,
+      "calibrated_on": "val",
+      "scale": [
+        1.2727480000197013,
+        1.2123138500783777,
+        1.196228800038253,
+        1.1919380805664608,
+        1.1795140696127895
+      ],
+      "min_spread_per_min": 0.03,
+      "floor_mi": 0.1,
+      "nn_ref": 2.045510689361326
+    }
+  },
+  "baseline": "dead reckoning: constant velocity from the last minute of positions; radius = speed x per-horizon factor calibrated on val to 90% coverage (same as learned)",
+  "cautious_union_note": "conflict checks keep BOTH circles; coverage = truth inside either",
+  "test": {
+    "range": {
+      "start": "2026-06-18T17:00:00+00:00",
+      "end_exclusive": "2026-06-19T00:00:00+00:00"
+    },
+    "windows": 15271,
+    "aircraft": 586,
+    "metrics": {
+      "2min": {
+        "learned": {
+          "median_error_mi": 1.0479757180867386,
+          "p90_error_mi": 3.4614376818957306,
+          "coverage": 0.9076026455372929,
+          "median_radius_mi": 3.320846486542115
+        },
+        "dead_reckoning": {
+          "median_error_mi": 1.0461362638313283,
+          "p90_error_mi": 4.470064715243064,
+          "coverage": 0.8990897780106083,
+          "median_radius_mi": 5.617491738708062
+        },
+        "cautious_union": {
+          "coverage": 0.9791762163578024,
+          "median_max_radius_mi": 5.712252164753932
+        }
+      },
+      "4min": {
+        "learned": {
+          "median_error_mi": 2.1932703212497633,
+          "p90_error_mi": 7.403725551275343,
+          "coverage": 0.9086503830790387,
+          "median_radius_mi": 7.0572660142301675
+        },
+        "dead_reckoning": {
+          "median_error_mi": 3.275792820240005,
+          "p90_error_mi": 8.952565614202557,
+          "coverage": 0.9015126710758955,
+          "median_radius_mi": 10.446092031358788
+        },
+        "cautious_union": {
+          "coverage": 0.9767533232925152,
+          "median_max_radius_mi": 10.648379767957243
+        }
+      },
+      "6min": {
+        "learned": {
+          "median_error_mi": 3.398245988464976,
+          "p90_error_mi": 11.246916858183805,
+          "coverage": 0.905900072031956,
+          "median_radius_mi": 10.709921890864155
+        },
+        "dead_reckoning": {
+          "median_error_mi": 5.872261579824794,
+          "p90_error_mi": 13.38028816401623,
+          "coverage": 0.9040665313339008,
+          "median_radius_mi": 14.981633758281202
+        },
+        "cautious_union": {
+          "coverage": 0.9707288324274769,
+          "median_max_radius_mi": 15.321662295988824
+        }
+      },
+      "8min": {
+        "learned": {
+          "median_error_mi": 4.771374450359597,
+          "p90_error_mi": 14.843420775009827,
+          "coverage": 0.9090432846571934,
+          "median_radius_mi": 14.160484306422479
+        },
+        "dead_reckoning": {
+          "median_error_mi": 8.674121001179458,
+          "p90_error_mi": 18.307252834251152,
+          "coverage": 0.8997446139741995,
+          "median_radius_mi": 19.575546542275557
+        },
+        "cautious_union": {
+          "coverage": 0.9700739964638858,
+          "median_max_radius_mi": 20.01921575810746
+        }
+      },
+      "10min": {
+        "learned": {
+          "median_error_mi": 6.1192087613267745,
+          "p90_error_mi": 18.427649734995526,
+          "coverage": 0.9049178180865693,
+          "median_radius_mi": 17.399511373533713
+        },
+        "dead_reckoning": {
+          "median_error_mi": 11.500895358426547,
+          "p90_error_mi": 23.331667385181827,
+          "coverage": 0.8967323685416803,
+          "median_radius_mi": 24.2346339607429
+        },
+        "cautious_union": {
+          "coverage": 0.9679130377840351,
+          "median_max_radius_mi": 24.759527482974807
+        }
+      }
+    },
+    "near_entry_exit_low": {
+      "filter": "alt <= 5000 ft and <= 10 mi from an entry/exit point",
+      "windows": 2727,
+      "metrics": {
+        "2min": {
+          "learned": {
+            "median_error_mi": 1.0275437299139447,
+            "p90_error_mi": 3.4003696143118862,
+            "coverage": 0.911991199119912,
+            "median_radius_mi": 3.2428546253386776
+          },
+          "dead_reckoning": {
+            "median_error_mi": 1.008262135306362,
+            "p90_error_mi": 4.441378148070051,
+            "coverage": 0.8874220755408874,
+            "median_radius_mi": 5.525409244333579
+          },
+          "cautious_union": {
+            "coverage": 0.9750641730839751,
+            "median_max_radius_mi": 5.619422790748172
+          }
+        },
+        "4min": {
+          "learned": {
+            "median_error_mi": 2.1590059559001573,
+            "p90_error_mi": 7.3756856108881985,
+            "coverage": 0.9105243857719105,
+            "median_radius_mi": 6.977034222695429
+          },
+          "dead_reckoning": {
+            "median_error_mi": 3.1202847279879857,
+            "p90_error_mi": 8.922775241782107,
+            "coverage": 0.894022735606894,
+            "median_radius_mi": 10.274858631212453
+          },
+          "cautious_union": {
+            "coverage": 0.977997799779978,
+            "median_max_radius_mi": 10.483521818651303
+          }
+        },
+        "6min": {
+          "learned": {
+            "median_error_mi": 3.5443903024859718,
+            "p90_error_mi": 11.152441218757758,
+            "coverage": 0.9020902090209021,
+            "median_radius_mi": 10.44841563622225
+          },
+          "dead_reckoning": {
+            "median_error_mi": 5.87537232856261,
+            "p90_error_mi": 13.186602087757436,
+            "coverage": 0.8903557022368903,
+            "median_radius_mi": 14.73605329809796
+          },
+          "cautious_union": {
+            "coverage": 0.9684635130179685,
+            "median_max_radius_mi": 15.066710581870492
+          }
+        },
+        "8min": {
+          "learned": {
+            "median_error_mi": 4.9832203573966645,
+            "p90_error_mi": 14.679964011592718,
+            "coverage": 0.9053905390539054,
+            "median_radius_mi": 13.792163527270624
+          },
+          "dead_reckoning": {
+            "median_error_mi": 8.931466668917052,
+            "p90_error_mi": 18.234371552424484,
+            "coverage": 0.8848551521818848,
+            "median_radius_mi": 19.25466219776719
+          },
+          "cautious_union": {
+            "coverage": 0.9673634030069673,
+            "median_max_radius_mi": 19.696654323033883
+          }
+        },
+        "10min": {
+          "learned": {
+            "median_error_mi": 6.506086938031598,
+            "p90_error_mi": 18.038820611886834,
+            "coverage": 0.8951228456178951,
+            "median_radius_mi": 17.09285881760901
+          },
+          "dead_reckoning": {
+            "median_error_mi": 11.652714233128432,
+            "p90_error_mi": 23.294010382213248,
+            "coverage": 0.885955262192886,
+            "median_radius_mi": 23.83737738269033
+          },
+          "cautious_union": {
+            "coverage": 0.9622295562889622,
+            "median_max_radius_mi": 24.302477239836936
+          }
+        }
+      }
+    }
+  },
+  "test_night": {
+    "range": {
+      "start": "2026-06-19T00:00:00+00:00",
+      "end_exclusive": "2026-06-19T04:00:00+00:00"
+    },
+    "windows": 2579,
+    "aircraft": 160,
+    "metrics": {
+      "2min": {
+        "learned": {
+          "median_error_mi": 0.48991933451364095,
+          "p90_error_mi": 3.1619820496556863,
+          "coverage": 0.9189608375339279,
+          "median_radius_mi": 2.486400091106299
+        },
+        "dead_reckoning": {
+          "median_error_mi": 0.43743477698549504,
+          "p90_error_mi": 4.007166480275037,
+          "coverage": 0.9418379216750679,
+          "median_radius_mi": 5.9847856406967
+        },
+        "cautious_union": {
+          "coverage": 0.9891430787126794,
+          "median_max_radius_mi": 6.034017474509599
+        }
+      },
+      "4min": {
+        "learned": {
+          "median_error_mi": 1.248143218624379,
+          "p90_error_mi": 7.232920311869244,
+          "coverage": 0.9197363319115937,
+          "median_radius_mi": 6.1881594235063035
+        },
+        "dead_reckoning": {
+          "median_error_mi": 1.4340101626722384,
+          "p90_error_mi": 8.575369382547109,
+          "coverage": 0.9433889104303994,
+          "median_radius_mi": 11.129098982004091
+        },
+        "cautious_union": {
+          "coverage": 0.9848778596355177,
+          "median_max_radius_mi": 11.231340251456231
+        }
+      },
+      "6min": {
+        "learned": {
+          "median_error_mi": 2.0714721789227593,
+          "p90_error_mi": 10.78167317745843,
+          "coverage": 0.9181853431562621,
+          "median_radius_mi": 9.945539417471108
+        },
+        "dead_reckoning": {
+          "median_error_mi": 2.9698844563315774,
+          "p90_error_mi": 12.994531343517695,
+          "coverage": 0.9418379216750679,
+          "median_radius_mi": 15.961192425600103
+        },
+        "cautious_union": {
+          "coverage": 0.980612640558356,
+          "median_max_radius_mi": 16.118907227976738
+        }
+      },
+      "8min": {
+        "learned": {
+          "median_error_mi": 2.9729973873851208,
+          "p90_error_mi": 14.99498117604706,
+          "coverage": 0.9224505622334238,
+          "median_radius_mi": 13.747926900711057
+        },
+        "dead_reckoning": {
+          "median_error_mi": 4.885419162058855,
+          "p90_error_mi": 18.53481175537314,
+          "coverage": 0.9395114385420705,
+          "median_radius_mi": 20.855473457615563
+        },
+        "cautious_union": {
+          "coverage": 0.9775106630476929,
+          "median_max_radius_mi": 21.149512801824333
+        }
+      },
+      "10min": {
+        "learned": {
+          "median_error_mi": 3.845981909080202,
+          "p90_error_mi": 18.78254695422609,
+          "coverage": 0.9267157813105855,
+          "median_radius_mi": 17.09085233172503
+        },
+        "dead_reckoning": {
+          "median_error_mi": 7.081686975552225,
+          "p90_error_mi": 24.05758682706777,
+          "coverage": 0.9364094610314075,
+          "median_radius_mi": 25.819190500340905
+        },
+        "cautious_union": {
+          "coverage": 0.9767351686700272,
+          "median_max_radius_mi": 26.14086106746901
+        }
+      }
+    },
+    "near_entry_exit_low": {
+      "filter": "alt <= 5000 ft and <= 10 mi from an entry/exit point",
+      "windows": 391,
+      "metrics": {
+        "2min": {
+          "learned": {
+            "median_error_mi": 0.5513962430099539,
+            "p90_error_mi": 3.3346679201603404,
+            "coverage": 0.8951406649616368,
+            "median_radius_mi": 2.2619798527402395
+          },
+          "dead_reckoning": {
+            "median_error_mi": 0.4499085624474601,
+            "p90_error_mi": 3.952392285547194,
+            "coverage": 0.9462915601023018,
+            "median_radius_mi": 5.961963026423554
+          },
+          "cautious_union": {
+            "coverage": 0.9846547314578005,
+            "median_max_radius_mi": 6.039766918362861
+          }
+        },
+        "4min": {
+          "learned": {
+            "median_error_mi": 1.386644290190694,
+            "p90_error_mi": 7.526628345554297,
+            "coverage": 0.9181585677749361,
+            "median_radius_mi": 5.623317343037381
+          },
+          "dead_reckoning": {
+            "median_error_mi": 1.2765893908832449,
+            "p90_error_mi": 8.10003808228575,
+            "coverage": 0.9514066496163683,
+            "median_radius_mi": 11.086658843205008
+          },
+          "cautious_union": {
+            "coverage": 0.989769820971867,
+            "median_max_radius_mi": 11.220545849261347
+          }
+        },
+        "6min": {
+          "learned": {
+            "median_error_mi": 2.136677138889672,
+            "p90_error_mi": 10.88351464368309,
+            "coverage": 0.9028132992327366,
+            "median_radius_mi": 8.800596376491903
+          },
+          "dead_reckoning": {
+            "median_error_mi": 2.431682433699715,
+            "p90_error_mi": 12.043491659361766,
+            "coverage": 0.9386189258312021,
+            "median_radius_mi": 15.900325393773294
+          },
+          "cautious_union": {
+            "coverage": 0.979539641943734,
+            "median_max_radius_mi": 16.097775821325076
+          }
+        },
+        "8min": {
+          "learned": {
+            "median_error_mi": 2.994868435690896,
+            "p90_error_mi": 15.971360560476462,
+            "coverage": 0.8951406649616368,
+            "median_radius_mi": 12.082976476219748
+          },
+          "dead_reckoning": {
+            "median_error_mi": 4.652361377368717,
+            "p90_error_mi": 17.726231885031897,
+            "coverage": 0.9411764705882353,
+            "median_radius_mi": 20.77594238419326
+          },
+          "cautious_union": {
+            "coverage": 0.9744245524296675,
+            "median_max_radius_mi": 21.033938280815388
+          }
+        },
+        "10min": {
+          "learned": {
+            "median_error_mi": 3.6238707081940094,
+            "p90_error_mi": 20.559812151972064,
+            "coverage": 0.8925831202046036,
+            "median_radius_mi": 15.209851493909385
+          },
+          "dead_reckoning": {
+            "median_error_mi": 6.775554938316204,
+            "p90_error_mi": 23.00334340964232,
+            "coverage": 0.9335038363171355,
+            "median_radius_mi": 25.720730595339937
+          },
+          "cautious_union": {
+            "coverage": 0.9769820971867008,
+            "median_max_radius_mi": 25.997634976608065
+          }
+        }
+      }
+    }
+  },
+  "predict_latency": {
+    "n": 500,
+    "median_ms": 0.8433539987890981,
+    "p99_ms": 1.011256252095336
+  },
+  "notes": [
+    "Test windows were never used for any choice (K, clusters and radius scales come from val).",
+    "Windows are 60 s apart and overlap, so they are not independent samples.",
+    "Errors are large at 8-10 min because much low-level traffic is maneuvering (pattern work, training, circling); both methods' radii are correspondingly wide."
+  ]
+}
