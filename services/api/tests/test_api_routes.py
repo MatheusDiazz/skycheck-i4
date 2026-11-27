@@ -57,7 +57,7 @@ def test_worker_cycle_then_api_serves_it() -> None:
     corridor = client.get("/api/corridor")
     assert corridor.status_code == 200
     body = CycleResult.model_validate(corridor.json())
-    assert body.statuses == [] and len(body.stations) == 9
+    assert len(body.statuses) == len(body.segments) and len(body.stations) == 9
     fresh = client.get("/api/freshness").json()
     assert {f["feed"] for f in fresh} == {
         "metar",

@@ -1,9 +1,19 @@
-"""The 5-minute cycle (AGENTS.md §10). M1 scope: collect + freshness + latest obs.
+"""The 5-minute cycle (AGENTS.md §10). M2: collect, freshness, and colors from code.
 
 `run_cycle` reads every feed through the Source, builds a `FeedStatus` per feed and a
-`StationObs` for EVERY assigned station, and describes the segments. It decides no colors
-(`statuses=[]`; M2 adds the rules). A failure is always explicit: a feed that raises or
-fails is `ok=False` and every station it feeds is `missing` (safety rule 2).
+`StationObs` for EVERY assigned station, parses CWA/G-AIRMET into `HazardArea`s, and hands each
+segment to `core/rules.evaluate_segment`. Colors come ONLY from there (safety rule 1). A failure
+is always explicit: a feed that raises or fails is `ok=False`, every station it feeds is
+`missing`, and a failed weather feed puts every segment in `failed_feeds` (rule 2: red NO_DATA).
+
+Two different "missing" meanings, kept apart on purpose:
+- ingest (`FeedResult.missing_stations`, `StationObs.missing`): the station is ABSENT from the
+  answer, or was disabled, or its record is unreadable;
+- freshness (METAR older than 90 min, visibility/sky missing or `M`) is decided in
+  `core/freshness.py` at the cycle's replay time, never here (ADR 0002).
+
+If the rules module cannot be loaded, or one segment's evaluation raises, that segment is served
+red NO_DATA. A segment is never omitted, and never green by accident.
 
     uv run python -m skycheck.cycle --once     # one local cycle, written to the CycleStore
 """
@@ -11,29 +21,39 @@ fails is `ok=False` and every station it feeds is `missing` (safety rule 2).
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from skycheck.clock import Clock
 from skycheck.config import Settings, get_settings
 from skycheck.contracts import (
     CycleResult,
     CycleSummary,
+    Fact,
     FeedName,
     FeedStatus,
+    HazardArea,
+    RuleHit,
     SegmentInfo,
+    SegmentStatus,
     StationObs,
 )
+from skycheck.core import fact_ids
 from skycheck.core import thresholds as th
+from skycheck.ingest.facts_basic import build_facts, dangling_fact_ids
+from skycheck.ingest.hazards import parse_hazards
 from skycheck.ingest.obs import latest_obs, missing_obs
-from skycheck.ingest.source import FeedResult, Source
+from skycheck.ingest.source import FeedResult, RawRecord, Source
 
 LOG = logging.getLogger(__name__)
 
 FEEDS: tuple[FeedName, ...] = get_args(FeedName)
+# Feeds that drive the weather color. If one fails, every segment is red NO_DATA (rule 2).
+WEATHER_FEEDS: tuple[FeedName, ...] = ("metar", "taf", "pirep", "cwa", "gairmet")
 
 
 def load_segments(data_dir: Path) -> list[SegmentInfo]:
@@ -55,6 +75,176 @@ def assigned_stations(segments: list[SegmentInfo]) -> list[str]:
         for icao in seg.stations:
             seen.setdefault(icao, None)
     return list(seen)
+
+
+def load_station_coords(data_dir: Path) -> dict[str, tuple[float, float]]:
+    """icao -> (lat, lon), from the FAA airport waypoints (ident TPA -> KTPA)."""
+    doc = json.loads((data_dir / "corridor" / "waypoints.json").read_text())
+    return {
+        "K" + w["ident"]: (float(w["lat"]), float(w["lon"]))
+        for w in doc["waypoints"]
+        if isinstance(w.get("ident"), str) and len(w["ident"]) == 3
+    }
+
+
+def load_segment_lines(data_dir: Path) -> dict[str, list[tuple[float, float]]]:
+    """segment id -> [(lon, lat), ...] from data/corridor/segments.geojson."""
+    doc = json.loads((data_dir / "corridor" / "segments.geojson").read_text())
+    return {
+        f["properties"]["id"]: [(float(x), float(y)) for x, y in f["geometry"]["coordinates"]]
+        for f in doc["features"]
+    }
+
+
+def no_data_status(
+    info: SegmentInfo,
+    valid_at: datetime,
+    message: str,
+    *,
+    subject: str,
+    threshold_source: str,
+    missing_all: bool = False,
+) -> SegmentStatus:
+    """Red NO_DATA for a segment we cannot judge (rule 2: unknown means red).
+
+    Traffic is also red here: nothing is known about it either. `NO_PREDICTION` is added because
+    the contract requires it whenever `p_below_limits` is None.
+    """
+    return SegmentStatus(
+        segment_id=info.segment_id,
+        valid_at=valid_at,
+        color="red",
+        weather_color="red",
+        traffic_color="red",
+        hits=[
+            RuleHit(
+                rule_id="NO_DATA",
+                color="red",
+                message=message,
+                threshold_source=threshold_source,
+                fact_ids=[fact_ids.freshness(subject, valid_at)],
+            ),
+            RuleHit(
+                rule_id="NO_PREDICTION",
+                color="yellow",
+                message="no forecast model yet",
+                threshold_source=th.SPEC,
+            ),
+        ],
+        p_below_limits=None,
+        stations=list(info.stations),
+        missing_stations=list(info.stations) if missing_all else [],
+        borrowed_station=info.borrowed_station,
+    )
+
+
+def _evaluate_segments(
+    segments: list[SegmentInfo],
+    stations: list[StationObs],
+    hazards: list[HazardArea],
+    failed_feeds: frozenset[str],
+    now: datetime,
+    data_dir: Path,
+) -> list[SegmentStatus]:
+    """Code-decided colors. Anything that goes wrong is red NO_DATA for that segment."""
+    rules: Any = None
+    coords: dict[str, tuple[float, float]] = {}
+    lines: dict[str, list[tuple[float, float]]] = {}
+    setup_error: str | None = None
+    try:
+        rules = importlib.import_module("skycheck.core.rules")
+        coords = load_station_coords(data_dir)
+        lines = load_segment_lines(data_dir)
+    except Exception as exc:  # missing module or unreadable corridor data
+        LOG.exception("cannot set up segment evaluation")
+        setup_error = f"{type(exc).__name__}: {exc}"
+    obs_by_icao = {s.icao: s for s in stations}
+    out: list[SegmentStatus] = []
+    for info in segments:
+        try:
+            if setup_error is not None:
+                raise RuntimeError(f"segment evaluation unavailable ({setup_error})")
+            absent = [i for i in info.stations if i not in coords]
+            if absent:
+                raise KeyError(f"no coordinates for stations {absent}")
+            status: SegmentStatus = rules.evaluate_segment(
+                rules.SegmentInputs(
+                    segment_id=info.segment_id,
+                    valid_at=now,
+                    stations=list(info.stations),
+                    borrowed_station=info.borrowed_station,
+                    obs_by_icao=obs_by_icao,
+                    station_coords=coords,
+                    line=lines[info.segment_id],
+                    hazards=hazards,
+                    failed_feeds=failed_feeds,
+                    p_below_limits=None,  # no model before M5
+                )
+            )
+            if status.segment_id != info.segment_id:
+                raise ValueError(f"rules returned {status.segment_id} for {info.segment_id}")
+        except Exception as exc:  # never fall through to green
+            LOG.exception("segment %s evaluation failed", info.segment_id)
+            status = no_data_status(
+                info,
+                now,
+                f"segment evaluation failed: {type(exc).__name__}",
+                subject="INTERNAL",
+                threshold_source=th.TEAM,
+            )
+        out.append(status)
+    return out
+
+
+def reage_result(result: CycleResult, wall_now: datetime) -> CycleResult:
+    """What the public API serves: the stored result with colors re-aged (M1 review).
+
+    If the worker's result is older than FEED_FETCH_MAX_AGE (or the reader's clock is behind the
+    writer's beyond tolerance), EVERY segment is red NO_DATA: a dead worker must never freeze
+    colors on screen. A segment in `segments` that has no status is red NO_DATA too.
+    """
+    since = (wall_now - result.written_at).total_seconds()
+    limit = th.feed_max_age_s("metar")
+    worker_stale = since > limit or since < -th.FUTURE_AGE_TOLERANCE_S
+    have = {s.segment_id: s for s in result.statuses}
+    if not worker_stale and all(i.segment_id in have for i in result.segments):
+        return result
+    statuses: list[SegmentStatus] = []
+    facts: dict[str, Fact] = {f.id: f for f in result.facts}
+    for info in result.segments:
+        if not worker_stale and info.segment_id in have:
+            statuses.append(have[info.segment_id])
+            continue
+        if worker_stale:
+            age_min = round(since / 60)
+            msg = f"worker result is {age_min} min old (limit {limit / 60:.0f} min)"
+            subject, values = "WORKER", {"age_min": age_min}
+        else:
+            msg = "no status was computed for this segment"
+            subject, values = "INTERNAL", {}
+        st = no_data_status(
+            info,
+            result.valid_at,
+            msg,
+            subject=subject,
+            threshold_source=th.FEED_FETCH_MAX_AGE.source,
+            missing_all=True,
+        )
+        statuses.append(st)
+        fid = fact_ids.freshness(subject, result.valid_at)
+        facts.setdefault(
+            fid,
+            Fact(
+                id=fid,
+                kind="freshness",
+                text=msg,
+                values=values,
+                source="SkyCheck freshness check",
+                observed_at=result.valid_at,
+                sim=False,
+            ),
+        )
+    return result.model_copy(update={"statuses": statuses, "facts": list(facts.values())})
 
 
 def _fetch(source: Source, feed: FeedName, now: datetime) -> FeedResult:
@@ -172,9 +362,35 @@ def run_cycle(
     written_at = (wall_clock or clock).now()
     if segments is None:
         segments = load_segments(data_dir or get_settings().data_dir)
+    corridor_dir = data_dir or get_settings().data_dir
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
+    hazards, results = _hazards(results, now)
     feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
+    failed = {f: (results[f].error or "feed failed") for f in WEATHER_FEEDS if not results[f].ok}
+    statuses = _evaluate_segments(
+        segments, stations, hazards, frozenset(failed), now, corridor_dir
+    )
+    records: dict[str, RawRecord] = {
+        r.ref: r for feed in ("metar", "cwa", "gairmet") for r in results[feed].records
+    }
+    facts, raw = build_facts(now, stations, hazards, statuses, failed, records)
+    bad = dangling_fact_ids(statuses, facts)
+    if bad:  # a hit cites a fact that does not exist: the evidence is broken, so go red
+        LOG.error("dangling fact ids, segments forced to NO_DATA: %s", bad)
+        statuses = [
+            no_data_status(
+                next(i for i in segments if i.segment_id == s.segment_id),
+                now,
+                "rule evidence incomplete (a cited fact is missing)",
+                subject="INTERNAL",
+                threshold_source=th.TEAM,
+            )
+            if s.segment_id in bad
+            else s
+            for s in statuses
+        ]
+        facts, raw = build_facts(now, stations, hazards, statuses, failed, records)
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
@@ -185,8 +401,35 @@ def run_cycle(
         feeds=feeds,
         stations=stations,
         segments=segments,
-        statuses=[],
+        statuses=statuses,
+        facts=facts,
+        hazards=hazards,
+        raw=raw,
     )
+
+
+def _hazards(
+    results: dict[FeedName, FeedResult], now: datetime
+) -> tuple[list[HazardArea], dict[FeedName, FeedResult]]:
+    """Hazard areas in force now. A polygon we cannot read fails its FEED (never dropped)."""
+    results = dict(results)
+    areas: list[HazardArea] = []
+    for feed in ("cwa", "gairmet"):
+        res = results[feed]
+        if not res.ok:
+            continue
+        parsed = parse_hazards(res.records, now)
+        if parsed.problems:
+            LOG.error("%s: unreadable hazard records: %s", feed, parsed.problems)
+            results[feed] = FeedResult(
+                feed=feed,
+                ok=False,
+                fetched_at=res.fetched_at,
+                error=f"{feed}: {len(parsed.problems)} unreadable hazard record(s)",
+            )
+        else:
+            areas.extend(parsed.areas)
+    return areas, results
 
 
 def summarize(result: CycleResult) -> CycleSummary:

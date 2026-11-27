@@ -22,9 +22,10 @@ from skycheck.contracts import (
     FeedName,
     FeedStatus,
     Health,
+    RawRecordOut,
     SwitchState,
 )
-from skycheck.cycle import reage, summarize
+from skycheck.cycle import reage, reage_result, summarize
 from skycheck.ingest.source import Source
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 
@@ -125,7 +126,16 @@ def create_app(
             return result
 
         def corridor() -> CycleResult:
-            return latest_or_503()
+            # Re-aged against the wall clock: a dead worker turns every segment red NO_DATA
+            # instead of freezing the last colors on screen (ADR 0002).
+            return reage_result(latest_or_503(), clock.now())
+
+        def raw_record(ref: str) -> RawRecordOut:
+            """The original record behind a fact (evidence), from the latest cycle."""
+            for rec in latest_or_503().raw:
+                if rec.ref == ref:
+                    return rec
+            raise HTTPException(404, detail=f"unknown raw record {ref!r}")
 
         def freshness() -> list[FeedStatus]:
             # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).
@@ -150,6 +160,9 @@ def create_app(
             return layer_cache[name]
 
         public.add_api_route("/corridor", corridor, methods=["GET"], response_model=CycleResult)
+        public.add_api_route(
+            "/raw/{ref:path}", raw_record, methods=["GET"], response_model=RawRecordOut
+        )
         public.add_api_route(
             "/freshness", freshness, methods=["GET"], response_model=list[FeedStatus]
         )
