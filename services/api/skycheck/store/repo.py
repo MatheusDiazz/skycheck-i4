@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
-from datetime import datetime, timedelta
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
@@ -18,9 +19,11 @@ from skycheck.contracts import (
     Decision,
     DecisionRequest,
     DecisionSnapshot,
+    Flight,
 )
 from skycheck.hashing import sha256_of
 from skycheck.llm.gemini import CacheEntry
+from skycheck.sim.schedule import sim_day
 from skycheck.store.db import (
     AlertRow,
     BriefingCacheRow,
@@ -39,6 +42,20 @@ class SnapshotMismatch(Exception):
 
 
 SNAPSHOT_TTL = timedelta(hours=24)
+
+
+def state_key(flight: Flight) -> str:
+    """Identity of a scheduled flight: SIM day + id + departure minute. SIM ids repeat daily
+    (SIM-121 exists every day), so keying by id alone let a rehearsal approval reappear."""
+    dep = flight.departure_at.astimezone(UTC)
+    return f"{sim_day(dep).isoformat()}:{flight.id}:{dep:%H%M}"
+
+
+@dataclass(frozen=True)
+class FlightDecisionState:
+    state: str  # "approved" | "held"
+    decision_id: str
+    alternative: AlternativeChoice | None = None  # the approved alternative, if one was chosen
 
 
 class DecisionConflict(Exception):
@@ -78,7 +95,9 @@ class Repository:
                     ServedSnapshotRow.created_at < created_at - SNAPSHOT_TTL
                 )
             )
-            state = s.get(FlightStateRow, snapshot.flight.id)
+            state = s.get(FlightStateRow, state_key(snapshot.flight))
+            if state is not None and not self._applies(state, created_at):
+                state = None
             seen = state.decision_id if state is not None else ""
             row = s.get(ServedSnapshotRow, sha256)
             if row is not None:
@@ -95,6 +114,12 @@ class Repository:
                     seen_decision_id=seen,
                 )
             )
+
+    @staticmethod
+    def _applies(row: FlightStateRow, as_of: datetime) -> bool:
+        """A decision applies only once data time has reached it (a replay restarted before the
+        decision was made does not inherit it)."""
+        return row.decided_data_at is not None and row.decided_data_at <= as_of
 
     def snapshot_seen_decision(self, sha256: str) -> str | None:
         """The flight's decision id when this snapshot was last served ("" = none)."""
@@ -126,6 +151,7 @@ class Repository:
         seen_decision_id: str,
         snapshot_cycle_id: str,
         latest_cycle_id: Callable[[], str],
+        as_of: datetime | None = None,
     ) -> None:
         """Insert the decision and update the flight's state in ONE transaction, compare-and-set.
 
@@ -136,14 +162,28 @@ class Repository:
         concurrent decisions on one snapshot cannot both win on SQLite or PostgreSQL.
         """
         req = decision.request
+        key = state_key(decision.snapshot.flight)
+        data_at = decision.snapshot.valid_at  # DATA time of the decision (replay-aware)
+        now_data = as_of or data_at
         try:
             with self.session() as s, s.begin():
                 if seen_decision_id == "":
+                    # rows from a "future" (a rewound replay) never applied: replace them
+                    s.execute(
+                        sa.delete(FlightStateRow).where(
+                            FlightStateRow.flight_id == key,
+                            sa.or_(
+                                FlightStateRow.decided_data_at.is_(None),
+                                FlightStateRow.decided_data_at > now_data,
+                            ),
+                        )
+                    )
                     s.add(
                         FlightStateRow(
-                            flight_id=decision.flight_id,
+                            flight_id=key,
                             state=state,
                             decided_at=decision.created_at,
+                            decided_data_at=data_at,
                             decision_id=decision.id,
                         )
                     )
@@ -152,11 +192,14 @@ class Repository:
                     res = s.execute(
                         sa.update(FlightStateRow)
                         .where(
-                            FlightStateRow.flight_id == decision.flight_id,
+                            FlightStateRow.flight_id == key,
                             FlightStateRow.decision_id == seen_decision_id,
                         )
                         .values(
-                            state=state, decided_at=decision.created_at, decision_id=decision.id
+                            state=state,
+                            decided_at=decision.created_at,
+                            decided_data_at=data_at,
+                            decision_id=decision.id,
                         )
                     )
                     if res.rowcount != 1:  # type: ignore[attr-defined]
@@ -185,16 +228,37 @@ class Repository:
         except IntegrityError as exc:
             raise DecisionConflict("decided_since") from exc
 
-    def current_decision_id(self, flight_id: str) -> str:
-        """The flight's latest decision id ("" = never decided)."""
+    def current_decision_id(self, flight: Flight, as_of: datetime) -> str:
+        """The flight's latest decision id that applies at data time `as_of` ("" = none)."""
         with self.session() as s:
-            row = s.get(FlightStateRow, flight_id)
-            return row.decision_id if row is not None else ""
+            row = s.get(FlightStateRow, state_key(flight))
+            return row.decision_id if row is not None and self._applies(row, as_of) else ""
+
+    def get_decision(self, decision_id: str, *, verify: bool = True) -> Decision | None:
+        """One decision. `verify=False` skips the hash check (the PDF reports a mismatch
+        instead of failing)."""
+        with self.session() as s:
+            row = s.get(DecisionRow, decision_id)
+            return None if row is None else self._decision(row, verify=verify)
+
+    def clear_states_after(self, data_time: datetime) -> int:
+        """Forget flight states decided after `data_time` (the replay went back). Decisions
+        stay (append-only); only the "current state" cache is cleared. Returns rows removed."""
+        with self.session() as s, s.begin():
+            res = s.execute(
+                sa.delete(FlightStateRow).where(
+                    sa.or_(
+                        FlightStateRow.decided_data_at.is_(None),
+                        FlightStateRow.decided_data_at > data_time,
+                    )
+                )
+            )
+            return int(res.rowcount or 0)  # type: ignore[attr-defined]
 
     @staticmethod
-    def _decision(row: DecisionRow) -> Decision:
+    def _decision(row: DecisionRow, *, verify: bool = True) -> Decision:
         snap = DecisionSnapshot.model_validate(row.snapshot)
-        if sha256_of(snap) != row.snapshot_sha256:
+        if verify and sha256_of(snap) != row.snapshot_sha256:
             raise SnapshotMismatch(row.id)
         return Decision(
             id=row.id,
@@ -228,15 +292,35 @@ class Repository:
             return [self._decision(r) for r in s.scalars(q)]
 
     # ------------------------------------------------------------ flight state
-    def flight_states(self) -> dict[str, str]:
+    def flight_states(
+        self, flights: Sequence[Flight], as_of: datetime
+    ) -> dict[str, FlightDecisionState]:
+        """flight id -> its human decision, for the given scheduled flights, as of data time
+        `as_of` (decisions made later in data time do not apply)."""
+        keys = {state_key(f): f.id for f in flights}
+        out: dict[str, FlightDecisionState] = {}
+        if not keys:
+            return out
         with self.session() as s:
-            return {r.flight_id: r.state for r in s.scalars(sa.select(FlightStateRow))}
+            q = sa.select(FlightStateRow).where(FlightStateRow.flight_id.in_(list(keys)))
+            for r in s.scalars(q):
+                if not self._applies(r, as_of):
+                    continue
+                alt = None
+                if r.state == "approved":
+                    d = s.get(DecisionRow, r.decision_id)
+                    if d is not None and d.alternative:
+                        alt = AlternativeChoice.model_validate(d.alternative)
+                out[keys[r.flight_id]] = FlightDecisionState(r.state, r.decision_id, alt)
+        return out
 
-    def held_flights(self) -> dict[str, str]:
-        """flight_id -> id of the decision that put it on hold."""
-        with self.session() as s:
-            q = sa.select(FlightStateRow).where(FlightStateRow.state == "held")
-            return {r.flight_id: r.decision_id for r in s.scalars(q)}
+    def held_flights(self, flights: Sequence[Flight], as_of: datetime) -> dict[str, str]:
+        """flight id -> id of the decision that put it on hold."""
+        return {
+            fid: st.decision_id
+            for fid, st in self.flight_states(flights, as_of).items()
+            if st.state == "held"
+        }
 
     # ------------------------------------------------------------ alerts
     @staticmethod

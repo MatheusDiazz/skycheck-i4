@@ -33,9 +33,11 @@ from skycheck.config import get_settings
 from skycheck.contracts import (
     Alert,
     AlternativeChoice,
+    AlternativeEvaluation,
     AlternativeOption,
     AlternativesResponse,
     Answer,
+    ApprovedAlternative,
     Briefing,
     BriefingView,
     Color,
@@ -44,16 +46,23 @@ from skycheck.contracts import (
     DecisionRequest,
     DecisionSnapshot,
     Fact,
+    Flight,
     FlightDetail,
     QuestionRequest,
     RosterUser,
     SeenRequest,
+    worst,
 )
-from skycheck.core.alternatives import suggest
+from skycheck.core.alternatives import candidates, suggest
 from skycheck.cycle import reage_result, schedule_error
 from skycheck.hashing import sha256_of
 from skycheck.llm.facts import facts_for_flight, flight_color
-from skycheck.store.repo import DecisionConflict, Repository, SnapshotMismatch
+from skycheck.store.repo import (
+    DecisionConflict,
+    FlightDecisionState,
+    Repository,
+    SnapshotMismatch,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -110,43 +119,103 @@ def fallback_briefing(
     )
 
 
+def departure_of(flight: Flight) -> datetime:
+    """When the flight really leaves: the approved alternative's departure if there is one."""
+    alt = flight.approved_alternative
+    return alt.departure_at if alt is not None else flight.departure_at
+
+
+def last_exit_of(flight: Flight) -> datetime:
+    alt = flight.approved_alternative
+    timings = alt.timings if alt is not None else flight.timings
+    return timings[-1].exit_at if timings else departure_of(flight)
+
+
 def time_state(detail: FlightDetail, data_now: datetime) -> str:
-    """scheduled / airborne / landed at `data_now`, from the flight's own timings."""
+    """scheduled / airborne / landed at `data_now`, from the flight's own (or its approved
+    alternative's) timings."""
     fl = detail.flight
-    if fl.departure_at > data_now:
+    if departure_of(fl) > data_now:
         return "scheduled"
-    last_exit = fl.timings[-1].exit_at if fl.timings else fl.departure_at
-    return "airborne" if data_now <= last_exit else "landed"
+    return "airborne" if data_now <= last_exit_of(fl) else "landed"
 
 
 def departed(detail: FlightDetail, data_now: datetime) -> bool:
     """True once data time reaches the departure: nothing can be decided any more."""
-    return data_now >= detail.flight.departure_at
+    return data_now >= departure_of(detail.flight)
+
+
+def evaluate_approved(
+    flight: Flight, state: FlightDecisionState, evaluator: AlternativeEvaluator
+) -> ApprovedAlternative | None:
+    """The approved alternative re-evaluated on the CURRENT cycle (any failure = red)."""
+    choice = state.alternative
+    if choice is None:
+        return None
+    candidate = flight.model_copy(
+        update={"departure_at": choice.departure_at, "destination": choice.destination}
+    )
+    try:
+        evaluated, colors = evaluator.detail(candidate)
+        return ApprovedAlternative(
+            departure_at=choice.departure_at,
+            destination=choice.destination,
+            route_id=evaluated.route_id,
+            timings=list(evaluated.timings),
+            status=evaluated.status,
+            segment_colors=colors,
+            decision_id=state.decision_id,
+        )
+    except Exception:  # unknown is red (rule 2)
+        LOG.exception("approved alternative of %s could not be evaluated", flight.id)
+        return ApprovedAlternative(
+            departure_at=choice.departure_at,
+            destination=choice.destination,
+            route_id=flight.route_id,
+            timings=[],
+            status="red",
+            segment_colors={},
+            decision_id=state.decision_id,
+        )
 
 
 def overlay_state(
-    detail: FlightDetail, states: Mapping[str, str], data_now: datetime
+    detail: FlightDetail,
+    states: Mapping[str, FlightDecisionState],
+    data_now: datetime,
+    evaluator: AlternativeEvaluator | None = None,
 ) -> FlightDetail:
     """Merge the human decision into the flight's state (rule 6: no implicit dispatch).
 
     - held stays held, whatever the clock says;
-    - approved shows `approved` until departure, then the time-based airborne/landed;
+    - approved shows `approved` until departure, then the time-based airborne/landed. When a
+      suggested ALTERNATIVE was approved the flight carries it (`approved_alternative`,
+      re-evaluated on every served cycle), and departure/timings are the alternative's;
     - undecided stays `scheduled` even after its departure time: a flight a human never
       approved is never shown as airborne or landed. It can no longer be decided either
       (`departure_passed`), so it simply stays unflown. The `state` contract has no
       "missed" value; adding one is a `contract:` change.
     """
     decided = states.get(detail.flight.id)
+    flight = detail.flight
     new: str
-    if decided == "held":
+    if decided is not None and decided.state == "held":
         new = "held"
-    elif decided == "approved":
-        new = "approved" if detail.flight.departure_at > data_now else time_state(detail, data_now)
+    elif decided is not None and decided.state == "approved":
+        if decided.alternative is not None and evaluator is not None:
+            flight = flight.model_copy(
+                update={"approved_alternative": evaluate_approved(flight, decided, evaluator)}
+            )
+            alt = flight.approved_alternative
+            if alt is not None:
+                flight = flight.model_copy(update={"status": worst(flight.status, alt.status)})
+        probe = detail.model_copy(update={"flight": flight})
+        new = "approved" if departure_of(flight) > data_now else time_state(probe, data_now)
     else:
         new = "scheduled"
-    if new == detail.flight.state:
+    if flight is detail.flight and new == flight.state:
         return detail
-    return detail.model_copy(update={"flight": detail.flight.model_copy(update={"state": new})})
+    return detail.model_copy(update={"flight": flight.model_copy(update={"state": new})})
 
 
 def current_color(detail: FlightDetail) -> Color:
@@ -196,9 +265,10 @@ class DecisionService:
             if reason is not None:
                 LOG.error("flights unavailable: %s", reason)
                 raise HTTPException(503, detail=f"flights unavailable: {reason}")
-        states = self.repo.flight_states()
         now = self.data_now(res)
-        details = [overlay_state(d, states, now) for d in res.flights]
+        states = self.repo.flight_states([d.flight for d in res.flights], now)
+        evaluator = AlternativeEvaluator(res, self._data_dir)
+        details = [overlay_state(d, states, now, evaluator) for d in res.flights]
         details.sort(key=lambda d: (d.flight.departure_at, d.flight.id))
         return res, details
 
@@ -220,22 +290,44 @@ class DecisionService:
         return self._options(res, detail)
 
     def _match_alternative(
-        self, res: CycleResult, detail: FlightDetail, chosen: AlternativeChoice
-    ) -> AlternativeOption:
+        self, res: CycleResult, detail: FlightDetail, chosen: AlternativeChoice, color: Color
+    ) -> tuple[AlternativeOption, dict[str, Color]]:
         """The chosen alternative must be one the API suggests for this flight NOW (recomputed
-        from the latest cycle); a hand-made or outdated one is refused (422)."""
-        for opt in self._options(res, detail).options:
+        from the latest cycle). One that was valid but is no longer green is 409
+        `alternative_changed` (the UI re-asks); a hand-made or unknown one is 422."""
+        now = self.data_now(res)
+        evaluator = AlternativeEvaluator(res, self._data_dir)
+        base = detail.flight
+        for opt in suggest(base, now, evaluator).options:
             if opt.departure_at == chosen.departure_at and opt.destination == chosen.destination:
-                return opt
+                cand = base.model_copy(
+                    update={"departure_at": opt.departure_at, "destination": opt.destination}
+                )
+                return opt, evaluator.detail(cand)[1]
+        valid = any(
+            base.departure_at + timedelta(minutes=shift) == chosen.departure_at
+            and dest == chosen.destination
+            for shift, dest, _route in candidates(base, now)
+        )
+        if valid:
+            cand = base.model_copy(
+                update={"departure_at": chosen.departure_at, "destination": chosen.destination}
+            )
+            try:
+                green = evaluator(cand).status == "green"
+            except Exception:
+                green = False
+            if not green:
+                raise HTTPException(409, detail={"reason": "alternative_changed", "current": color})
         raise HTTPException(
             422, detail="alternative is not one of the options currently suggested for this flight"
         )
 
     # ------------------------------------------------------------ report
     def report_pdf(self, flight_id: str, decision_id: str) -> bytes:
-        decision = next(
-            (d for d in self.repo.list_decisions(flight_id) if d.id == decision_id), None
-        )
+        decision = self.repo.get_decision(
+            decision_id, verify=False
+        )  # a tampered row: MISMATCH page
         if decision is None or decision.flight_id != flight_id:
             raise HTTPException(404, detail=f"unknown decision {decision_id!r} for {flight_id!r}")
         return render_report(decision, self._clock.now())
@@ -393,20 +485,29 @@ class DecisionService:
                 },
             )
         seen = repo.snapshot_seen_decision(req.shown_snapshot_sha256) or ""
-        if repo.current_decision_id(flight_id) != seen:  # decided since this was served
+        if (
+            repo.current_decision_id(detail.flight, self.data_now(res)) != seen
+        ):  # decided since this was served
             raise HTTPException(409, detail={"reason": "decided_since", "current": color})
         reason = (req.reason or "").strip() or None
         alternative: AlternativeChoice | None = None
+        evaluation: AlternativeEvaluation | None = None
         action_color = color
         if req.alternative is not None:
             # An accepted alternative passed every check (green): the approve flow applies with
             # ITS color, so a plain approve suffices. The flight shown in the snapshot is
             # unchanged and stays red/yellow in the row (rule 7).
-            opt = self._match_alternative(res, detail, req.alternative)
+            opt, seg_colors = self._match_alternative(res, detail, req.alternative, color)
             alternative = AlternativeChoice(
                 departure_at=opt.departure_at, destination=opt.destination
             )
             action_color = opt.status
+            evaluation = AlternativeEvaluation(
+                option=opt,
+                segment_colors=seg_colors,
+                cycle_id=res.cycle_id,
+                evaluated_at=self.data_now(res),
+            )
         if req.action not in allowed_actions(action_color):
             raise HTTPException(
                 409,
@@ -437,6 +538,10 @@ class DecisionService:
         digest = sha256_of(snapshot)
         if digest != req.shown_snapshot_sha256:  # belt and braces: get_snapshot already checks
             raise HTTPException(409, detail={"reason": "unknown_snapshot", "current": color})
+        if evaluation is not None:
+            # what the server evaluated for the chosen alternative goes INTO the hashed snapshot
+            snapshot = snapshot.model_copy(update={"alternative": evaluation})
+            digest = sha256_of(snapshot)
         decision = Decision(
             id=f"D-{uuid.uuid4().hex[:12]}",
             flight_id=flight_id,
@@ -452,6 +557,7 @@ class DecisionService:
                 seen_decision_id=seen,
                 snapshot_cycle_id=snapshot.cycle_id,
                 latest_cycle_id=lambda: self._latest().cycle_id,
+                as_of=self.data_now(res),
             )
         except DecisionConflict as exc:  # lost a race: nothing was written
             raise HTTPException(409, detail={"reason": exc.reason, "current": color}) from exc
