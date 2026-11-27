@@ -21,9 +21,10 @@ from skycheck.core import fact_ids, freshness, geo
 from skycheck.core.thresholds import (
     CEIL_GREEN,
     CEIL_MIN,
-    METAR_MAX_AGE,
+    FEED_FETCH_MAX_AGE,
     P_BELOW_RED,
     P_BELOW_YELLOW,
+    TS_AT_STATION_RADIUS,
     TS_RADIUS,
     VCTS_RADIUS,
     VIS_GREEN,
@@ -73,7 +74,8 @@ def _is_vicinity(token: str) -> bool:
 # ------------------------------------------------------------------ station rules
 def _station_hits(icao: str, obs: StationObs) -> list[RuleHit]:
     """Visibility, ceiling and on-station thunderstorm for a fresh, complete observation."""
-    assert obs.observed_at is not None and obs.visibility_mi is not None  # freshness checked
+    if obs.observed_at is None or obs.visibility_mi is None:  # freshness should have caught it
+        raise ValueError(f"{icao}: incomplete observation reached the station rules")
     fid = [fact_ids.metar(icao, obs.observed_at)]
     hits: list[RuleHit] = []
 
@@ -172,7 +174,8 @@ def _neighbour_ts_hits(inp: SegmentInputs) -> list[RuleHit]:
         lat, lon = inp.station_coords[icao]
         dist = geo.point_to_polyline_mi(lat, lon, inp.line)
         token = ts[0]
-        limit = TS_RADIUS.value + (VCTS_RADIUS.value if _is_vicinity(token) else 0)
+        buffer = VCTS_RADIUS if _is_vicinity(token) else TS_AT_STATION_RADIUS
+        limit = TS_RADIUS.value + buffer.value
         if dist <= limit:
             where = "in the vicinity of" if _is_vicinity(token) else "at"
             hits.append(
@@ -181,12 +184,13 @@ def _neighbour_ts_hits(inp: SegmentInputs) -> list[RuleHit]:
                     color="red",
                     message=(
                         f"thunderstorm {where} {icao} ({token}), "
-                        f"{_num(round(dist))} mi from the segment, "
-                        f"limit {_num(TS_RADIUS.value)} mi"
+                        f"{_num(round(dist))} mi from the segment; the storm can be up to "
+                        f"{_num(buffer.value)} mi from the station, so it may be within "
+                        f"{_num(TS_RADIUS.value)} mi (counted up to {_num(limit)} mi)"
                     ),
                     observed=round(dist, 1),
-                    threshold=TS_RADIUS.value,
-                    threshold_source=TS_RADIUS.source,
+                    threshold=limit,
+                    threshold_source=buffer.source,
                     fact_ids=[fact_ids.metar(icao, obs.observed_at)],
                 )
             )
@@ -202,7 +206,8 @@ def _in_force(h: HazardArea, at: datetime) -> bool:
 def _hazard_hits(inp: SegmentInputs) -> list[RuleHit]:
     hits: list[RuleHit] = []
     for h in sorted(inp.hazards, key=lambda x: (x.feed, x.id)):
-        if h.hazard.lower() != "ts" or not _in_force(h, inp.valid_at):
+        is_ts = h.feed == "cwa" or h.hazard.strip().lower() in {"ts", "tsra", "convective"}
+        if not is_ts or not _in_force(h, inp.valid_at):
             continue
         dist = geo.polygon_distance_mi(h.geometry, inp.line)
         if dist <= TS_RADIUS.value:
@@ -294,9 +299,9 @@ def _weather(inp: SegmentInputs) -> tuple[list[RuleHit], list[str]]:
 
 
 def _evaluate(inp: SegmentInputs) -> SegmentStatus:
-    w_hits = weather_hits(inp)
-    missing = _weather(inp)[1]
-    extra = list(inp.extra_hits)
+    w_hits, missing = _weather(inp)
+    # AI/extra hits may only RAISE severity (rule 3): a green extra hit carries nothing.
+    extra = [h for h in inp.extra_hits if h.color != "green"]
     traffic = list(inp.traffic_hits)
     weather_color = combine(*(h.color for h in w_hits), *(h.color for h in extra))
     traffic_color = combine(*(h.color for h in traffic))
@@ -323,10 +328,10 @@ def _pipeline_error(inp: SegmentInputs, exc: BaseException) -> SegmentStatus:
         RuleHit(
             rule_id="NO_DATA",
             color="red",
-            message=f"segment pipeline error: {type(exc).__name__}",
+            message=f"segment pipeline error: {type(exc).__name__}: {str(exc)[:120]}",
             observed="pipeline error",
             threshold=None,
-            threshold_source=METAR_MAX_AGE.source,
+            threshold_source=FEED_FETCH_MAX_AGE.source,
             fact_ids=[fact_ids.freshness(inp.segment_id, inp.valid_at)],
         ),
         RuleHit(

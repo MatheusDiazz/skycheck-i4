@@ -125,7 +125,8 @@ def _neighbour(dist_mi: float, wx: str = "TSRA", **kw: Any) -> rules.SegmentInpu
     ("dist", "wx", "color"),
     [
         (19, "TSRA", "red"),
-        (21, "TSRA", "green"),
+        (24, "TSRA", "red"),  # plain TS: storm within ~5 mi of the station (FMH-1)
+        (26, "TSRA", "green"),
         (29, "VCTS", "red"),  # vicinity may reach 10 mi closer
         (31, "VCTS", "green"),
     ],
@@ -173,7 +174,8 @@ def test_hazard_message_within() -> None:
 
 def test_non_ts_or_expired_hazard_ignored() -> None:
     geom = square(MID_LAT, MID_LON)
-    assert evaluate_segment(inputs(hazards=[hazard(geom, kind="ifr")])).color == "green"
+    ifr = hazard(geom, kind="ifr").model_copy(update={"feed": "gairmet"})
+    assert evaluate_segment(inputs(hazards=[ifr])).color == "green"
     expired = hazard(geom).model_copy(update={"valid_to": T0 - timedelta(minutes=1)})
     future = hazard(geom).model_copy(update={"valid_from": T0 + timedelta(minutes=1)})
     assert evaluate_segment(inputs(hazards=[expired, future])).color == "green"
@@ -186,7 +188,7 @@ def test_non_ts_or_expired_hazard_ignored() -> None:
 def test_bad_hazard_geometry_fails_red() -> None:
     s = evaluate_segment(inputs(hazards=[hazard({"type": "Point", "coordinates": [0, 0]})]))
     assert s.color == "red"
-    assert s.hits[0].message == "segment pipeline error: ValueError"
+    assert s.hits[0].message.startswith("segment pipeline error: ValueError")
 
 
 # ------------------------------------------------------------------ freshness on segments
@@ -251,11 +253,11 @@ def test_exception_in_pipeline_is_red(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(_: Any) -> list[RuleHit]:
         raise RuntimeError("x")
 
-    monkeypatch.setattr(rules, "weather_hits", boom)
+    monkeypatch.setattr(rules, "_weather", boom)
     s = evaluate_segment(inputs())
     assert (s.color, s.weather_color) == ("red", "red")
     assert s.hits[0].rule_id == "NO_DATA"
-    assert s.hits[0].message == "segment pipeline error: RuntimeError"
+    assert s.hits[0].message.startswith("segment pipeline error: RuntimeError")
     assert s.missing_stations == ["KLAL", "KTPA"]
     assert s.p_below_limits is None
 
@@ -324,3 +326,70 @@ def test_extra_hits_never_lower_severity(
     assert SEVERITY[more.weather_color] >= SEVERITY[base.weather_color]
     if p is None:
         assert base.color != "green"
+
+
+def test_any_cwa_area_counts_as_thunderstorm() -> None:
+    geom = square(MID_LAT, MID_LON)
+    assert evaluate_segment(inputs(hazards=[hazard(geom, kind="unknown")])).color == "red"
+
+
+def test_green_extra_hits_are_ignored_not_errors() -> None:
+    green = RuleHit(
+        rule_id="PIREP_MOD_PLUS", color="green", message="x", threshold_source="TEAM DEMO SETTING"
+    )
+    base = evaluate_segment(inputs())
+    s = evaluate_segment(inputs(extra_hits=[green]))
+    assert s.color == base.color and all(h.rule_id != "PIREP_MOD_PLUS" for h in s.hits)
+
+
+def test_feed_failure_hit_has_no_metar_age_threshold() -> None:
+    s = evaluate_segment(inputs(failed_feeds=frozenset({"cwa"})))
+    feed_hit = next(h for h in s.hits if h.message == "feed cwa failed")
+    assert feed_hit.threshold is None and feed_hit.threshold_source == "TEAM DEMO SETTING"
+
+
+def test_neighbour_ts_message_states_effective_limit() -> None:
+    s = evaluate_segment(_neighbour(24, "TSRA"))
+    hit = next(h for h in s.hits if h.rule_id == "TS_WITHIN_20")
+    assert hit.threshold == 25 and "25 mi" in hit.message
+
+
+_obs_strategy = st.builds(
+    lambda vis, ceil, sky, age, missing, ts: obs(
+        "KTPA",
+        vis=vis,
+        ceil=ceil,
+        sky=sky,
+        age_min=age,
+        missing=missing,
+        wx=["TSRA"] if ts else [],
+    ),
+    st.one_of(st.none(), st.floats(0, 15)),
+    st.one_of(st.none(), st.integers(0, 12000)),
+    st.booleans(),
+    st.floats(-1, 200),
+    st.booleans(),
+    st.booleans(),
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(_obs_strategy, st.one_of(st.none(), st.floats(0, 1)))
+def test_rule2_any_unusable_station_is_red_no_data(o: Any, p: float | None) -> None:
+    from skycheck.core.freshness import check_station
+
+    s = evaluate_segment(inputs(obs_by_icao={"KLAL": obs("KLAL"), "KTPA": o}, p_below_limits=p))
+    if not check_station(o, T0).ok:
+        assert s.color == "red" and "NO_DATA" in _ids(s) and "KTPA" in s.missing_stations
+    if p is None:
+        assert s.color != "green"
+
+
+def test_every_fetched_station_has_coordinates() -> None:
+    from pathlib import Path
+
+    from skycheck.cycle import load_station_coords
+    from skycheck.ingest.aviationweather import STATIONS
+
+    data_dir = Path(__file__).resolve().parents[4] / "data"
+    assert set(STATIONS) <= set(load_station_coords(data_dir))

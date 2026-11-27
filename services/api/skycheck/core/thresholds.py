@@ -49,6 +49,9 @@ TS_RADIUS = Threshold(20, "mi", SPEC)  # thunderstorm within -> red
 # METAR "VC" (vicinity) means 5-10 SM from the station; a VCTS at a neighbour station counts
 # if the station is within TS_RADIUS + this of the segment (outer edge, conservative).
 VCTS_RADIUS = Threshold(10, "mi", FAA_CONFIRM)  # FAA METAR coding (FMH-1), CONFIRM
+# A plain "TS" at a station means the storm is within ~5 mi of it (FMH-1), not on top of it:
+# a neighbour TS counts when the station is within TS_RADIUS + this of the segment. ADR 0004.
+TS_AT_STATION_RADIUS = Threshold(5, "mi", FAA_CONFIRM)
 P_BELOW_YELLOW = Threshold(0.30, "probability", SPEC)  # > -> yellow
 P_BELOW_RED = Threshold(0.60, "probability", TEAM)  # > -> red
 

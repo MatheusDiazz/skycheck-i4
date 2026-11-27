@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 from skycheck.contracts import RuleHit, StationObs
 from skycheck.core import fact_ids
-from skycheck.core.thresholds import FUTURE_AGE_TOLERANCE_S, METAR_MAX_AGE
+from skycheck.core.thresholds import FEED_FETCH_MAX_AGE, FUTURE_AGE_TOLERANCE_S, METAR_MAX_AGE
 
 _MAX_AGE = timedelta(minutes=METAR_MAX_AGE.value)
 _FUTURE_TOL = timedelta(seconds=FUTURE_AGE_TOLERANCE_S)
@@ -82,14 +82,18 @@ def check_station(obs: StationObs | None, valid_at: datetime) -> StationCheck:
     return StationCheck(icao, True, None)
 
 
-def _no_data(subject: str, message: str, observed: str, valid_at: datetime) -> RuleHit:
+def _no_data(
+    subject: str, message: str, observed: str, valid_at: datetime, *, feed: bool = False
+) -> RuleHit:
+    # A station is judged against the 90-min METAR age; a failed feed has no age cut-off.
+    th = FEED_FETCH_MAX_AGE if feed else METAR_MAX_AGE
     return RuleHit(
         rule_id="NO_DATA",
         color="red",
         message=message,
         observed=observed,
-        threshold=METAR_MAX_AGE.value,
-        threshold_source=METAR_MAX_AGE.source,
+        threshold=None if feed else th.value,
+        threshold_source=th.source,
         fact_ids=[fact_ids.freshness(subject, valid_at)],
     )
 
@@ -125,5 +129,5 @@ def no_data_hits(
             missing.add(icao)
             hits.append(_no_data(icao, f"no data from {icao}: {reason}", reason, valid_at))
     for feed in feeds:
-        hits.append(_no_data(feed, f"feed {feed} failed", "feed failed", valid_at))
+        hits.append(_no_data(feed, f"feed {feed} failed", "feed failed", valid_at, feed=True))
     return hits, sorted(missing)
