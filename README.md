@@ -188,6 +188,14 @@ infra/deploy.sh        # build image → skycheck-api (public) + skycheck-worker
 
 ## Testing and accuracy
 
+The M2 deterministic weather rules have an offline regression evaluator:
+`uv run --project services/api python -m evals.weather_rules` from the repository
+root. It writes dated results and a confusion matrix to
+`evals/results/weather_rules.json`. See
+[`docs/models-work-and-integration.md`](docs/models-work-and-integration.md) for
+Matheus's task mapping, design pattern, DATA/LLM integration and test commands.
+These synthetic policy checks are separate from M5 forecast accuracy.
+
 The headline metric is the **missed-danger rate**: how often SkyCheck said green when the weather or traffic was actually unsafe.
 
 | Part | Test set | Pass mark (team target) |

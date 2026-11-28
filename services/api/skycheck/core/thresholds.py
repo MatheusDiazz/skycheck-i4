@@ -10,21 +10,39 @@ is explained. Sources:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from typing import Literal, get_args
+
+ThresholdSource = Literal[
+    "FDOT plan p.3",
+    "FDOT plan p.26",
+    "SkyCheck spec",
+    "FAA VFR/MVFR - CONFIRM",
+    "TEAM DEMO SETTING",
+]
 
 
 @dataclass(frozen=True)
 class Threshold:
     value: float
     unit: str
-    source: str
+    source: ThresholdSource
+
+    def __post_init__(self) -> None:
+        if self.source not in get_args(ThresholdSource):
+            raise ValueError("threshold source must be one of the documented labels")
+        if isinstance(self.value, bool) or not math.isfinite(self.value):
+            raise ValueError("threshold value must be finite")
+        if not self.unit.strip():
+            raise ValueError("threshold unit must be nonempty")
 
 
-FDOT_P3 = "FDOT plan p.3"
-FDOT_P26 = "FDOT plan p.26"
-SPEC = "SkyCheck spec"
-FAA_CONFIRM = "FAA VFR/MVFR - CONFIRM"
-TEAM = "TEAM DEMO SETTING"
+FDOT_P3: ThresholdSource = "FDOT plan p.3"
+FDOT_P26: ThresholdSource = "FDOT plan p.26"
+SPEC: ThresholdSource = "SkyCheck spec"
+FAA_CONFIRM: ThresholdSource = "FAA VFR/MVFR - CONFIRM"
+TEAM: ThresholdSource = "TEAM DEMO SETTING"
 
 # --- weather colors (README color table) ---
 VIS_MIN = Threshold(3, "mi", FDOT_P26)  # below -> red
@@ -32,6 +50,9 @@ VIS_GREEN = Threshold(5, "mi", FAA_CONFIRM)  # 3..5 -> yellow
 CEIL_MIN = Threshold(1000, "ft", FAA_CONFIRM)  # below -> red
 CEIL_GREEN = Threshold(3000, "ft", FAA_CONFIRM)  # 1000..3000 -> yellow
 TS_RADIUS = Threshold(20, "mi", SPEC)  # thunderstorm within -> red
+# Conservative numerical comparison allowance (~1.6 mm), not a changed weather
+# limit. Covers floating-point boundary uncertainty in the geometry calculation.
+GEOMETRY_DISTANCE_TOLERANCE = Threshold(0.000001, "mi", TEAM)
 P_BELOW_YELLOW = Threshold(0.30, "probability", SPEC)  # > -> yellow
 P_BELOW_RED = Threshold(0.60, "probability", TEAM)  # > -> red
 
