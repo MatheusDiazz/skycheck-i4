@@ -17,6 +17,10 @@ It covers the four first routes in FDOT's *Advanced Air Mobility Business Plan* 
 - Source plan: [`docs/fdot-aam-business-plan.pdf`](docs/fdot-aam-business-plan.pdf)
 - Build plan and milestones: [`docs/build-plan.md`](docs/build-plan.md)
 - Instructions for AI coding agents: [`AGENTS.md`](AGENTS.md)
+- M5 implementation and measured limitations: [`docs/m5-weather-model.md`](docs/m5-weather-model.md).
+  Training/evaluation/inference code is implemented locally; the first calibrated
+  candidate fails the missed-danger release gate and remains disabled. GCS,
+  worker/API wiring and the forecast slider are still pending.
 
 ---
 

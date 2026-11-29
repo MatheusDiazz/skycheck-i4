@@ -80,7 +80,18 @@ uv run python -m evals.run all     # run from services/api; writes evals/results
 # history + demo day (models lane)
 uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
 uv run --project services/api python -m models.demo_day.screen [--fixture YYYY-MM-DD]   # from repo root
+
+# M5 weather model (from repo root; real archive required, artifacts stay ignored)
+uv run --project services/api python -m models.weather.train --data-kind real_iem
+uv run --project services/api python -m models.weather.evaluate   # score saved native model; no fitting
 ```
+
+M5 engineering and release are separate: the current calibrated candidate fails
+the missed-danger gate and the normal loader rejects it. A successful training
+or reproducibility command does not approve deployment. See
+[`docs/m5-weather-model.md`](docs/m5-weather-model.md) for metrics, data hashes,
+limitations and the remaining worker/GCS/frontend handoffs. Runtime modules must
+not import `models` or `scripts`; use the shared `skycheck.ml` feature builder.
 
 If a command here does not exist yet, creating it is part of your task. Update this section when you create it.
 

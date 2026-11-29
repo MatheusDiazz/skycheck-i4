@@ -119,12 +119,21 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 
 ## M5: Weather prediction model (spec step 5)
 
-- [ ] `models/weather/`: features per station and lead time (0–3 h), e.g. recent visibility/ceiling trends, dewpoint spread, wind, hour of day, month, TS in the last N hours and TAF hints. Label: below limits (vis < 3 mi, ceiling < 1,000 ft or TS) at t + lead.
-- [ ] Time-based split: train on earlier months, test on later ones, **including summer storm season**. Compare against the **persistence baseline**.
-- [ ] Metrics: **missed-danger rate** (false negatives on unsafe), false-alarm rate, Brier score. Written to `evals/results/weather.json` with the test dates and set sizes.
+- [ ] `models/weather/`: features per station and lead time (0–3 h), e.g. recent visibility/ceiling trends, dewpoint spread, wind, hour of day, month, TS in the last N hours and TAF hints. Label: below limits (vis < 3 mi, ceiling < 1,000 ft or TS) at t + lead. **METAR feature/label pipeline implemented; historical TAF hints remain deferred because no TAF archive was supplied.**
+- [x] Time-based split: train on earlier months, test on later ones, **including summer storm season**. Compare against the **persistence baseline**. Calibration and candidate selection use separate chronological validation folds; label overlap is purged.
+- [x] Metrics: **missed-danger rate** (false negatives on unsafe), false-alarm rate, Brier score. Written to `evals/results/weather.json` with the test dates and set sizes. Includes recall, reliability, climatology and station/lead coverage.
 - [ ] The artifact is versioned and stored in GCS. `ml/weather_model.py` loads it and produces `p_below_limits`. A value > 0.30 means yellow (rule `P_BELOW_GT_30`, from the spec). A value > 0.60 means red (rule `P_BELOW_GT_60`, **TEAM DEMO SETTING**). The model also reports the main cause (thunderstorm, visibility or ceiling) for the message.
 - [ ] Test: a flight departing in 40 min is colored from the predictions at its ETAs, not from the current METAR.
 - [ ] FE time slider: Now / +1 h / +2 h / +3 h redraws the colors. Segment detail shows "72% chance of below-limits weather (thunderstorm) at 3:10".
+
+**Local M5 checkpoint (2026-11-29):** native artifact loading, shared features,
+calibration, a rules adapter and actual 40/40.5-minute inference tests are ready.
+The calibrated candidate fails the release gate: future recall 24.42% versus
+persistence 33.35%. It remains unavailable to the normal loader. The artifact/GCS
+and whole-flight ETA criteria above remain unticked until approved publication
+and worker/API integration; the adapter tests alone do not establish that flow.
+See [the M5 contribution record](m5-weather-model.md) and ADR 0005 for the full
+results, provisional holdout limitation and remaining DATA/FE work.
 
 ## M6: Traffic layer (spec step 6)
 

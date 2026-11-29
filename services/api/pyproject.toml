@@ -13,6 +13,9 @@ dependencies = [
   "google-genai>=1.0",
   "google-cloud-storage>=2.18",
   "apscheduler>=3.10,<4",
+  "numpy==2.5.5",
+  "xgboost==3.4.1",
+  "scikit-learn==1.9.1",
 ]
 
 [dependency-groups]
@@ -72,5 +75,5 @@ plugins = ["pydantic.mypy"]
 packages = ["skycheck"]
 
 [[tool.mypy.overrides]]
-module = ["google.*", "apscheduler.*"]
+module = ["google.*", "apscheduler.*", "sklearn.*"]
 ignore_missing_imports = true

@@ -7,8 +7,8 @@ the later trained-model milestones are listed separately below.
 | Milestone | Matheus's work | Connection to the LLM contribution | State in this contribution |
 |---|---|---|---|
 | M2 | Weather rules, threshold source labels, thunderstorm distance geometry, boundary/property tests | Produces the statuses and reasons that `build_facts` explains | Implemented as pure core functions; DATA integration remains |
-| M5 | Train the weather below-limits model using historical METARs and features known at prediction time | Supplies `p_below_limits`; it becomes a prediction fact and can raise weather severity | Future work; no trained artifact is claimed here |
-| M5 | Time-based evaluation against persistence and climatology, including storm season | Supplies honest model-quality results for Accuracy and the demo | Future: recall/missed danger, false alarms, Brier score, reliability bins, per-lead test dates/sizes |
+| M5 | Train the weather below-limits model using historical METARs and features known at prediction time | Supplies `p_below_limits`; it becomes a prediction fact and can raise weather severity | Pipeline and local native artifact implemented; candidate fails release and stays disabled; worker/GCS integration pending |
+| M5 | Time-based evaluation against persistence and climatology, including storm season | Supplies honest model-quality results for Accuracy and the demo | Real-data report and reproducible evaluation implemented: recall/missed danger, false alarms, Brier, reliability and station/lead coverage |
 | M7 | Learned traffic trajectory prediction using recorded tracks, with uncertainty | Traffic/conflict evidence becomes briefing facts and may raise status | Future; compare with straight-line baseline and take the more cautious result |
 | M7 | Replay close-call evaluations | Supports traffic Accuracy results and cited explanations | Future: close-call recall, warning lead time, false alarms per hour |
 | M9/M10 | Reproducible model reports and demo hardening | Feeds the Accuracy tab and validates the end-to-end replay | Future integration and validation |
@@ -17,6 +17,12 @@ The historical METAR parser and demo-day screening already existed before this
 work. The selected demo day is recorded in ADR 0001. Training an actual forecast
 model requires the historical data, leakage-safe labels/features and a time split;
 passing deterministic rules tests is not a model accuracy result.
+
+The separate [M5 record](m5-weather-model.md) now documents the implemented
+training/inference pipeline. The first calibrated candidate catches fewer
+dangerous future examples than persistence (24.42% versus 33.35%) and is rejected
+by the normal loader. The M2 completion notes below describe their original
+checkpoint; they are not evidence that M5 or deployment is complete.
 
 ## Design pattern
 
@@ -125,9 +131,10 @@ properties. Geometry tests cover known distances, segment endpoints/interiors,
 polygon intersections/holes, invalid shapes and invariants. Coverage and final
 verification results are recorded in the completion notes below.
 
-The worker wiring, raw advisory interpretation, API/UI behavior, trained weather
-model, learned trajectory model, live model evaluation and cloud deployment are
-separate tasks. The existing LLM PR remains separate from this M2 branch.
+The worker wiring, raw advisory interpretation, API/UI behavior, learned
+trajectory model, live model evaluation and cloud deployment remain separate
+tasks. M5 training/evaluation is now implemented as described above; its first
+candidate is not qualified for release. The existing LLM PR remains separate.
 
 ### Completion notes (2026-11-28)
 

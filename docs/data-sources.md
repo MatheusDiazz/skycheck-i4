@@ -36,6 +36,32 @@ The spec says its source details were written "from memory and must be confirmed
   - **The PIREP CSV is not RFC 4180.** REPORT text contains bare `"`, so read it with `csv.QUOTE_NONE`. The same report often appears twice under different PRODUCT_IDs, so de-duplicate it. Reports in this circle come from both ZJX and **ZMA** (the Melbourne area). Summer 2025 had 6,972 rows (June-July) and 8,012 rows (August-September). The example URL above ends on 09-30 00Z; the script uses `ets=2025-10-01`.
 - **adsb.lol globe_history (verified 2026-11-26):** the repos are `adsblol/globe_history_2025` and `adsblol/globe_history_2026`. There is one release per UTC day per source: `vYYYY.MM.DD-planes-readsb-prod-0`, plus `-staging-0` and `-mlatonly-0`. Each release is a tar split into 2 GB parts (`.tar.aa`, `.tar.ab`, ...), 3-4.2 GB per summer day, and it begins with `./acas/` and `LICENSE-ODbL.txt`. The assets accept HTTP range requests. The per-aircraft trace layout inside the tar is **UNVERIFIED** (nothing has been fully downloaded yet).
 
+### M5 historical-weather reproduction (2026-11-29)
+
+The existing IEM request was fetched once for the M5 experiment, without PIREP
+or live traffic calls. It returned 214,186 rows / 23,798,417 bytes, covering the
+nine stations and 2024-11-01 through 2026-10-31 UTC. CSV SHA-256:
+`cb97d89a0c060004aa1ec36380cd9aea6febaa6d0f468c4245a3e6d54663b844`.
+It remains at `data/raw/iem/asos_metar_20241101_20261101.csv` locally (ignored),
+with an ignored download manifest. No raw data or model bundle was uploaded to
+GCS in this contribution. The archived reports have observation timestamps,
+not audited receipt times; the as-of availability assumption is retrospective.
+There was no historical TAF input.
+
+The pure parser is now `skycheck/ml/metar.py`, shared with runtime;
+`models/common/metar.py` retains the old public imports. The feature/label layer
+preserves visibility bounds, excludes unknown labels and reports coverage.
+The current live ingestion path still needs a DATA-owned bounds fix; see the
+handoff in [m5-weather-model.md](m5-weather-model.md). The native artifact,
+time split, calibration and release rejection are documented there and in
+`evals/results/weather.json`. Re-evaluation requires the same archive hash.
+
+Native model format and validation references:
+[XGBoost model IO](https://xgboost.readthedocs.io/en/stable/tutorials/saving_model.html),
+[scikit-learn time-series split guidance](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html),
+and [IEM archive request help](https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?help).
+The implementation uses explicit purged date partitions, not `TimeSeriesSplit`.
+
 ## Traffic
 
 | | OpenSky (primary) | adsb.lol (fallback) |
