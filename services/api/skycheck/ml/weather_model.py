@@ -90,6 +90,7 @@ class WeatherModelMetadata(BaseModel):
     feature_version: str
     feature_names: tuple[str, ...] = Field(min_length=1)
     data_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    guidance_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     data_kind: Literal["real_iem", "synthetic"]
     train_start: datetime
     train_end: datetime
@@ -199,9 +200,18 @@ def _release_evidence(directory: Path, metadata: WeatherModelMetadata) -> bool:
     return (
         isinstance(gate, dict)
         and gate.get("approved") is True
+        and (
+            metadata.guidance_sha256 is None
+            or (
+                gate.get("requires_guidance_available") is True
+                and isinstance(gate.get("matched_ablation_model_sha256"), str)
+                and isinstance(gate.get("matched_ablation_cohort_sha256"), str)
+            )
+        )
         and evidence.get("model_sha256") == metadata.model_sha256
         and evidence.get("data_sha256") == metadata.data_sha256
         and evidence.get("feature_version") == metadata.feature_version
+        and evidence.get("guidance_sha256") == metadata.guidance_sha256
         and slope == metadata.calibration_slope
         and intercept == metadata.calibration_intercept
     )
@@ -220,17 +230,26 @@ def load_weather_model(
         import xgboost as xgb
 
         from skycheck.ml.weather_features import FEATURE_NAMES, FEATURE_VERSION
+        from skycheck.ml.weather_guidance import GUIDANCE_FEATURE_NAMES, GUIDANCE_FEATURE_VERSION
 
         root = Path(directory).resolve(strict=True)
         metadata = WeatherModelMetadata.model_validate_json(
             _read_file(root, "metadata.json", _MAX_METADATA_BYTES)
         )
+        expected_features = {
+            FEATURE_VERSION: FEATURE_NAMES,
+            GUIDANCE_FEATURE_VERSION: GUIDANCE_FEATURE_NAMES,
+        }.get(metadata.feature_version)
         if (
-            metadata.feature_version != FEATURE_VERSION
-            or metadata.feature_names != tuple(FEATURE_NAMES)
+            expected_features is None
+            or metadata.feature_names != tuple(expected_features)
             or metadata.xgboost_version != xgb.__version__
         ):
             raise ValueError("artifact feature/runtime version mismatch")
+        if (metadata.feature_version == GUIDANCE_FEATURE_VERSION) != (
+            metadata.guidance_sha256 is not None
+        ):
+            raise ValueError("guidance feature version requires its archive provenance")
         if not allow_unreleased and not _release_evidence(root, metadata):
             raise ValueError("artifact has no approved real-data release evaluation")
         raw_model = _read_file(root, metadata.model_file, _MAX_MODEL_BYTES)
@@ -241,8 +260,8 @@ def load_weather_model(
         configuration = json.loads(booster.save_config())
         if configuration["learner"]["objective"]["name"] != "binary:logistic":
             raise ValueError("weather model must predict a binary probability")
-        if booster.num_features() != len(FEATURE_NAMES) or booster.feature_names != list(
-            FEATURE_NAMES
+        if booster.num_features() != len(expected_features) or booster.feature_names != list(
+            expected_features
         ):
             raise ValueError("model feature order mismatch")
         return WeatherModel(booster, metadata, allow_unreleased=allow_unreleased)
@@ -327,6 +346,11 @@ class WeatherModel:
                 "model_version": self.metadata.model_version,
                 "model_sha256": self.metadata.model_sha256,
                 "data_sha256": self.metadata.data_sha256,
+                **(
+                    {"guidance_sha256": self.metadata.guidance_sha256}
+                    if self.metadata.guidance_sha256 is not None
+                    else {}
+                ),
                 "feature_version": self.metadata.feature_version,
                 "calibration_slope": self.metadata.calibration_slope,
                 "calibration_intercept": self.metadata.calibration_intercept,
@@ -415,6 +439,38 @@ class WeatherModel:
                     return None
             if any(field(name) not in {0, 1} for name in ("ts", "vcts", "cb_tcu")):
                 return None
+            if self.metadata.guidance_sha256 is not None:
+                from skycheck.ml.weather_guidance import (
+                    ASSUMED_AVAILABILITY_MINUTES,
+                    MAX_CYCLE_AGE_MINUTES,
+                )
+
+                available = field("guidance_available")
+                if available != 1:
+                    # The observation-only fallback has not been qualified.
+                    return None
+                if (
+                    not ASSUMED_AVAILABILITY_MINUTES
+                    <= field("guidance_age_minutes")
+                    <= (MAX_CYCLE_AGE_MINUTES)
+                ):
+                    return None
+                for side in ("lower", "upper"):
+                    offset = field(f"guidance_{side}_offset_minutes")
+                    if not math.isfinite(offset) or not 0 <= offset <= 60:
+                        return None
+                    for kind, maximum in (("cig_category", 8), ("vis_category", 7)):
+                        value = field(f"guidance_{side}_{kind}")
+                        if not math.isnan(value) and (
+                            not math.isfinite(value)
+                            or value != int(value)
+                            or not 1 <= value <= maximum
+                        ):
+                            return None
+                    for kind in ("lightning_probability", "convection_probability"):
+                        value = field(f"guidance_{side}_{kind}")
+                        if not math.isnan(value) and not 0 <= value <= 1:
+                            return None
             # NaN is the declared representation of unavailable OPTIONAL features.
             matrix = xgb.DMatrix(
                 values, feature_names=list(self.metadata.feature_names), missing=np.nan

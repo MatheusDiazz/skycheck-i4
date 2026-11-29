@@ -84,6 +84,8 @@ uv run --project services/api python -m models.demo_day.screen [--fixture YYYY-M
 # M5 weather model (from repo root; real archive required, artifacts stay ignored)
 uv run --project services/api python -m models.weather.train --data-kind real_iem
 uv run --project services/api python -m models.weather.evaluate   # score saved native model; no fitting
+uv run --project services/api python -m models.weather.fetch_guidance --start 2022-11-01 --end 2024-11-01
+uv run --project services/api python -m models.weather.qualify_guidance --help   # identical-cohort, no-refit qualification
 ```
 
 M5 engineering and release are separate: the current calibrated candidate fails

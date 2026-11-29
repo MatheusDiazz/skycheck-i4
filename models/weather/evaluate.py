@@ -9,7 +9,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from models.weather.dataset import build_dataset, load_history
+from models.weather.dataset import build_dataset, cohort_hash, load_history
+from models.weather.guidance_evaluation import guidance_evaluation, qualify_guidance
 from models.weather.train import (
     EVALUATION_LEADS,
     TrainingConfig,
@@ -20,6 +21,12 @@ from models.weather.train import (
     temporal_split,
 )
 from skycheck.clock import Clock, SystemClock
+from skycheck.ml.weather_guidance import (
+    GuidanceHistory,
+    GuidanceIndex,
+    GuidedFeatureBuilder,
+    load_guidance,
+)
 from skycheck.ml.weather_model import (
     _MAX_EVALUATION_BYTES,
     _read_file,
@@ -28,7 +35,9 @@ from skycheck.ml.weather_model import (
 )
 
 
-def reevaluate(csv_path: Path, artifact: Path, *, clock: Clock) -> dict[str, Any]:
+def reevaluate(
+    csv_path: Path, artifact: Path, *, clock: Clock, guidance: GuidanceHistory | None = None
+) -> dict[str, Any]:
     # Explicit research mode permits measuring a rejected candidate; it never
     # enables that candidate in the default runtime/worker loader.
     model = load_weather_model(artifact, allow_unreleased=True)
@@ -52,6 +61,11 @@ def reevaluate(csv_path: Path, artifact: Path, *, clock: Clock) -> dict[str, Any
     }
     if any(saved.get(key) != value for key, value in expected.items()):
         raise ValueError("candidate metadata and saved evaluation identity disagree")
+    actual_guidance_hash = guidance.input_sha256 if guidance is not None else None
+    if actual_guidance_hash != metadata.guidance_sha256 or (
+        saved.get("guidance_sha256") != metadata.guidance_sha256
+    ):
+        raise ValueError("guidance archive hash differs from candidate metadata")
     history = load_history(csv_path)
     if history.input_sha256 != metadata.data_sha256:
         raise ValueError("evaluation archive hash differs from training archive")
@@ -69,7 +83,12 @@ def reevaluate(csv_path: Path, artifact: Path, *, clock: Clock) -> dict[str, Any
         max_false_alarm_rate=saved["release_gate"]["max_false_alarm_rate"],
     )
     dataset = build_dataset(
-        history, leads_minutes=EVALUATION_LEADS, sample_minutes=config.sample_minutes
+        history,
+        leads_minutes=EVALUATION_LEADS,
+        sample_minutes=config.sample_minutes,
+        feature_builder=GuidedFeatureBuilder(history.observations, GuidanceIndex(guidance.records))
+        if guidance is not None
+        else None,
     )
     split = temporal_split(dataset.examples, config)
     # Offline batch scoring only: shared runtime loading already validated the
@@ -86,12 +105,26 @@ def reevaluate(csv_path: Path, artifact: Path, *, clock: Clock) -> dict[str, Any
     gate = release_gate(
         evaluation, data_kind=config.data_kind, max_false_alarm_rate=config.max_false_alarm_rate
     )
+    subgroups = None
+    if guidance is not None:
+        subgroups = guidance_evaluation(split.test, probabilities, train=split.train)
+        if "matched_ablation" in saved:
+            gate = qualify_guidance(
+                evaluation,
+                subgroups,
+                saved["matched_ablation"],
+                data_kind=config.data_kind,
+                max_false_alarm_rate=config.max_false_alarm_rate,
+                data_sha256=metadata.data_sha256,
+            )
     return {
         **saved,
         "reevaluated_at": clock.now().isoformat(),
         "test": evaluation,
         "release_gate": gate,
         "quality": dataset.quality,
+        "cohort_sha256": cohort_hash(split.test),
+        **({"guidance_subgroups": subgroups} if subgroups is not None else {}),
         "reproduces_saved_test_metrics": evaluation == saved["test"],
         "reproduces_saved_release_gate": gate == saved["release_gate"],
     }
@@ -103,11 +136,17 @@ def main() -> int:
         "--csv", type=Path, default=Path("data/raw/iem/asos_metar_20241101_20261101.csv")
     )
     parser.add_argument("--artifact", type=Path, default=Path("models/artifacts/weather-v1"))
+    parser.add_argument("--guidance", type=Path, nargs="+")
     parser.add_argument(
         "--output", type=Path, default=Path("evals/results/weather_reevaluated.json")
     )
     args = parser.parse_args()
-    report = reevaluate(args.csv, args.artifact, clock=SystemClock())
+    report = reevaluate(
+        args.csv,
+        args.artifact,
+        clock=SystemClock(),
+        guidance=load_guidance(args.guidance) if args.guidance else None,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"

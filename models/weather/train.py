@@ -27,6 +27,13 @@ from models.weather.metrics import binary_metrics
 from skycheck.clock import Clock, SystemClock
 from skycheck.core import thresholds as th
 from skycheck.ml.weather_features import FEATURE_VERSION
+from skycheck.ml.weather_guidance import (
+    GUIDANCE_FEATURE_VERSION,
+    GuidanceHistory,
+    GuidanceIndex,
+    GuidedFeatureBuilder,
+    load_guidance,
+)
 from skycheck.ml.weather_model import (
     CALIBRATION_EPSILON,
     WeatherModelMetadata,
@@ -348,13 +355,24 @@ def release_gate(
 
 
 def train_pipeline(
-    csv_path: Path, bundle_dir: Path, *, config: TrainingConfig, clock: Clock
+    csv_path: Path,
+    bundle_dir: Path,
+    *,
+    config: TrainingConfig,
+    clock: Clock,
+    guidance: GuidanceHistory | None = None,
 ) -> dict[str, Any]:
     print("Loading historical METARs", file=sys.stderr, flush=True)
     history = load_history(csv_path)
     dataset = build_dataset(
-        history, leads_minutes=EVALUATION_LEADS, sample_minutes=config.sample_minutes
+        history,
+        leads_minutes=EVALUATION_LEADS,
+        sample_minutes=config.sample_minutes,
+        feature_builder=GuidedFeatureBuilder(history.observations, GuidanceIndex(guidance.records))
+        if guidance is not None
+        else None,
     )
+    feature_version = GUIDANCE_FEATURE_VERSION if guidance is not None else FEATURE_VERSION
     split = temporal_split(dataset.examples, config)
     print(
         f"Split rows: train={len(split.train)} validation={len(split.validation)} "
@@ -436,7 +454,9 @@ def train_pipeline(
         "test_date": at.date().isoformat(),
         "data_sha256": dataset.input_sha256,
         "model_sha256": model_sha,
-        "feature_version": FEATURE_VERSION,
+        "feature_version": feature_version,
+        "guidance_sha256": guidance.input_sha256 if guidance is not None else None,
+        "guidance_quality": guidance.quality if guidance is not None else None,
         "model_version": config.model_version,
         "seed": config.seed,
         "calibration": {"slope": slope, "intercept": intercept},
@@ -481,6 +501,34 @@ def train_pipeline(
             ),
         ],
     }
+    if guidance is not None:
+        report["limitations"][-1] = (
+            "The prior observation-only 2026 test was inspected; this distinct 2024 test "
+            "was declared before scoring and is not used for selection or tuning."
+        )
+        available_index = dataset.feature_names.index("guidance_available")
+        report["guidance_coverage"] = {
+            group: {
+                "rows": len(rows),
+                "available": sum(row.features[available_index] == 1 for row in rows),
+            }
+            for group, rows in (
+                ("train", split.train),
+                ("validation", split.validation),
+                ("test", split.test),
+                *(
+                    (station, tuple(row for row in split.test if row.station == station))
+                    for station in sorted({row.station for row in split.test})
+                ),
+            )
+        }
+        report["limitations"].extend(
+            [
+                "LAMP runtime+90min availability is an assumption, not an audited receipt.",
+                "IEM retains only 00/06/12/18 LAMP cycles and truncates nominal bulletin minutes.",
+                "LAMP categorical ceiling/visibility are encodings, not direct feet/miles.",
+            ]
+        )
     report_text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
     evaluation_path = bundle_dir / "evaluation.json"
     evaluation_path.write_text(report_text, encoding="utf-8")
@@ -489,7 +537,8 @@ def train_pipeline(
         model_file=model_file,
         model_sha256=model_sha,
         feature_names=dataset.feature_names,
-        feature_version=FEATURE_VERSION,
+        feature_version=feature_version,
+        guidance_sha256=guidance.input_sha256 if guidance is not None else None,
         data_sha256=dataset.input_sha256,
         data_kind=config.data_kind,
         train_start=config.train_start,
@@ -520,9 +569,36 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=Path("evals/results/weather.json"))
     parser.add_argument("--data-kind", choices=("real_iem", "synthetic"), required=True)
     parser.add_argument("--sample-minutes", type=int, default=60)
+    parser.add_argument("--guidance", type=Path, nargs="+")
+    experiment = parser.add_mutually_exclusive_group()
+    experiment.add_argument("--fresh-guidance-experiment", action="store_true")
+    experiment.add_argument("--fresh-observation-ablation", action="store_true")
     args = parser.parse_args()
     config = TrainingConfig(data_kind=args.data_kind, sample_minutes=args.sample_minutes)
-    report = train_pipeline(args.csv, args.output, config=config, clock=SystemClock())
+    if args.fresh_guidance_experiment or args.fresh_observation_ablation:
+        if args.fresh_guidance_experiment and not args.guidance:
+            parser.error("the declared fresh experiment requires archived guidance")
+        if args.fresh_observation_ablation and args.guidance:
+            parser.error("the matched observation-only ablation cannot use guidance")
+        config = TrainingConfig(
+            train_start=datetime(2022, 11, 1, tzinfo=UTC),
+            train_end=datetime(2023, 11, 1, tzinfo=UTC),
+            validation_end=datetime(2024, 5, 1, tzinfo=UTC),
+            test_end=datetime(2024, 11, 1, tzinfo=UTC),
+            excluded_demo_day=None,
+            model_version="weather-lamp-v1"
+            if args.fresh_guidance_experiment
+            else "weather-observation-ablation-2024",
+            data_kind=args.data_kind,
+            sample_minutes=args.sample_minutes,
+        )
+    report = train_pipeline(
+        args.csv,
+        args.output,
+        config=config,
+        clock=SystemClock(),
+        guidance=load_guidance(args.guidance) if args.guidance else None,
+    )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(
         json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"

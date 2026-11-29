@@ -16,7 +16,6 @@ from pathlib import Path
 
 from skycheck.ml.metar import MetarParseError
 from skycheck.ml.weather_features import (
-    FEATURE_NAMES,
     MAX_LEAD_MINUTES,
     FeatureBuilder,
     FeatureError,
@@ -55,6 +54,19 @@ class ForecastExample:
     @property
     def lead_minutes(self) -> int:
         return int((self.valid_at - self.issue_at).total_seconds() / 60)
+
+
+def cohort_hash(rows: tuple[ForecastExample, ...]) -> str:
+    """Bind scored identities and labels independently of feature/forecast changes."""
+    digest = hashlib.sha256()
+    for row in rows:
+        digest.update(
+            (
+                f"{row.station}|{row.issue_at.isoformat()}|{row.valid_at.isoformat()}|"
+                f"{row.target_observed_at.isoformat()}|{row.label}\n"
+            ).encode()
+        )
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -126,6 +138,8 @@ def build_dataset(
     history: History,
     leads_minutes: tuple[int, ...] = (0, 60, 120, 180),
     sample_minutes: int = 60,
+    *,
+    feature_builder: FeatureBuilder | None = None,
 ) -> ForecastDataset:
     """Use a deterministic UTC station grid, backward-only lookups and known labels."""
     if (
@@ -140,7 +154,9 @@ def build_dataset(
     ):
         raise ValueError("lead times must be integer minutes from zero through 180")
     leads = sorted(set(leads_minutes))
-    builder = FeatureBuilder(history.observations)
+    builder = (
+        feature_builder if feature_builder is not None else FeatureBuilder(history.observations)
+    )
     quality: Counter[str] = Counter(history.quality)
     examples: list[ForecastExample] = []
     coverage: dict[str, Counter[str]] = {}
@@ -193,17 +209,28 @@ def build_dataset(
                     cohorts[lead]["no_new_future_measurement"] += 1
                     continue
                 cohorts[lead]["known_before_partition_filters"] += 1
+                # External guidance must be rebuilt for the requested ETA,
+                # unlike the legacy observation-only features.
+                target_vector = (
+                    builder.build(station, issue_at, lead)
+                    if feature_builder is not None
+                    else vector
+                )
+                if target_vector is None:
+                    quality["excluded_unknown_features"] += 1
+                    cohorts[lead]["unknown_features"] += 1
+                    continue
                 examples.append(
                     ForecastExample(
                         station=station,
                         issue_at=issue_at,
                         valid_at=valid_at,
                         target_observed_at=target.observed_at,
-                        features=(float(lead), *vector.values[1:]),
+                        features=(float(lead), *target_vector.values[1:]),
                         label=target.label,
                         persistence=current.label,
                         cause=target.cause,
-                        source_max_at=max(vector.source_times),
+                        source_max_at=max(target_vector.source_times),
                     )
                 )
             issue_at += step
@@ -212,7 +239,7 @@ def build_dataset(
     quality["positive_examples"] = sum(row.label for row in examples)
     return ForecastDataset(
         tuple(examples),
-        FEATURE_NAMES,
+        tuple(builder.feature_names),
         dict(sorted(quality.items())),
         history.input_sha256,
         {key: dict(value) for key, value in sorted(coverage.items())},

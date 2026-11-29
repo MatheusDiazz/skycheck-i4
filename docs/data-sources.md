@@ -62,6 +62,27 @@ Native model format and validation references:
 and [IEM archive request help](https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?help).
 The implementation uses explicit purged date partitions, not `TimeSeriesSplit`.
 
+### M5 archived NOAA LAMP follow-up (2026-11-29)
+
+The [IEM MOS archive](https://mesonet.agron.iastate.edu/mos/) exposes existing
+NOAA LAMP guidance as model `LAV`; bulk [request documentation](https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?help)
+supports a single station and date range. The new downloader uses nine sequential
+requests, at least 1.1 s apart, and records exact URLs, byte hashes and row counts.
+The 2022-11-01 to 2024-11-01 retrieval returned 102,969 rows per station, 926,721
+total, with all nine stations present. Raw files/manifests remain ignored locally.
+[IEM API terms](https://mesonet.agron.iastate.edu/api/) permit lawful use including
+commercial use, without warranty. No new API key or paid service was used.
+
+LAV `cig`/`vis` are ordinal categories, not physical heights/distances. `lp1`/`cp1`
+describe hourly lightning/convection periods ending at the target time; they are
+not joint point-METAR danger probabilities. See [NOAA's product key](https://vlab.noaa.gov/web/mdl/lamp-card-2.6.0).
+IEM archives only 00/06/12/18 cycles and its parser drops nominal bulletin minutes.
+Availability uses runtime +90 min as an explicit retrospective assumption, not
+audited receipt. NOAA guidance versions changed within the archive period.
+Source hashes, temporal protocol, caveats and the failed release gate are in
+[m5-lamp-results.md](m5-lamp-results.md). This follow-up remains local per the
+user's instruction to push only if successful.
+
 ## Traffic
 
 | | OpenSky (primary) | adsb.lol (fallback) |

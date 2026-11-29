@@ -5,6 +5,10 @@ candidate **failed the release gate** and is unavailable to the normal loader.
 This is a working research pipeline, not a completed M5 deployment. Worker/API
 wiring, GCS publication and the frontend time slider remain separate handoffs.
 
+The later [NOAA LAMP follow-up](m5-lamp-results.md) improves recall on a separately
+declared matched test but still fails one horizon's release gate. It remains a
+local experiment and does not replace this original remote checkpoint.
+
 ## What connects to the existing contribution
 
 The design keeps a functional core behind small adapters. Offline training lives
