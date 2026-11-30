@@ -86,6 +86,7 @@ uv run --project services/api python -m models.weather.train --data-kind real_ie
 uv run --project services/api python -m models.weather.evaluate   # score saved native model; no fitting
 uv run --project services/api python -m models.weather.fetch_guidance --start 2022-11-01 --end 2024-11-01
 uv run --project services/api python -m models.weather.qualify_guidance --help   # identical-cohort, no-refit qualification
+uv run --project services/api python -m models.weather.diagnose --help   # saved-model paired misses; no fitting
 ```
 
 M5 engineering and release are separate: the current calibrated candidate fails

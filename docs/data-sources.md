@@ -80,8 +80,8 @@ IEM archives only 00/06/12/18 cycles and its parser drops nominal bulletin minut
 Availability uses runtime +90 min as an explicit retrospective assumption, not
 audited receipt. NOAA guidance versions changed within the archive period.
 Source hashes, temporal protocol, caveats and the failed release gate are in
-[m5-lamp-results.md](m5-lamp-results.md). This follow-up remains local per the
-user's instruction to push only if successful.
+[m5-lamp-results.md](m5-lamp-results.md). The user subsequently authorized pushing
+the failed source/report for team review; the model remains disabled.
 
 ## Traffic
 

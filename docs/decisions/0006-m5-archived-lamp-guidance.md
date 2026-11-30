@@ -18,7 +18,9 @@ qualified by an aggregate score. Artifact provenance binds guidance and cohort
 hashes. Re-evaluation/qualification never refit.
 
 The guided candidate improves future recall from 26.11% to 36.25%, but 60-minute
-recall is 42.37% versus persistence's 43.06%. Keep it rejected and local, per the
-user's condition to push only if successful. Do not change the gate or tune on
+recall is 42.37% versus persistence's 43.06%. Initially keep it rejected and local,
+per the user's condition to push only if successful. A subsequent explicit user
+request authorizes publishing the failed research branch for review, while
+retaining its rejected release status. Do not change the gate or tune on
 this test. Archive availability and NOAA version-change caveats remain explicit.
 See [protocol](../m5-guidance-experiment.md) and [results](../m5-lamp-results.md).

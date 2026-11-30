@@ -7,7 +7,8 @@ wiring, GCS publication and the frontend time slider remain separate handoffs.
 
 The later [NOAA LAMP follow-up](m5-lamp-results.md) improves recall on a separately
 declared matched test but still fails one horizon's release gate. It remains a
-local experiment and does not replace this original remote checkpoint.
+separate research branch, and does not replace this original checkpoint or
+enable a forecast in the deployed application.
 
 ## What connects to the existing contribution
 

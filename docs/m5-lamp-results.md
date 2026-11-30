@@ -60,9 +60,15 @@ candidates is tiny; it is not a substantial calibration improvement.
 **Release remains rejected.** At 60 minutes it detects 11 fewer dangerous
 examples than persistence, violating the declared per-horizon gate. Passing the
 aggregate and improving the matched ablation cannot override that failure.
-This local follow-up is not pushed as successful and no cloud artifact is
-published. The existing remote branches remain at their previous checkpoints.
+The user subsequently requested publishing this failed experiment for review.
+Its source/report are on `models/m5-forecast-improvement`; the model stays
+disabled and no cloud artifact is published. Publishing the branch does not
+change its failed qualification or enable inference in the worker.
 The old 24.42% score used a different test period and is not the matched baseline.
+
+The subsequent [failure audit and next options](m5-next-options.md) separates
+hazard onset from continuation and clarifies that the 11-case deficit is a net
+paired difference, rather than the complete set of disagreements.
 
 The full report is [weather_lamp_experiment.json](../evals/results/weather_lamp_experiment.json).
 It includes counts, reliability, summer metrics, station/lead coverage, available
@@ -155,7 +161,8 @@ Qualification exits **1** when the candidate fails; that is expected here.
   Qualification exited 1 as intended; the normal loader was verified to reject
   the sealed candidate.
 - The engineering review and model qualification are separate. The candidate
-  remains rejected; no model deployment or push is authorized by these tests.
+  remains rejected; these tests do not authorize model deployment. The user
+  separately authorized pushing the failed experiment for team review.
 - Independent final review: **engineering PASS, model release FAIL**. No blocking
   engineering findings remain. The reviewer independently verified the report
   hashes, matched cohort, default loader rejection and 11 additional one-hour

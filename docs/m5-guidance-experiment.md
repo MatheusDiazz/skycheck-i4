@@ -46,3 +46,8 @@ safety review may be pushed as a successful improvement. Failure is recorded
 locally and the prior disabled model remains unchanged remotely. Passing the
 prototype gate would not establish operational aviation safety or complete the
 pending worker/frontend/cloud integration.
+
+Subsequent publication instruction: after the experiment failed, the user
+explicitly requested pushing it for review. That authorizes publication of the
+failed research branch, not changing the protocol, claiming success or enabling
+the rejected model. The original pre-score criteria above remain unchanged.
