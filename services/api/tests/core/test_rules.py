@@ -508,7 +508,7 @@ def test_recorded_cycle_and_real_outage_switches_feed_the_rules() -> None:
     data = REPO_ROOT / "data"
     segments = load_segments(data)
     source = ReplaySource(data / "fixtures" / "recordings")
-    cycle = run_cycle(source, FixedClock(NOW), segments)
+    cycle = run_cycle(source, FixedClock(NOW), segments, source_kind="replay")
     baseline = {
         segment.segment_id: evaluate_segment(
             segment,
@@ -527,7 +527,7 @@ def test_recorded_cycle_and_real_outage_switches_feed_the_rules() -> None:
     assert all("NO_PREDICTION" in ids(status) for status in baseline.values())
     for station in ("KLAL", "KGIF", "KBOW"):
         source.disable(station)
-    outage = run_cycle(source, FixedClock(NOW), segments)
+    outage = run_cycle(source, FixedClock(NOW), segments, source_kind="replay")
     for segment in segments:
         status = evaluate_segment(
             segment,

@@ -704,6 +704,30 @@
             ],
             "title": "Last Success At"
           },
+          "limit_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The limit as shown to people, with its source: \"6 min\"",
+            "title": "Limit Text"
+          },
+          "max_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Staleness limit applied to this feed in this result's mode, in seconds (replay traffic includes the recording allowance, ADR 0006). Clients use this instead of their own constant.",
+            "title": "Max Age S"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"

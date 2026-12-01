@@ -37,6 +37,7 @@ from skycheck.core.freshness import missing_status, segment_freshness, traffic_h
 from skycheck.core.rules import combine, evaluate_segment
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, Source
+from skycheck.ingest.sources import LiveSource
 
 LOG = logging.getLogger(__name__)
 
@@ -120,11 +121,12 @@ def status_from_age(
     `source` is the cycle's mode: only "replay" widens the traffic limit (ADR 0006)."""
     if age_s is not None and age_s < 0 and age_s >= -th.FUTURE_AGE_TOLERANCE_S:
         age_s = 0.0
+    limit_s = th.feed_max_age_s(feed, source)
     stale = (
         (not ok)
         or age_s is None
         or age_s < 0  # beyond the tolerance: a timestamp from the future is not fresh
-        or age_s > th.feed_max_age_s(feed, source)
+        or age_s > limit_s
     )
     return FeedStatus(
         feed=feed,
@@ -133,6 +135,8 @@ def status_from_age(
         age_s=age_s,
         stale=stale,
         error=None if ok else (error or "feed failed"),
+        max_age_s=limit_s,  # the client judges with the same limit (ADR 0006)
+        limit_text=th.feed_limit_text(feed, source),
     )
 
 
@@ -235,11 +239,16 @@ def run_cycle(
     segments: list[SegmentInfo] | None = None,
     previous: CycleResult | None = None,
     *,
-    source_kind: Literal["live", "replay"] = "replay",
+    source_kind: Literal["live", "replay"],
     replay_date: str | None = None,
     data_dir: Path | None = None,
     wall_clock: Clock | None = None,
 ) -> CycleResult:
+    """`source_kind` is required: it picks the freshness limits (replay traffic gets the
+    ADR 0006 allowance). A LiveSource is always judged live, whatever the caller says."""
+    if isinstance(source, LiveSource) and source_kind != "live":
+        LOG.warning("run_cycle: a LiveSource was labeled %r; judging it as live", source_kind)
+        source_kind = "live"
     now = clock.now()
     written_at = (wall_clock or clock).now()
     if segments is None:

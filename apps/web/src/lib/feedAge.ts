@@ -1,5 +1,5 @@
 import type { FeedName, FeedStatus } from "../api";
-import { FRESHNESS_DATA_MAX_AGE_MS, maxAgeSeconds } from "./feedThresholds";
+import { FRESHNESS_DATA_MAX_AGE_MS, effectiveMaxAgeSeconds } from "./feedThresholds";
 
 /** Every feed the top bar must account for. A feed that is not reported is "no data" (red). */
 export const FEED_ORDER: FeedName[] = ["metar", "taf", "pirep", "cwa", "gairmet", "traffic", "airspace"];
@@ -16,6 +16,8 @@ export interface FeedChip {
   ageMin: number | null;
   lastSuccessAt: string | null;
   error: string | null;
+  /** The limit with its source, as sent by the server (rule 9), e.g. "6 min". */
+  limitText: string | null;
 }
 
 export function formatAge(ageSeconds: number): string {
@@ -60,13 +62,14 @@ export function buildChips(input: FreshnessInput, nowMs: number): FeedChip[] {
       ageMin: null,
       lastSuccessAt: null,
       error,
+      limitText: null,
     });
     if (input.kind === "error") return nodata("freshness unavailable");
     const s = input.feeds.find((f) => f.feed === feed);
     if (!s || s.age_s === null) return nodata(s?.error ?? "no data reported");
     const ageS = s.age_s + Math.max(0, (nowMs - input.fetchedAtMs) / 1000);
     const dataTooOld = nowMs - input.fetchedAtMs > FRESHNESS_DATA_MAX_AGE_MS;
-    const bad = s.stale || !s.ok || ageS > maxAgeSeconds(feed) || dataTooOld;
+    const bad = s.stale || !s.ok || ageS > effectiveMaxAgeSeconds(feed, s.max_age_s) || dataTooOld;
     return {
       feed,
       label,
@@ -76,6 +79,7 @@ export function buildChips(input: FreshnessInput, nowMs: number): FeedChip[] {
       ageMin: Math.floor(ageS / 60),
       lastSuccessAt: s.last_success_at,
       error: s.error ?? null,
+      limitText: s.limit_text ?? null,
     };
   });
 }

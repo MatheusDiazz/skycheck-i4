@@ -15,9 +15,9 @@ export function TopBar() {
             data-testid={`feed-chip-${c.feed}`}
             data-state={c.state}
             title={
-              c.lastSuccessAt
+              (c.lastSuccessAt
                 ? `UTC ${formatUtcTime(c.lastSuccessAt)}${c.error ? ` | ${c.error}` : ""}`
-                : (c.error ?? "no data")
+                : (c.error ?? "no data")) + (c.limitText ? ` | limit ${c.limitText}` : "")
             }
           >
             <span aria-hidden="true">{c.red ? "▲ " : "● "}</span>

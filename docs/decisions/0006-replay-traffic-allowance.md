@@ -52,6 +52,15 @@ traffic limit is `TRAFFIC_MAX_AGE + REPLAY_TRAFFIC_ALLOWANCE` = **576 s**:
   they already have room.
 - Every message about stale traffic in replay names the allowance and its source, e.g.
   "limit 9.6 min (6 min + 3.6 min replay recording allowance, TEAM DEMO SETTING)".
+- **A live source is never judged as replay.** `run_cycle` requires `source_kind` (no
+  default), and a `LiveSource` is always judged live, whatever label it is given.
+- **Client.** The top bar used to re-check ages against its own hard-coded 360 s, so in
+  replay the TRAFFIC chip went red while the map stayed clear. Now each `FeedStatus` carries
+  `max_age_s` (the limit the server applied) and `limit_text`. The bar judges with
+  `max_age_s`, clamped to its own ceiling (`maxAllowedAgeSeconds`: 576 s traffic, 900 s
+  otherwise), so the server can never make the bar looser than that. A missing or unusable
+  value falls back to the strict live limit. The chip tooltip shows `limit_text` (rule 9).
+  The server's `stale` flag still turns a chip red on its own.
 
 ## Consequences
 - In replay a whole 5-min interval plus a 60 s margin stays clear of false traffic reds, for

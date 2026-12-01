@@ -491,3 +491,25 @@ def test_live_result_keeps_the_strict_traffic_limit() -> None:
     t = _served(mem, written + timedelta(seconds=360 - age_at_cycle + 1))
     assert {st.traffic_color for st in t.statuses} == {"red"}
     assert not any("allowance" in h.message for st in t.statuses for h in st.hits)
+
+
+@pytest.mark.parametrize("kind", ["replay", "live"])
+@pytest.mark.parametrize("served_age", [359, 361, 575, 577])
+def test_top_bar_and_map_agree_on_traffic(kind: str, served_age: int) -> None:
+    """/api/freshness `stale` == /api/corridor traffic red, at every boundary, in both modes."""
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    if kind == "live":
+        mem.put(stored.model_copy(update={"source": "live"}))
+    traffic = next(f for f in stored.feeds if f.feed == "traffic")
+    assert traffic.last_success_at is not None
+    age_at_cycle = (stored.valid_at - traffic.last_success_at).total_seconds()
+    at = written + timedelta(seconds=served_age - age_at_cycle)
+    client = api(mem, FixedClock(at))
+    fresh = {f["feed"]: f for f in client.get("/api/freshness").json()}["traffic"]
+    corridor = CycleResult.model_validate(client.get("/api/corridor").json())
+    limit = 576 if kind == "replay" else 360
+    assert fresh["max_age_s"] == limit
+    assert fresh["stale"] is (served_age > limit)
+    assert {st.traffic_color == "red" for st in corridor.statuses} == {fresh["stale"]}

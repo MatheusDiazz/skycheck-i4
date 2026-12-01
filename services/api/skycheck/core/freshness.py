@@ -249,15 +249,15 @@ def _served_feed_hits(
         f = found[0]
         if f.stale or f.age_s is None or not math.isfinite(f.age_s):
             limit = th.TRAFFIC_MAX_AGE if name == "traffic" else th.FEED_FETCH_MAX_AGE
-            age = (
-                f"{round(f.age_s / 60, 1):g} min old"
-                if f.age_s is not None and math.isfinite(f.age_s) and f.age_s >= 0
-                else "of unknown age"
-            )
+            known = f.age_s is not None and math.isfinite(f.age_s) and f.age_s >= 0
+            age_min = round(f.age_s / 60, 1) if known and f.age_s is not None else None
+            age = f"{age_min:g} min old" if age_min is not None else "of unknown age"
             hits.append(
                 _no_data(
                     f"{name} data is {age} when served, limit {th.feed_limit_text(name, source)}",
                     source=limit.source,
+                    observed=age_min,
+                    threshold=th.feed_max_age_s(name, source) / 60,
                 )
             )
     return hits

@@ -16,6 +16,7 @@ from skycheck.cycle import assigned_stations, load_segments, run_cycle
 from skycheck.ingest import aviationweather
 from skycheck.ingest.obs import parse_visibility_mi
 from skycheck.ingest.source import FeedResult, RawRecord
+from skycheck.ingest.sources import LiveSource
 
 DATA = REPO_ROOT / "data"
 NOW = datetime(2026, 11, 26, 8, 0, tzinfo=UTC)
@@ -448,7 +449,7 @@ class _SlowLiveSource(FakeSource):
 def test_live_fetches_after_cycle_start_are_not_from_the_future() -> None:
     """Sequential fetches ~2 s apart: the last feeds land >5 s after `now` but are fresh."""
     clock = _AdvancingClock(NOW, 2.0)
-    res = run_cycle(_SlowLiveSource(clock), clock, SEGMENTS)  # type: ignore[arg-type]
+    res = run_cycle(_SlowLiveSource(clock), clock, SEGMENTS, source_kind="live")  # type: ignore[arg-type]
     assert all(f.ok and not f.stale and f.age_s == 0 for f in res.feeds)
     assert all(f.last_success_at == res.valid_at for f in res.feeds)
     for st in res.statuses:
@@ -500,3 +501,44 @@ def test_live_traffic_message_has_no_allowance() -> None:
     src.fetched_at = NOW - timedelta(seconds=400)
     msg = next(h.message for h in cycle(src).statuses[0].hits if "traffic feed is" in h.message)
     assert "limit 6 min" in msg and "allowance" not in msg
+
+
+# ---------------------------------------------------------------- ADR 0006: who gets the allowance
+
+
+class _LiveLike(LiveSource):
+    """A LiveSource that serves the fake feeds (no network, no settings)."""
+
+    def __init__(self, fake: FakeSource) -> None:  # noqa: D107 - skip LiveSource setup
+        self._fake = fake
+
+    def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
+        return self._fake.fetch(feed, at)
+
+
+def test_source_kind_must_be_given() -> None:
+    import inspect
+
+    param = inspect.signature(run_cycle).parameters["source_kind"]
+    assert param.default is inspect.Parameter.empty
+    with pytest.raises(TypeError):
+        run_cycle(FakeSource(), FixedClock(NOW), SEGMENTS)  # type: ignore[call-arg]
+
+
+def test_a_live_source_labeled_replay_is_judged_live() -> None:
+    fake = FakeSource()
+    fake.fetched_at = NOW - timedelta(seconds=400)  # fresh under 576 s, stale under 360 s
+    res = run_cycle(_LiveLike(fake), FixedClock(NOW), SEGMENTS, source_kind="replay")
+    assert res.source == "live"
+    traffic = next(f for f in res.feeds if f.feed == "traffic")
+    assert traffic.stale and traffic.max_age_s == 360
+    assert all(st.traffic_color == "red" for st in res.statuses)
+
+
+@pytest.mark.parametrize(("kind", "traffic_limit"), [("live", 360), ("replay", 576)])
+def test_feed_status_carries_the_effective_limit(kind: str, traffic_limit: int) -> None:
+    res = cycle(FakeSource(), source_kind=kind)
+    by = {f.feed: f for f in res.feeds}
+    assert by["traffic"].max_age_s == traffic_limit
+    assert by["metar"].max_age_s == 900 and by["metar"].limit_text == "15 min"
+    assert ("allowance" in (by["traffic"].limit_text or "")) == (kind == "replay")

@@ -391,6 +391,16 @@ export interface components {
             feed: "metar" | "taf" | "pirep" | "cwa" | "gairmet" | "traffic" | "airspace";
             /** Last Success At */
             last_success_at: string | null;
+            /**
+             * Limit Text
+             * @description The limit as shown to people, with its source: "6 min"
+             */
+            limit_text?: string | null;
+            /**
+             * Max Age S
+             * @description Staleness limit applied to this feed in this result's mode, in seconds (replay traffic includes the recording allowance, ADR 0006). Clients use this instead of their own constant.
+             */
+            max_age_s?: number | null;
             /** Ok */
             ok: boolean;
             /** Stale */

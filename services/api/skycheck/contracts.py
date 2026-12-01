@@ -277,6 +277,15 @@ class FeedStatus(Contract):
     age_s: float | None
     stale: bool
     error: str | None = None
+    max_age_s: float | None = Field(
+        default=None,
+        description="Staleness limit applied to this feed in this result's mode, in seconds "
+        "(replay traffic includes the recording allowance, ADR 0006). Clients use this "
+        "instead of their own constant.",
+    )
+    limit_text: str | None = Field(
+        default=None, description='The limit as shown to people, with its source: "6 min"'
+    )
 
 
 class StationObs(Contract):
