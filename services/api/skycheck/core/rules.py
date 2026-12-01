@@ -60,7 +60,7 @@ def _usable(obs: StationObs, *, at: datetime) -> bool:
         if not _numeric(obs.age_s) or obs.age_s < -th.FUTURE_AGE_TOLERANCE_S:
             return False
         age = max(age, obs.age_s)
-    return age <= th.METAR_MAX_AGE.value * 60
+    return age <= th.METAR_MAX_AGE_S
 
 
 def observation_hits(obs: StationObs) -> list[RuleHit]:
@@ -174,25 +174,33 @@ def proximity_hits(distance_mi: float | None, *, checked: bool) -> list[RuleHit]
 
 
 def _external_hits(hits: Sequence[RuleHit], *, freshness_only: bool) -> list[RuleHit]:
+    """Validated upstream hits. Every valid hit is kept so its real reason stays visible;
+    each kind of invalid evidence adds one generic red NO_DATA (fail closed)."""
     result: list[RuleHit] = []
+    problems: dict[str, None] = {}
     for hit in hits:
         try:
             # JSON serialization maps NaN/Infinity to null. Preserve original
             # Python numbers so the explicit finite check cannot be bypassed.
             hit = RuleHit.model_validate(hit.model_dump(mode="python"))
         except (ValidationError, ValueError, TypeError, AttributeError):
-            return [_no_data("upstream rule evidence is invalid")]
+            problems.setdefault("upstream rule evidence is invalid")
+            continue
         if freshness_only and (hit.rule_id != "NO_DATA" or hit.color != "red"):
-            return [_no_data("upstream freshness evidence is invalid")]
+            problems.setdefault("upstream freshness evidence is invalid")
+            continue
         if hit.rule_id == "NO_DATA" and hit.color != "red":
-            return [_no_data("upstream missing-data evidence is invalid")]
+            problems.setdefault("upstream missing-data evidence is invalid")
+            continue
         if any(
             isinstance(value, float) and not math.isfinite(value)
             for value in (hit.observed, hit.threshold)
         ):
-            return [_no_data("upstream rule evidence has an invalid number")]
+            problems.setdefault("upstream rule evidence has an invalid number")
+            continue
         if hit.color != "green":
             result.append(hit)  # a non-hazard cannot create a hit on a green segment
+    result.extend(_no_data(message) for message in problems)
     return result
 
 
@@ -205,13 +213,15 @@ def evaluate_segment(
     p_below_limits: float | None = None,
     thunderstorm_distance_mi: float | None = None,
     hazards_checked: bool = False,
-    freshness_hits: Sequence[RuleHit] = (),
+    freshness_hits: Sequence[RuleHit],
     additional_weather_hits: Sequence[RuleHit] = (),
     data_at: datetime | None = None,
 ) -> SegmentStatus:
     """Compose typed evidence into a status, with every unknown kept explicit.
 
     DATA owns feed/station freshness and passes red NO_DATA ``freshness_hits``.
+    It is REQUIRED (pass ``()`` only when freshness was really judged clean): an
+    omitted argument must never mean "every feed is fresh".
     This boundary independently checks assigned METARs so an omitted/failed
     adapter cannot fall through to green. ``hazards_checked=True`` certifies
     complete successful METAR/CWA/G-AIRMET processing, including empty products.
@@ -251,7 +261,24 @@ def evaluate_segment(
             weather.append(_no_data(f"{station} METAR is missing, stale or incomplete"))
             continue
         weather.extend(observation_hits(obs))
-        has_ts = has_ts or any("TS" in code.upper() for code in obs.present_weather)
+        ts_codes = [code for code in obs.present_weather if "TS" in code.upper()]
+        if ts_codes:
+            has_ts = True
+            # A station assigned to the segment reports TS/VCTS: the storm is at or near
+            # the segment, so it is red whatever distance another product supplied.
+            weather.append(
+                RuleHit(
+                    rule_id="TS_WITHIN_20",
+                    color="red",
+                    message=(
+                        f"{station} reports thunderstorm ({' '.join(ts_codes)}), "
+                        f"alert radius {th.TS_RADIUS.value} mi"
+                    ),
+                    observed=" ".join(ts_codes),
+                    threshold=th.TS_RADIUS.value,
+                    threshold_source=th.TS_RADIUS.source,
+                )
+            )
     weather.extend(proximity_hits(thunderstorm_distance_mi, checked=hazards_checked))
     if has_ts and thunderstorm_distance_mi is None:
         weather.append(_no_data("METAR thunderstorm report has no evaluated proximity"))

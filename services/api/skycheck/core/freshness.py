@@ -39,7 +39,7 @@ from skycheck.core import thresholds as th
 # as `traffic_color`; airspace is static committed GeoJSON and colors nothing.
 WEATHER_FEEDS: tuple[FeedName, ...] = ("metar", "taf", "pirep", "cwa", "gairmet")
 
-METAR_MAX_AGE_S = th.METAR_MAX_AGE.value * {"s": 1, "min": 60}[th.METAR_MAX_AGE.unit]
+METAR_MAX_AGE_S = th.METAR_MAX_AGE_S
 
 
 @dataclass(frozen=True)

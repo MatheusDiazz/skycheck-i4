@@ -86,6 +86,7 @@ def test_rules_evidence_reaches_checked_summary_and_frontend_status(
         traffic_color="green",
         p_below_limits=probability,
         hazards_checked=checked,
+        freshness_hits=(),
     )
     assert status.color == color
     cycle = CycleResult(

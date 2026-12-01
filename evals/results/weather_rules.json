@@ -3,9 +3,9 @@
     "columns": "actual status",
     "rows": "expected status"
   },
-  "corpus_sha256": "a793b78da53d9c03d491c18e422bc8093837370acf8f15b6313425a9ee4d76c0",
+  "corpus_sha256": "2583302c129f5a43a39e47e8e1d1aea17a6e0525beed635f988b709dc1d38237",
   "data_kind": "hand-authored synthetic rule-regression cases",
-  "evaluated_at": "2026-11-28T22:05:57.876047+00:00",
+  "evaluated_at": "2026-12-01T17:45:33.295101+00:00",
   "evaluation": "M2 deterministic weather rules",
   "failures": [],
   "fixture_time": "2026-11-26T08:00:00+00:00",
@@ -346,5 +346,5 @@
     "passed": true,
     "set_size": 50
   },
-  "test_date": "2026-11-28"
+  "test_date": "2026-12-01"
 }

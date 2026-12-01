@@ -82,6 +82,19 @@ CRUISE_ALT_MIN = Threshold(1000, "ft", FDOT_P3)
 CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)
 
 
+_SECONDS_PER_UNIT = {"s": 1, "min": 60}
+
+
+def seconds(t: Threshold) -> float:
+    """A time threshold in seconds. An unknown unit raises instead of guessing."""
+    if t.unit not in _SECONDS_PER_UNIT:
+        raise ValueError(f"threshold unit {t.unit!r} is not a time unit")
+    return t.value * _SECONDS_PER_UNIT[t.unit]
+
+
+METAR_MAX_AGE_S = seconds(METAR_MAX_AGE)
+
+
 def feed_max_age_s(feed: str) -> float:
     """Staleness limit in seconds: traffic = TRAFFIC_MAX_AGE, the rest FEED_FETCH_MAX_AGE."""
     t = TRAFFIC_MAX_AGE if feed == "traffic" else FEED_FETCH_MAX_AGE
