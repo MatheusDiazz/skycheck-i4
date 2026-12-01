@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from skycheck.contracts import (
     Color,
@@ -258,26 +258,44 @@ def serve_statuses(
     segments: Sequence[SegmentInfo],
     statuses: Sequence[SegmentStatus],
     feeds_reaged: Sequence[FeedStatus],
+    *,
+    stations: Sequence[StationObs] = (),
+    data_now: datetime,
+    valid_at: datetime,
 ) -> list[SegmentStatus]:
     """Statuses as the public API may show them NOW (safety rule 2, M1 review).
 
     A stored cycle only gets redder with age: if the worker dies, its feeds go stale and
     every segment becomes red NO_DATA instead of freezing its last colors on screen.
-    A segment without a stored status (or with duplicates) is red NO_DATA.
+    `data_now` is the cycle's data time plus the wall time since it was written; each
+    assigned station's METAR is re-judged against it, so a METAR that crosses 90 min
+    between cycles turns its segments red. A segment without a stored status (or with
+    duplicates) is red NO_DATA.
     """
+    _require_aware(data_now)
     weather = _served_feed_hits(feeds_reaged, WEATHER_FEEDS)
     traffic = _served_feed_hits(feeds_reaged, ("traffic",))
+    by_icao: dict[str, list[StationObs]] = {}
+    for obs in stations:
+        by_icao.setdefault(obs.icao, []).append(obs)
     out: list[SegmentStatus] = []
     for seg in segments:
         found = [s for s in statuses if s.segment_id == seg.segment_id]
         if len(found) != 1:
-            out.append(missing_status(seg, found[0].valid_at if found else None))
+            out.append(missing_status(seg, valid_at))
             continue
         st = found[0]
-        weather_color: Color = worst(st.weather_color, *(h.color for h in weather))
+        station: list[RuleHit] = []
+        missing = set(st.missing_stations)
+        for icao in sorted(set(seg.stations)):
+            obs_list = by_icao.get(icao, [])
+            got = station_hits(icao, obs_list[0] if len(obs_list) == 1 else None, at=data_now)
+            if got and icao not in missing:  # already-missing stations keep their reasons
+                missing.add(icao)
+                station.extend(got)
+        weather_color: Color = worst(st.weather_color, *(h.color for h in [*weather, *station]))
         traffic_color: Color = worst(st.traffic_color, *(h.color for h in traffic))
-        hits = [*st.hits, *weather, *traffic]
-        missing = list(st.missing_stations)
+        hits = [*st.hits, *station, *weather, *traffic]
         out.append(
             SegmentStatus.model_validate(
                 {
@@ -286,7 +304,7 @@ def serve_statuses(
                     "traffic_color": traffic_color,
                     "color": worst(weather_color, traffic_color, *(h.color for h in hits)),
                     "hits": hits,
-                    "missing_stations": missing,
+                    "missing_stations": sorted(missing),
                 }
             )
         )
@@ -294,13 +312,13 @@ def serve_statuses(
 
 
 def missing_status(
-    segment: SegmentInfo, valid_at: datetime | None, reason: str = "no status computed"
+    segment: SegmentInfo, valid_at: datetime, reason: str = "no status computed"
 ) -> SegmentStatus:
     """A fully red NO_DATA status: every assigned station counts as missing."""
     stations = sorted(set(segment.stations))
     return SegmentStatus(
         segment_id=segment.segment_id,
-        valid_at=valid_at or datetime.min.replace(tzinfo=UTC),
+        valid_at=valid_at,
         color="red",
         weather_color="red",
         traffic_color="red",

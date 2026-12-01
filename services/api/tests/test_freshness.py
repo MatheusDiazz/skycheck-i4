@@ -23,7 +23,6 @@ from skycheck.core import thresholds as th
 from skycheck.core.freshness import (
     WEATHER_FEEDS,
     feed_hits,
-    missing_status,
     segment_freshness,
     serve_statuses,
     station_hits,
@@ -427,6 +426,11 @@ def test_any_bad_required_feed_gives_red_no_data(feeds: list[FeedStatus]) -> Non
 
 
 _SERVE_SEG = SegmentInfo(segment_id="LAL-TPA", stations=["KLAL", "KTPA"])
+_SERVE_KW = {
+    "stations": [obs("KLAL"), obs("KTPA")],
+    "data_now": NOW,
+    "valid_at": NOW,
+}
 _ALL_FEEDS: tuple[FeedName, ...] = (
     "metar",
     "taf",
@@ -477,7 +481,7 @@ def test_serving_never_lowers_severity(weather: str, traffic: str, stale: dict[s
         )
         for f, s in stale.items()
     ]
-    [served] = serve_statuses([_SERVE_SEG], [base], feeds)
+    [served] = serve_statuses([_SERVE_SEG], [base], feeds, **_SERVE_KW)  # type: ignore[arg-type]
     assert SEVERITY[served.color] >= SEVERITY[base.color]
     assert SEVERITY[served.weather_color] >= SEVERITY[base.weather_color]
     assert SEVERITY[served.traffic_color] >= SEVERITY[base.traffic_color]
@@ -495,8 +499,49 @@ def test_duplicate_or_missing_stored_status_is_red() -> None:
     feeds = [
         FeedStatus(feed=f, ok=True, last_success_at=NOW, age_s=0.0, stale=False) for f in _ALL_FEEDS
     ]
-    assert serve_statuses([_SERVE_SEG], [base], feeds) == [base]
+    assert serve_statuses([_SERVE_SEG], [base], feeds, **_SERVE_KW) == [base]  # type: ignore[arg-type]
     for stored in ([], [base, base]):
-        [st_] = serve_statuses([_SERVE_SEG], stored, feeds)
+        [st_] = serve_statuses([_SERVE_SEG], stored, feeds, **_SERVE_KW)  # type: ignore[arg-type]
         assert st_.color == "red" and st_.missing_stations == ["KLAL", "KTPA"]
-    assert missing_status(_SERVE_SEG, None).valid_at.year == 1
+        assert st_.valid_at == NOW
+
+
+def _fresh_feeds() -> list[FeedStatus]:
+    return [feed(f) for f in _ALL_FEEDS]
+
+
+def test_metar_crossing_90_min_while_served_turns_segment_red() -> None:
+    base = _base_status("yellow", "yellow")
+    stations = [obs("KLAL", age_min=89), obs("KTPA", age_min=10)]
+    at_cycle = serve_statuses(
+        [_SERVE_SEG], [base], _fresh_feeds(), stations=stations, data_now=NOW, valid_at=NOW
+    )
+    assert at_cycle == [base]
+    [later] = serve_statuses(
+        [_SERVE_SEG],
+        [base],
+        _fresh_feeds(),
+        stations=stations,
+        data_now=NOW + timedelta(minutes=2),
+        valid_at=NOW,
+    )
+    assert later.color == "red" and later.weather_color == "red"
+    assert later.missing_stations == ["KLAL"]
+    assert any("KLAL METAR is 91 min old" in h.message for h in later.hits)
+
+
+def test_serving_without_station_observations_is_red() -> None:
+    base = _base_status("yellow", "yellow")
+    [served] = serve_statuses([_SERVE_SEG], [base], _fresh_feeds(), data_now=NOW, valid_at=NOW)
+    assert served.color == "red" and served.missing_stations == ["KLAL", "KTPA"]
+
+
+def test_already_missing_station_keeps_its_stored_reason() -> None:
+    base = _base_status("red", "yellow")
+    base = SegmentStatus.model_validate(
+        {**base.model_dump(mode="python"), "missing_stations": ["KLAL"]}
+    )
+    [served] = serve_statuses(
+        [_SERVE_SEG], [base], _fresh_feeds(), stations=[obs("KTPA")], data_now=NOW, valid_at=NOW
+    )
+    assert served == base

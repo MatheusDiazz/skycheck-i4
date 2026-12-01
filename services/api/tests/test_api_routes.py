@@ -399,3 +399,37 @@ def test_demo_step_5_lakeland_stations_off_reds_their_segments() -> None:
         assert by[seg].color == "red" and "KLAL" in by[seg].missing_stations
     assert by["LAL-STX"].missing_stations == ["KBOW", "KGIF", "KLAL"]
     assert by["ISM-MCO"].missing_stations == []
+
+
+def test_served_metar_ages_with_wall_time() -> None:
+    """KBOW is 89 min old at cycle time; 2 min of wall time later LAL-STX is served red."""
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    stations = [
+        s.model_copy(update={"observed_at": stored.valid_at - timedelta(minutes=89)})
+        if s.icao == "KBOW"
+        else s
+        for s in stored.stations
+    ]
+    mem.put(stored.model_copy(update={"stations": stations}))
+    by = {st.segment_id: st for st in _served(mem, written + timedelta(minutes=2)).statuses}
+    for seg in ("LAL-STX", "ISM-STX"):
+        assert "KBOW" in by[seg].missing_stations and by[seg].weather_color == "red"
+        assert any("KBOW METAR is 91 min old" in h.message for h in by[seg].hits)
+    assert "KBOW" not in by["ISM-MCO"].missing_stations
+
+
+def test_corridor_serving_error_is_503_never_stored_colors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import skycheck.api.main as main_mod
+
+    mem, written = _replay_store()
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(main_mod, "serve_statuses", boom)
+    r = api(mem, FixedClock(written + timedelta(seconds=60))).get("/api/corridor")
+    assert r.status_code == 503

@@ -39,8 +39,11 @@ check (M6).
    statuses through `core/freshness.serve_statuses` with the feeds re-aged by wall time
    (`cycle.reage`, the same as `/freshness`). If traffic is past 360 s, traffic goes red
    `NO_DATA`. If a weather feed is past 15 min, weather goes red `NO_DATA`. So a dead
-   worker turns the map red instead of freezing its last colors. A segment with no stored
-   status, or with more than one, is served red `NO_DATA`. Serving can only add hits.
+   worker turns the map red instead of freezing its last colors. Each station's METAR is
+   also re-judged at `valid_at + (wall_now - written_at)`, so one that crosses 90 min
+   between cycles turns its segments red. A segment with no stored status, or with more
+   than one, is served red `NO_DATA`. Serving can only add hits. If serving itself fails,
+   `/api/corridor` answers 503, never the stored colors.
 
 ## Consequences
 - The demo map is all red until TS-within-20 is wired, and at best yellow until M5 and

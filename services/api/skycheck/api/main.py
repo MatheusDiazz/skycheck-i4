@@ -10,6 +10,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, HTTPException
@@ -129,7 +130,20 @@ def create_app(
             # Re-age with wall time (like /freshness): a dead worker must turn every
             # segment red NO_DATA, never freeze its last colors on screen (rule 2).
             result = latest_or_503()
-            statuses = serve_statuses(result.segments, result.statuses, reage(result, clock.now()))
+            wall_now = clock.now()
+            since_written = max(timedelta(0), wall_now - result.written_at)
+            try:
+                statuses = serve_statuses(
+                    result.segments,
+                    result.statuses,
+                    reage(result, wall_now),
+                    stations=result.stations,
+                    data_now=result.valid_at + since_written,
+                    valid_at=result.valid_at,
+                )
+            except Exception as exc:  # never fall back to the stored colors (rule 2)
+                LOG.exception("serving statuses failed")
+                raise HTTPException(503, detail="segment statuses unavailable") from exc
             return result.model_copy(update={"statuses": statuses})
 
         def freshness() -> list[FeedStatus]:
