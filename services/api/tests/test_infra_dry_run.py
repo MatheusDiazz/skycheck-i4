@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from skycheck.config import REPO_ROOT
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+# Windows' System32 bash is a WSL launcher and cannot run a native Windows
+# script path. Prefer Git for Windows' Bash when that distribution is installed.
+BASH = shutil.which("bash")
+if os.name == "nt" and (git := shutil.which("git")):
+    git_bash = Path(git).resolve().parents[1] / "bin" / "bash.exe"
+    if git_bash.is_file():
+        BASH = str(git_bash)
+pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")
 
 
 def plan() -> list[list[str]]:
     out = subprocess.run(  # noqa: S603
         [
-            "bash",
+            BASH or "bash",
             str(REPO_ROOT / "infra" / "deploy.sh"),
             "--dry-run",
             "--only",

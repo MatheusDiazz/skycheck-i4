@@ -72,8 +72,8 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 ## M2: Weather colors from code (spec step 2)
 
 - [ ] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red.
-- [ ] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
-- [ ] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
+- [x] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
+- [x] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
 - [ ] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) and G-AIRMET polygons near the segment, measured by `core/geo.py` (haversine or shapely).
 - [ ] Clicking a segment opens **Segment detail**: the rules that fired, the raw reports (`GET /api/raw/{ref}`) and the station list, with a *borrowed station* flag for SunTrax.
 - [ ] Freshness tests: a METAR with missing or `M` visibility or sky fields is NO_DATA; **one** stale station of several on a segment is NO_DATA. Before M5, `p_below_limits` is `None`, so the best a segment can get is yellow `NO_PREDICTION`. The UI labels this "no forecast model yet".
