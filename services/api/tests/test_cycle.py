@@ -70,7 +70,7 @@ def test_all_ok() -> None:
     assert obs.visibility_mi == 10 and obs.ceiling_ft == 2500 and obs.sky_reported
     assert obs.present_weather == ["-RA", "BR"] and obs.raw_ref == f"metar:{obs.icao}:202611260800Z"
     assert obs.raw_text and obs.age_s == 0
-    assert res.statuses == []
+    assert [st.segment_id for st in res.statuses] == [seg.segment_id for seg in res.segments]
     assert {s.segment_id for s in res.segments} == {
         "LAL-TPA",
         "LAL-STX",
@@ -254,3 +254,137 @@ def test_reader_clock_behind_writer_cannot_hide_age() -> None:
     assert all(f.stale for f in behind)
     jitter = reage(res, res.written_at - timedelta(seconds=2))
     assert not any(f.stale for f in jitter)
+
+
+# ---------------------------------------------------------------- M2: segment statuses
+
+
+def _status(res: Any, seg_id: str) -> Any:
+    return next(st for st in res.statuses if st.segment_id == seg_id)
+
+
+def _station_no_data(st: Any, icao: str) -> bool:
+    return any(h.rule_id == "NO_DATA" and icao in h.message for h in st.hits)
+
+
+def test_every_segment_gets_a_status_and_none_is_green_before_m5() -> None:
+    res = cycle(FakeSource())
+    assert len(res.statuses) == len(res.segments)
+    for st in res.statuses:
+        assert st.color != "green"
+        assert st.p_below_limits is None
+        assert any(h.rule_id == "NO_PREDICTION" for h in st.hits)
+        assert st.missing_stations == []
+        assert st.traffic_color == "yellow"
+        assert any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
+        # TS-within-20 is not wired yet: unchecked hazards are red NO_DATA (unknown = red)
+        assert st.weather_color == "red"
+        assert any("proximity has not been checked" in h.message for h in st.hits)
+
+
+def test_borrowed_flag_and_stations_flow_into_status() -> None:
+    st = _status(cycle(FakeSource()), "LAL-STX")
+    assert st.borrowed_station and sorted(st.stations) == ["KBOW", "KGIF", "KLAL"]
+
+
+def test_one_missing_station_reds_only_its_segments() -> None:
+    res = cycle(FakeSource([s for s in STATIONS if s != "KGIF"]))
+    for seg in res.segments:
+        st = _status(res, seg.segment_id)
+        if "KGIF" in seg.stations:
+            assert st.color == "red" and st.missing_stations == ["KGIF"]
+            assert _station_no_data(st, "KGIF")
+        else:
+            assert st.missing_stations == [] and not _station_no_data(st, "KGIF")
+
+
+def test_one_stale_station_of_several_is_no_data() -> None:
+    src = FakeSource()
+    src.metar_records = [
+        metar(s, NOW - timedelta(minutes=91)) if s == "KBOW" else metar(s) for s in STATIONS
+    ]
+    st = _status(cycle(src), "LAL-STX")
+    assert st.color == "red" and st.missing_stations == ["KBOW"]
+    assert any(h.rule_id == "NO_DATA" and "KBOW METAR is 91 min old" in h.message for h in st.hits)
+
+
+def test_90_min_old_metar_is_still_usable() -> None:
+    src = FakeSource()
+    src.metar_records = [
+        metar(s, NOW - timedelta(minutes=90)) if s == "KBOW" else metar(s) for s in STATIONS
+    ]
+    assert _status(cycle(src), "LAL-STX").missing_stations == []
+
+
+@pytest.mark.parametrize("over", [{"visib": "M"}, {"clouds": None}])
+def test_missing_visibility_or_sky_is_no_data(over: dict[str, Any]) -> None:
+    src = FakeSource()
+    src.metar_records = [metar(s, **over) if s == "KTPA" else metar(s) for s in STATIONS]
+    res = cycle(src)
+    st = _status(res, "LAL-TPA")
+    assert st.color == "red" and st.missing_stations == ["KTPA"]
+    assert _status(res, "ISM-MCO").missing_stations == []
+
+
+@pytest.mark.parametrize("feed", ["metar", "taf", "pirep", "cwa", "gairmet"])
+def test_unplugging_a_weather_feed_reds_every_segment(feed: str) -> None:
+    src = FakeSource()
+    src.failing[feed] = "HTTP 503"
+    res = cycle(src)
+    for st in res.statuses:
+        assert st.color == "red" and st.weather_color == "red"
+        assert any(h.rule_id == "NO_DATA" and f"{feed} feed failed" in h.message for h in st.hits)
+    if feed == "metar":
+        assert all(sorted(st.missing_stations) == sorted(st.stations) for st in res.statuses)
+
+
+def test_traffic_feed_down_makes_traffic_red_no_data() -> None:
+    src = FakeSource()
+    src.failing["traffic"] = "OpenSky 429"
+    for st in cycle(src).statuses:
+        assert st.traffic_color == "red" and st.color == "red"
+        assert any(h.rule_id == "NO_DATA" and "traffic feed" in h.message for h in st.hits)
+        assert not any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
+
+
+def test_stale_traffic_is_red_past_360_s() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=361)  # weather feeds still fresh (< 15 min)
+    for st in cycle(src).statuses:
+        assert st.traffic_color == "red"
+
+
+def test_segment_pipeline_exception_is_red_no_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    real = cycle_mod.evaluate_segment
+
+    def boom(segment: Any, *args: Any, **kwargs: Any) -> Any:
+        if segment.segment_id == "LAL-TPA":
+            raise RuntimeError("boom")
+        return real(segment, *args, **kwargs)
+
+    monkeypatch.setattr(cycle_mod, "evaluate_segment", boom)
+    res = cycle(FakeSource())
+    st = _status(res, "LAL-TPA")
+    assert (st.color, st.weather_color, st.traffic_color) == ("red", "red", "red")
+    assert [h.rule_id for h in st.hits] == ["NO_DATA"] and "RuntimeError" in st.hits[0].message
+    assert sorted(st.missing_stations) == ["KLAL", "KTPA"] and st.p_below_limits is None
+    assert _status(res, "ISM-MCO").hits != st.hits  # other segments still evaluated
+
+
+def test_freshness_exception_reds_every_segment(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("freshness broke")
+
+    monkeypatch.setattr(cycle_mod, "segment_freshness", broken)
+    for st in cycle(FakeSource()).statuses:
+        assert st.color == "red" and st.hits[0].rule_id == "NO_DATA"
+
+
+def test_statuses_are_deterministic() -> None:
+    a = cycle(FakeSource()).model_dump_json()
+    b = cycle(FakeSource()).model_dump_json()
+    assert a == b

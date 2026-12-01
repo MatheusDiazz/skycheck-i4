@@ -316,7 +316,8 @@ class CycleResult(Contract):
     stations: list[StationObs]
     segments: list[SegmentInfo]
     statuses: list[SegmentStatus] = Field(
-        default_factory=list, description="Empty until M2 (rules); never assume green"
+        default_factory=list,
+        description="One per segment, decided by core/ rules; a segment without one is red",
     )
 
 

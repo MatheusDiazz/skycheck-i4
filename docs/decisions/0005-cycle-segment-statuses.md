@@ -1,0 +1,44 @@
+# 0005: How the cycle turns freshness and rules into segment statuses
+
+- **Status:** proposed (team review on the PR)
+- **Date:** 2026-12-01
+- **Lane / author:** data
+
+## Context
+M2 has the cycle fill `CycleResult.statuses` from `core/freshness.py` (data lane) and
+`core/rules.evaluate_segment` (models lane, ADR 0004). Safety rule 2 says a failed feed,
+a stale or missing station, or a pipeline exception makes the segment red `NO_DATA`, and
+that unknown never means green. Some inputs `evaluate_segment` asks for don't exist yet:
+the weather model (M5), the thunderstorm-within-20-mi distance, and the traffic conflict
+check (M6).
+
+## Decision
+1. **Weather feeds that gate every segment:** metar, taf, pirep, cwa and gairmet
+   (`freshness.WEATHER_FEEDS`). If any one of them fails, is absent, or is older than
+   `FEED_FETCH_MAX_AGE`, every segment gets red `NO_DATA`. This is conservative on
+   purpose, because "a feed fails" means red. Airspace is static GeoJSON and colors
+   nothing.
+2. **Traffic is its own component** (`traffic_color`). If the feed is down or older than
+   `TRAFFIC_MAX_AGE`, traffic is red `NO_DATA`. Until `core/conflict.py` exists, a fresh
+   feed still gives **yellow `TRAFFIC_COVERAGE_GAP`**, "traffic conflict check not built
+   yet (M6)", source `TEAM DEMO SETTING`. Nobody has checked the zone, so traffic is not
+   assumed clear. We reuse an existing rule id so the contract does not change.
+3. **Hazard proximity is not wired yet:** `hazards_checked=False`. `rules.proximity_hits`
+   then adds red `NO_DATA` ("weather hazard proximity has not been checked"). Until the
+   TS-within-20 criterion lands (METAR present weather + CWA + G-AIRMET through
+   `core/geo.py`), **every segment is red**. That is correct under rule 2 and it is
+   intentional.
+4. **`p_below_limits=None`** until M5, so there is always a yellow `NO_PREDICTION` hit.
+5. **A segment whose pipeline raises** (freshness, rules or contract re-validation) is
+   built as red `NO_DATA`, with every assigned station in `missing_stations` and traffic
+   red. The exception is logged, and the other segments are still evaluated.
+6. **Freshness and rules both check the stations.** `missing_stations` is the union of
+   the two. The final `SegmentStatus` is re-validated through the contract, which
+   re-checks `color == worst(components, hits)`.
+
+## Consequences
+- The demo map is all red until TS-within-20 is wired, and at best yellow until M5 and
+  M6. The UI must show the hit messages so a judge can see *why*.
+- Replacing items 2–4 is local: pass `hazards_checked=True` and the distance, the model
+  probability, and the conflict result to `evaluate_segment` in `cycle.segment_status`.
+- The `TRAFFIC_COVERAGE_GAP` placeholder must be removed when M6 adds `conflict.py`.

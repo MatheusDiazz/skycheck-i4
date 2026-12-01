@@ -71,7 +71,7 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 
 ## M2: Weather colors from code (spec step 2)
 
-- [ ] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red.
+- [x] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red. Wired into the cycle (ADR 0005).
 - [x] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
 - [x] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
 - [ ] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) and G-AIRMET polygons near the segment, measured by `core/geo.py` (haversine or shapely).

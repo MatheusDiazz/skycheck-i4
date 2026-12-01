@@ -200,7 +200,7 @@ export interface components {
             stations: components["schemas"]["StationObs"][];
             /**
              * Statuses
-             * @description Empty until M2 (rules); never assume green
+             * @description One per segment, decided by core/ rules; a segment without one is red
              */
             statuses?: components["schemas"]["SegmentStatus"][];
             /**

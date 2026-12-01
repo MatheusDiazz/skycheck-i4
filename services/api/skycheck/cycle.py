@@ -1,9 +1,13 @@
-"""The 5-minute cycle (AGENTS.md §10). M1 scope: collect + freshness + latest obs.
+"""The 5-minute cycle (AGENTS.md §10): collect, freshness, latest obs, segment colors.
 
 `run_cycle` reads every feed through the Source, builds a `FeedStatus` per feed and a
-`StationObs` for EVERY assigned station, and describes the segments. It decides no colors
-(`statuses=[]`; M2 adds the rules). A failure is always explicit: a feed that raises or
-fails is `ok=False` and every station it feeds is `missing` (safety rule 2).
+`StationObs` for EVERY assigned station, and describes the segments. A failure is always
+explicit: a feed that raises or fails is `ok=False` and every station it feeds is
+`missing` (safety rule 2).
+
+Colors are decided only by `core/` (safety rule 1): `core/freshness.py` gives the red
+NO_DATA hits and `core/rules.py` composes them with the weather rules. A segment whose
+pipeline raises is red NO_DATA; nothing falls through to green (ADR 0005).
 
     uv run python -m skycheck.cycle --once     # one local cycle, written to the CycleStore
 """
@@ -24,10 +28,14 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
+    RuleHit,
     SegmentInfo,
+    SegmentStatus,
     StationObs,
 )
 from skycheck.core import thresholds as th
+from skycheck.core.freshness import feed_hits, segment_freshness
+from skycheck.core.rules import combine, evaluate_segment
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, Source
 
@@ -157,6 +165,83 @@ def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
     return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
 
 
+def traffic_hits(feeds: list[FeedStatus], *, at: datetime) -> list[RuleHit]:
+    """Traffic component (ADR 0005). Down or older than TRAFFIC_MAX_AGE -> red NO_DATA.
+
+    Until `core/conflict.py` exists (M6) nobody has checked the zone, so traffic is never
+    assumed clear: a fresh feed still gives a yellow coverage-gap hit.
+    """
+    stale = feed_hits(feeds, at=at, required=("traffic",))
+    if stale:
+        return stale
+    return [
+        RuleHit(
+            rule_id="TRAFFIC_COVERAGE_GAP",
+            color="yellow",
+            message="traffic conflict check not built yet (M6)",
+            threshold_source=th.TEAM,
+        )
+    ]
+
+
+def _pipeline_failed(segment: SegmentInfo, at: datetime, exc: Exception) -> SegmentStatus:
+    hit = RuleHit(
+        rule_id="NO_DATA",
+        color="red",
+        message=f"{segment.segment_id} pipeline failed: {type(exc).__name__}",
+        threshold_source=th.SPEC,
+    )
+    stations = list(dict.fromkeys(segment.stations)) or [segment.segment_id]
+    return SegmentStatus(
+        segment_id=segment.segment_id,
+        valid_at=at,
+        color="red",
+        weather_color="red",
+        traffic_color="red",
+        hits=[hit],
+        p_below_limits=None,
+        stations=stations,
+        missing_stations=stations,
+        borrowed_station=segment.borrowed_station,
+    )
+
+
+def segment_status(
+    segment: SegmentInfo,
+    stations: list[StationObs],
+    feeds: list[FeedStatus],
+    *,
+    at: datetime,
+) -> SegmentStatus:
+    """One segment's status at cycle time `at`. Any exception -> red NO_DATA (rule 2)."""
+    try:
+        fresh = segment_freshness(segment, stations, feeds, at=at)
+        traffic = traffic_hits(feeds, at=at)
+        status = evaluate_segment(
+            segment,
+            stations,
+            valid_at=at,
+            data_at=at,
+            traffic_color=combine(traffic),
+            p_below_limits=None,  # M5 adds the weather model
+            hazards_checked=False,  # TS-within-20 (METAR + CWA + G-AIRMET) not wired yet
+            thunderstorm_distance_mi=None,
+            freshness_hits=fresh.hits,
+        )
+        missing = sorted(set(status.missing_stations) | set(fresh.missing_stations))
+        # Re-validate through the contract: it re-checks color == worst(components, hits).
+        return SegmentStatus.model_validate(
+            {
+                **status.model_dump(mode="python"),
+                "hits": [*status.hits, *traffic],
+                "missing_stations": missing,
+            }
+        )
+    except Exception as exc:  # unknown = red, never green
+        LOG.exception("segment %s pipeline failed", segment.segment_id)
+        return _pipeline_failed(segment, at, exc)
+
+
 def run_cycle(
     source: Source,
     clock: Clock,
@@ -175,6 +260,7 @@ def run_cycle(
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
     feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
+    statuses = [segment_status(seg, stations, feeds, at=now) for seg in segments]
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
@@ -185,7 +271,7 @@ def run_cycle(
         feeds=feeds,
         stations=stations,
         segments=segments,
-        statuses=[],
+        statuses=statuses,
     )
 
 
