@@ -71,7 +71,7 @@ def test_replay_roundtrip_of_what_the_recorder_writes(tmp_path: Path) -> None:
     payload = metars("KLAL", "KTPA")
     raw = RawFetch("metar", METAR_URL, AT, ok=True, http_status=200, payload=payload)
     where = store.write(key_for("metar", AT), encode(raw))
-    assert where.endswith("2026-11-26/metar/080000Z.json.gz")
+    assert Path(where).relative_to(tmp_path).as_posix() == "2026-11-26/metar/080000Z.json.gz"
     res = ReplaySource(tmp_path).fetch("metar", AT + timedelta(minutes=3))
     assert res.ok and res.fetched_at == AT
     assert [json.loads(r.payload)["icaoId"] for r in res.records] == ["KLAL", "KTPA"]

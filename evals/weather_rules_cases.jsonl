@@ -1,0 +1,50 @@
+{"category": "visibility", "expected": "green", "id": "clear", "rationale": "clear"}
+{"category": "visibility", "expected": "red", "id": "visibility-zero", "rationale": "visibility zero", "visibility_mi": 0}
+{"category": "visibility", "expected": "red", "id": "visibility-below-three", "rationale": "visibility below three", "visibility_mi": 2.999}
+{"category": "visibility", "expected": "yellow", "id": "visibility-three", "rationale": "visibility three", "visibility_mi": 3}
+{"category": "visibility", "expected": "yellow", "id": "visibility-four", "rationale": "visibility four", "visibility_mi": 4}
+{"category": "visibility", "expected": "yellow", "id": "visibility-five", "rationale": "visibility five", "visibility_mi": 5}
+{"category": "visibility", "expected": "green", "id": "visibility-above-five", "rationale": "visibility above five", "visibility_mi": 5.001}
+{"category": "ceiling", "ceiling_ft": 999, "expected": "red", "id": "ceiling-below-thousand", "rationale": "ceiling below thousand"}
+{"category": "ceiling", "ceiling_ft": 1000, "expected": "yellow", "id": "ceiling-thousand", "rationale": "ceiling thousand"}
+{"category": "ceiling", "ceiling_ft": 2000, "expected": "yellow", "id": "ceiling-two-thousand", "rationale": "ceiling two thousand"}
+{"category": "ceiling", "ceiling_ft": 3000, "expected": "yellow", "id": "ceiling-three-thousand", "rationale": "ceiling three thousand"}
+{"category": "ceiling", "ceiling_ft": 3001, "expected": "green", "id": "ceiling-above-three-thousand", "rationale": "ceiling above three thousand"}
+{"category": "ceiling", "ceiling_ft": null, "expected": "green", "id": "reported-clear-sky", "rationale": "reported clear sky"}
+{"category": "prediction", "expected": "green", "id": "probability-zero", "p_below_limits": 0, "rationale": "probability zero"}
+{"category": "prediction", "expected": "green", "id": "probability-point-three", "p_below_limits": 0.3, "rationale": "probability point three"}
+{"category": "prediction", "expected": "yellow", "id": "probability-above-point-three", "p_below_limits": 0.30001, "rationale": "probability above point three"}
+{"category": "prediction", "expected": "yellow", "id": "probability-point-six", "p_below_limits": 0.6, "rationale": "probability point six"}
+{"category": "prediction", "expected": "red", "id": "probability-above-point-six", "p_below_limits": 0.60001, "rationale": "probability above point six"}
+{"category": "prediction", "expected": "red", "id": "probability-one", "p_below_limits": 1, "rationale": "probability one"}
+{"category": "prediction", "expected": "yellow", "id": "missing-model", "p_below_limits": null, "rationale": "missing model"}
+{"category": "prediction", "expected": "red", "id": "invalid-model-probability", "p_below_limits": 1.1, "rationale": "invalid model probability"}
+{"age_s": 5400, "category": "missing_data", "expected": "green", "id": "freshness-exact-ninety", "rationale": "freshness exact ninety"}
+{"age_s": 5400.001, "category": "missing_data", "expected": "red", "id": "freshness-after-ninety", "rationale": "freshness after ninety"}
+{"category": "missing_data", "expected": "red", "id": "freshness-fresh-mate-stale", "rationale": "freshness fresh mate stale", "second_station_age_s": 6000}
+{"category": "missing_data", "expected": "red", "id": "missing-visibility", "rationale": "missing visibility", "visibility_mi": null}
+{"category": "missing_data", "expected": "red", "id": "missing-sky", "rationale": "missing sky", "sky_reported": false}
+{"category": "missing_data", "ceiling_ft": null, "expected": "red", "id": "missing-sky-with-no-ceiling", "rationale": "missing sky with no ceiling", "sky_reported": false}
+{"category": "missing_data", "expected": "red", "id": "missing-station", "rationale": "missing station", "station_missing": true}
+{"category": "missing_data", "expected": "red", "feed_failed": true, "id": "failed-feed", "rationale": "failed feed"}
+{"category": "missing_data", "expected": "red", "feed_failed": true, "id": "failed-feed-with-zero-risk", "p_below_limits": 0, "rationale": "failed feed with zero risk"}
+{"age_s": null, "category": "missing_data", "expected": "green", "id": "unknown-age-known-time", "rationale": "unknown age known time"}
+{"age_s": -5, "category": "missing_data", "expected": "green", "id": "future-skew-exact-tolerance", "rationale": "future skew exact tolerance"}
+{"age_s": -5.001, "category": "missing_data", "expected": "red", "id": "future-skew-outside-tolerance", "rationale": "future skew outside tolerance"}
+{"category": "missing_data", "expected": "red", "hazards_checked": false, "id": "hazard-coverage-unknown", "rationale": "hazard coverage unknown"}
+{"category": "proximity", "expected": "red", "id": "storm-over-segment", "rationale": "storm over segment", "thunderstorm_distance_mi": 0}
+{"category": "proximity", "expected": "red", "id": "storm-inside-radius", "rationale": "storm inside radius", "thunderstorm_distance_mi": 19.999}
+{"category": "proximity", "expected": "red", "id": "storm-at-radius", "rationale": "storm at radius", "thunderstorm_distance_mi": 20}
+{"category": "proximity", "expected": "green", "id": "storm-outside-radius", "rationale": "storm outside radius", "thunderstorm_distance_mi": 20.001}
+{"category": "proximity", "expected": "red", "id": "invalid-distance", "rationale": "invalid distance", "thunderstorm_distance_mi": -1}
+{"category": "proximity", "expected": "red", "id": "ts-without-distance", "present_weather": ["+TSRA"], "rationale": "ts without distance"}
+{"category": "proximity", "expected": "red", "id": "ts-with-near-distance", "present_weather": ["VCTS"], "rationale": "ts with near distance", "thunderstorm_distance_mi": 10}
+{"category": "proximity", "expected": "green", "id": "rain-without-ts", "present_weather": ["-RA", "BR"], "rationale": "rain without ts"}
+{"category": "traffic", "expected": "green", "id": "traffic-clear", "rationale": "traffic clear", "traffic_color": "green"}
+{"category": "traffic", "expected": "yellow", "id": "traffic-caution", "rationale": "traffic caution", "traffic_color": "yellow"}
+{"category": "traffic", "expected": "red", "id": "traffic-red", "rationale": "traffic red", "traffic_color": "red"}
+{"category": "combination", "expected": "red", "id": "visibility-danger-prediction-low", "p_below_limits": 0, "rationale": "visibility danger prediction low", "visibility_mi": 2}
+{"category": "combination", "ceiling_ft": 500, "expected": "red", "id": "ceiling-danger-visibility-good", "rationale": "ceiling danger visibility good"}
+{"category": "combination", "expected": "yellow", "id": "missing-prediction-visibility-caution", "p_below_limits": null, "rationale": "missing prediction visibility caution", "visibility_mi": 4}
+{"category": "combination", "expected": "red", "id": "missing-prediction-visibility-danger", "p_below_limits": null, "rationale": "missing prediction visibility danger", "visibility_mi": 2}
+{"category": "combination", "expected": "red", "feed_failed": true, "id": "missing-prediction-feed-failure", "p_below_limits": null, "rationale": "missing prediction feed failure"}

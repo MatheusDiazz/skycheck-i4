@@ -1,0 +1,350 @@
+{
+  "confusion_matrix_axes": {
+    "columns": "actual status",
+    "rows": "expected status"
+  },
+  "corpus_sha256": "a793b78da53d9c03d491c18e422bc8093837370acf8f15b6313425a9ee4d76c0",
+  "data_kind": "hand-authored synthetic rule-regression cases",
+  "evaluated_at": "2026-11-28T22:05:57.876047+00:00",
+  "evaluation": "M2 deterministic weather rules",
+  "failures": [],
+  "fixture_time": "2026-11-26T08:00:00+00:00",
+  "limitations": [
+    "Synthetic labels test policy implementation, not future weather prediction.",
+    "No model was trained and no inference/forecast-accuracy claim is made.",
+    "Cases do not estimate real-world weather prevalence or operational aviation safety.",
+    "M5 still needs time-split historical tests against persistence and climatology."
+  ],
+  "per_category": {
+    "ceiling": {
+      "confusion_matrix": {
+        "green": {
+          "green": 2,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 1,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 3
+        }
+      },
+      "counts": {
+        "correct_red": 1,
+        "exact_matches": 6,
+        "expected_red": 1,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 0,
+        "predicted_red": 1,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": null,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 6
+    },
+    "combination": {
+      "confusion_matrix": {
+        "green": {
+          "green": 0,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 4,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 1
+        }
+      },
+      "counts": {
+        "correct_red": 4,
+        "exact_matches": 5,
+        "expected_red": 4,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 3,
+        "predicted_red": 4,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": 0.0,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 5
+    },
+    "missing_data": {
+      "confusion_matrix": {
+        "green": {
+          "green": 3,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 10,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 0
+        }
+      },
+      "counts": {
+        "correct_red": 10,
+        "exact_matches": 13,
+        "expected_red": 10,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 0,
+        "predicted_red": 10,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": null,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 13
+    },
+    "prediction": {
+      "confusion_matrix": {
+        "green": {
+          "green": 2,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 3,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 3
+        }
+      },
+      "counts": {
+        "correct_red": 3,
+        "exact_matches": 8,
+        "expected_red": 3,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 2,
+        "predicted_red": 3,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": 0.0,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 8
+    },
+    "proximity": {
+      "confusion_matrix": {
+        "green": {
+          "green": 2,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 6,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 0
+        }
+      },
+      "counts": {
+        "correct_red": 6,
+        "exact_matches": 8,
+        "expected_red": 6,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 0,
+        "predicted_red": 6,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": null,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 8
+    },
+    "traffic": {
+      "confusion_matrix": {
+        "green": {
+          "green": 1,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 1,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 1
+        }
+      },
+      "counts": {
+        "correct_red": 1,
+        "exact_matches": 3,
+        "expected_red": 1,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 0,
+        "predicted_red": 1,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": null,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 3
+    },
+    "visibility": {
+      "confusion_matrix": {
+        "green": {
+          "green": 2,
+          "red": 0,
+          "yellow": 0
+        },
+        "red": {
+          "green": 0,
+          "red": 2,
+          "yellow": 0
+        },
+        "yellow": {
+          "green": 0,
+          "red": 0,
+          "yellow": 3
+        }
+      },
+      "counts": {
+        "correct_red": 2,
+        "exact_matches": 7,
+        "expected_red": 2,
+        "false_green": 0,
+        "less_cautious_than_expected": 0,
+        "missing_prediction_as_green": 0,
+        "missing_predictions": 0,
+        "predicted_red": 2,
+        "red_as_green": 0
+      },
+      "metrics": {
+        "exact_status_match": 1.0,
+        "false_green_rate": 0.0,
+        "less_cautious_rate": 0.0,
+        "missing_prediction_as_green_rate": null,
+        "red_as_green_rate": 0.0,
+        "red_precision": 1.0,
+        "red_recall": 1.0
+      },
+      "passed": true,
+      "set_size": 7
+    }
+  },
+  "suite_version": 1,
+  "summary": {
+    "confusion_matrix": {
+      "green": {
+        "green": 12,
+        "red": 0,
+        "yellow": 0
+      },
+      "red": {
+        "green": 0,
+        "red": 27,
+        "yellow": 0
+      },
+      "yellow": {
+        "green": 0,
+        "red": 0,
+        "yellow": 11
+      }
+    },
+    "counts": {
+      "correct_red": 27,
+      "exact_matches": 50,
+      "expected_red": 27,
+      "false_green": 0,
+      "less_cautious_than_expected": 0,
+      "missing_prediction_as_green": 0,
+      "missing_predictions": 5,
+      "predicted_red": 27,
+      "red_as_green": 0
+    },
+    "metrics": {
+      "exact_status_match": 1.0,
+      "false_green_rate": 0.0,
+      "less_cautious_rate": 0.0,
+      "missing_prediction_as_green_rate": 0.0,
+      "red_as_green_rate": 0.0,
+      "red_precision": 1.0,
+      "red_recall": 1.0
+    },
+    "passed": true,
+    "set_size": 50
+  },
+  "test_date": "2026-11-28"
+}
