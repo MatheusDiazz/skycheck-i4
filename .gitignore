@@ -40,3 +40,6 @@ models/artifacts/
 # firebase
 firebase-debug.log
 .firebase/
+
+# test coverage
+.coverage
