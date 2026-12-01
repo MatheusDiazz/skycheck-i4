@@ -217,9 +217,11 @@ def test_unchecked_hazard_coverage_is_not_an_empty_success() -> None:
 
 
 @pytest.mark.parametrize("weather", ["TS", "+TSRA", "VCTS", "-TSRAGR", "RETS"])
-def test_reported_ts_without_proximity_evidence_is_unknown(weather: str) -> None:
+def test_reported_ts_without_proximity_evidence_is_red(weather: str) -> None:
     result = evaluate([obs(present_weather=[weather]), obs("KGIF")])
-    assert result.color == "red" and "NO_DATA" in ids(result)
+    assert result.color == "red" and "TS_WITHIN_20" in ids(result)
+    # a known station storm is not reported as missing data
+    assert "NO_DATA" not in ids(result)
     assert (
         evaluate([obs(present_weather=[weather]), obs("KGIF")], thunderstorm_distance_mi=10).color
         == "red"
@@ -637,3 +639,40 @@ def test_one_invalid_freshness_hit_keeps_the_real_reasons() -> None:
     assert "TAF feed unavailable" in messages
     assert "upstream freshness evidence is invalid" in messages
     assert result.color == "red"
+
+
+_VALID_FRESHNESS = st.builds(
+    lambda n: RuleHit(
+        rule_id="NO_DATA", color="red", message=f"feed {n} failed", threshold_source=th.SPEC
+    ),
+    st.integers(min_value=0, max_value=5),
+)
+_INVALID_FRESHNESS = st.sampled_from(
+    [
+        hit("yellow", rule_id="VIS_3_5"),
+        hit("green", rule_id="NO_DATA"),
+        hit("red", rule_id="CEIL_LT_1000"),
+        hit("red", rule_id="NO_DATA").model_copy(update={"color": "purple"}),
+        hit("red", rule_id="NO_DATA").model_copy(update={"observed": math.nan}),
+    ]
+)
+
+
+@given(
+    valid=st.lists(_VALID_FRESHNESS, max_size=4),
+    invalid=st.lists(_INVALID_FRESHNESS, max_size=4),
+    order=st.randoms(use_true_random=False),
+)
+def test_mixed_freshness_evidence_never_lowers_severity_and_keeps_real_reasons(
+    valid: list[RuleHit], invalid: list[RuleHit], order: Any
+) -> None:
+    mixed = [*valid, *invalid]
+    order.shuffle(mixed)
+    only_valid = evaluate(freshness_hits=valid)
+    result = evaluate(freshness_hits=mixed)
+    assert SEVERITY[result.color] >= SEVERITY[only_valid.color]
+    if invalid:
+        assert result.color == result.weather_color == "red"
+        assert any(h.message.startswith("upstream") for h in result.hits)
+    for real in valid:
+        assert real.message in {h.message for h in result.hits}

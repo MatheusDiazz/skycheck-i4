@@ -225,7 +225,7 @@ def evaluate_segment(
     This boundary independently checks assigned METARs so an omitted/failed
     adapter cannot fall through to green. ``hazards_checked=True`` certifies
     complete successful METAR/CWA/G-AIRMET processing, including empty products.
-    A TS-bearing METAR with no computed distance is inconsistent and becomes red.
+    A TS/VCTS in an assigned station's METAR is always red TS_WITHIN_20.
     Traffic is an explicit code-computed component, never assumed clear here.
 
     For M2 ``data_at`` defaults to ``valid_at``. Future ETA callers must supply
@@ -253,7 +253,6 @@ def evaluate_segment(
         indexed[candidate.icao] = candidate
     weather = _external_hits(freshness_hits, freshness_only=True)
     missing: list[str] = []
-    has_ts = False
     for station in assigned:
         obs = indexed.get(station)
         if obs is None or station in conflicting or not _usable(obs, at=data_at):
@@ -263,7 +262,6 @@ def evaluate_segment(
         weather.extend(observation_hits(obs))
         ts_codes = [code for code in obs.present_weather if "TS" in code.upper()]
         if ts_codes:
-            has_ts = True
             # A station assigned to the segment reports TS/VCTS: the storm is at or near
             # the segment, so it is red whatever distance another product supplied.
             weather.append(
@@ -279,9 +277,9 @@ def evaluate_segment(
                     threshold_source=th.TS_RADIUS.source,
                 )
             )
+    # A station TS is already a known red TS_WITHIN_20 above, so no extra "missing
+    # data" reason is added for it. Unchecked CWA/G-AIRMET coverage is still NO_DATA.
     weather.extend(proximity_hits(thunderstorm_distance_mi, checked=hazards_checked))
-    if has_ts and thunderstorm_distance_mi is None:
-        weather.append(_no_data("METAR thunderstorm report has no evaluated proximity"))
     probability, predicted = prediction_hits(p_below_limits)
     weather.extend(predicted)
     weather.extend(_external_hits(additional_weather_hits, freshness_only=False))

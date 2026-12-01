@@ -39,6 +39,7 @@
 {"category": "proximity", "expected": "red", "id": "invalid-distance", "rationale": "invalid distance", "thunderstorm_distance_mi": -1}
 {"category": "proximity", "expected": "red", "id": "ts-without-distance", "present_weather": ["+TSRA"], "rationale": "ts without distance"}
 {"category": "proximity", "expected": "red", "id": "ts-with-near-distance", "present_weather": ["VCTS"], "rationale": "ts with near distance", "thunderstorm_distance_mi": 10}
+{"category": "proximity", "expected": "red", "id": "ts-at-station-with-far-distance", "present_weather": ["+TSRA"], "rationale": "a TS at an assigned station is red even when a CWA/G-AIRMET storm is 25 mi away (PR #17 review)", "thunderstorm_distance_mi": 25}
 {"category": "proximity", "expected": "green", "id": "rain-without-ts", "present_weather": ["-RA", "BR"], "rationale": "rain without ts"}
 {"category": "traffic", "expected": "green", "id": "traffic-clear", "rationale": "traffic clear", "traffic_color": "green"}
 {"category": "traffic", "expected": "yellow", "id": "traffic-caution", "rationale": "traffic caution", "traffic_color": "yellow"}
