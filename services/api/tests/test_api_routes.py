@@ -433,3 +433,35 @@ def test_corridor_serving_error_is_503_never_stored_colors(
     monkeypatch.setattr(main_mod, "serve_statuses", boom)
     r = api(mem, FixedClock(written + timedelta(seconds=60))).get("/api/corridor")
     assert r.status_code == 503
+
+
+@pytest.mark.parametrize("keep", [0, 3])
+def test_segments_missing_from_stored_result_are_served_red(keep: int) -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(
+        stored.model_copy(
+            update={"segments": stored.segments[:keep], "statuses": stored.statuses[:keep]}
+        )
+    )
+    served = _served(mem, written + timedelta(seconds=60))
+    assert [s.segment_id for s in served.segments] == [s.segment_id for s in stored.segments]
+    assert [s.segment_id for s in served.statuses] == [s.segment_id for s in stored.segments]
+    for st in served.statuses[keep:]:
+        assert st.color == "red" and st.hits[0].rule_id == "NO_DATA"
+
+
+def test_corrupt_naive_written_at_is_503_not_500() -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_construct(**{**dict(stored), "written_at": written.replace(tzinfo=None)}))
+    r = api(mem, FixedClock(written + timedelta(seconds=60))).get("/api/corridor")
+    assert r.status_code == 503
+
+
+def test_reader_clock_behind_writer_serves_every_segment_red() -> None:
+    mem, written = _replay_store()
+    served = _served(mem, written - timedelta(seconds=6))
+    assert all(st.color == "red" and st.traffic_color == "red" for st in served.statuses)

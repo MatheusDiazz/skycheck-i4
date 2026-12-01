@@ -22,7 +22,7 @@ check (M6).
    `TRAFFIC_MAX_AGE`, traffic is red `NO_DATA`. Until `core/conflict.py` exists, a fresh
    feed still gives **yellow `TRAFFIC_COVERAGE_GAP`**, "traffic conflict check not built
    yet (M6)", source `SkyCheck spec`. It lives in `core/freshness.traffic_hits`. Nobody has checked the zone, so traffic is not
-   assumed clear. We reuse an existing rule id so the contract does not change.
+   assumed clear. `TRAFFIC_COVERAGE_GAP` is already in the `RuleId` literal in `contracts.py` (it isn't in the AGENTS.md §4 list), so the contract does not change.
 3. **Hazard proximity is not wired yet:** `hazards_checked=False`. `rules.proximity_hits`
    then adds red `NO_DATA` ("weather hazard proximity has not been checked"). Until the
    TS-within-20 criterion lands (METAR present weather + CWA + G-AIRMET through
@@ -43,7 +43,13 @@ check (M6).
    also re-judged at `valid_at + (wall_now - written_at)`, so one that crosses 90 min
    between cycles turns its segments red. A segment with no stored status, or with more
    than one, is served red `NO_DATA`. Serving can only add hits. If serving itself fails,
-   `/api/corridor` answers 503, never the stored colors.
+   `/api/corridor` answers 503, never the stored colors. The served segments come from
+   the committed corridor (`data/corridor/stations.json`), so a segment missing from the
+   stored result is red, not dropped.
+8. **Live fetch times.** Feeds are fetched one after another, so a live fetch can be
+   stamped a few seconds after the cycle's `now`. A time between `now` and the end of the
+   fetches is dated `now` (slightly older, so cautious). A later time is still "from the
+   future" and stale.
 
 ## Consequences
 - The demo map is all red until TS-within-20 is wired, and at best yellow until M5 and

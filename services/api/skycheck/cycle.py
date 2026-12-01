@@ -78,9 +78,19 @@ def _fetch(source: Source, feed: FeedName, now: datetime) -> FeedResult:
 
 
 def _feed_status(
-    feed: FeedName, result: FeedResult, previous: CycleResult | None, now: datetime
+    feed: FeedName,
+    result: FeedResult,
+    previous: CycleResult | None,
+    now: datetime,
+    fetched_by: datetime | None = None,
 ) -> FeedStatus:
+    """`fetched_by` is the clock after all fetches. Feeds are fetched one after another,
+    so a live fetch can be stamped after the cycle's `now`; a time inside [now, fetched_by]
+    is dated `now` (slightly older, so cautious). Beyond that it is still "future" (stale).
+    """
     last_success = result.fetched_at if result.ok else None
+    if last_success is not None and fetched_by is not None and now < last_success <= fetched_by:
+        last_success = now
     if last_success is None and previous is not None:
         prev = next((f for f in previous.feeds if f.feed == feed), None)
         last_success = prev.last_success_at if prev else None
@@ -216,7 +226,8 @@ def run_cycle(
     if segments is None:
         segments = load_segments(data_dir or get_settings().data_dir)
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
-    feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
+    fetched_by = clock.now()
+    feeds = [_feed_status(feed, results[feed], previous, now, fetched_by) for feed in FEEDS]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
     statuses = [segment_status(seg, stations, feeds, at=now) for seg in segments]
     return CycleResult(

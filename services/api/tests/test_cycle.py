@@ -415,3 +415,47 @@ def test_statuses_are_deterministic() -> None:
     a = cycle(FakeSource()).model_dump_json()
     b = cycle(FakeSource()).model_dump_json()
     assert a == b
+
+
+class _AdvancingClock:
+    """A live-like clock that moves forward each time it is read."""
+
+    def __init__(self, start: datetime, step_s: float) -> None:
+        self.t = start
+        self.step = timedelta(seconds=step_s)
+
+    def now(self) -> datetime:
+        t = self.t
+        self.t += self.step
+        return t
+
+
+class _SlowLiveSource(FakeSource):
+    """Each fetch is stamped with the (advancing) clock, like LiveSource."""
+
+    def __init__(self, clock: _AdvancingClock) -> None:
+        super().__init__()
+        self.clock = clock
+
+    def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
+        res = super().fetch(feed, at)
+        return FeedResult(feed, ok=res.ok, fetched_at=self.clock.now(), records=res.records)
+
+
+def test_live_fetches_after_cycle_start_are_not_from_the_future() -> None:
+    """Sequential fetches ~2 s apart: the last feeds land >5 s after `now` but are fresh."""
+    clock = _AdvancingClock(NOW, 2.0)
+    res = run_cycle(_SlowLiveSource(clock), clock, SEGMENTS)  # type: ignore[arg-type]
+    assert all(f.ok and not f.stale and f.age_s == 0 for f in res.feeds)
+    assert all(f.last_success_at == res.valid_at for f in res.feeds)
+    for st in res.statuses:
+        assert not any("no valid last-success time" in h.message for h in st.hits)
+        assert st.traffic_color == "yellow"
+
+
+def test_fetch_time_beyond_the_fetch_window_is_still_future_and_stale() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW + timedelta(minutes=10)  # fixed clock: window is empty
+    res = cycle(src)
+    assert all(f.stale for f in res.feeds)
+    assert all(st.color == "red" for st in res.statuses)
