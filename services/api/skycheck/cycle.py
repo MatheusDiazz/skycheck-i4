@@ -1,9 +1,13 @@
-"""The 5-minute cycle (AGENTS.md §10). M1 scope: collect + freshness + latest obs.
+"""The 5-minute cycle (AGENTS.md §10): collect, freshness, latest obs, segment colors.
 
 `run_cycle` reads every feed through the Source, builds a `FeedStatus` per feed and a
-`StationObs` for EVERY assigned station, and describes the segments. It decides no colors
-(`statuses=[]`; M2 adds the rules). A failure is always explicit: a feed that raises or
-fails is `ok=False` and every station it feeds is `missing` (safety rule 2).
+`StationObs` for EVERY assigned station, and describes the segments. A failure is always
+explicit: a feed that raises or fails is `ok=False` and every station it feeds is
+`missing` (safety rule 2).
+
+Colors are decided only by `core/` (safety rule 1): `core/freshness.py` gives the red
+NO_DATA hits and `core/rules.py` composes them with the weather rules. A segment whose
+pipeline raises is red NO_DATA; nothing falls through to green (ADR 0005).
 
     uv run python -m skycheck.cycle --once     # one local cycle, written to the CycleStore
 """
@@ -25,11 +29,15 @@ from skycheck.contracts import (
     FeedName,
     FeedStatus,
     SegmentInfo,
+    SegmentStatus,
     StationObs,
 )
 from skycheck.core import thresholds as th
+from skycheck.core.freshness import missing_status, segment_freshness, traffic_hits
+from skycheck.core.rules import combine, evaluate_segment
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, Source
+from skycheck.ingest.sources import LiveSource
 
 LOG = logging.getLogger(__name__)
 
@@ -71,15 +79,31 @@ def _fetch(source: Source, feed: FeedName, now: datetime) -> FeedResult:
 
 
 def _feed_status(
-    feed: FeedName, result: FeedResult, previous: CycleResult | None, now: datetime
+    feed: FeedName,
+    result: FeedResult,
+    previous: CycleResult | None,
+    now: datetime,
+    fetched_by: datetime | None = None,
+    source: str = "live",
 ) -> FeedStatus:
+    """`fetched_by` is the clock after all fetches. Feeds are fetched one after another,
+    so a live fetch can be stamped after the cycle's `now`; a time inside [now, fetched_by]
+    is dated `now` (slightly older, so cautious). Beyond that it is still "future" (stale).
+    """
     last_success = result.fetched_at if result.ok else None
+    if last_success is not None and fetched_by is not None and now < last_success <= fetched_by:
+        last_success = now
     if last_success is None and previous is not None:
         prev = next((f for f in previous.feeds if f.feed == feed), None)
         last_success = prev.last_success_at if prev else None
     age = (now - last_success).total_seconds() if last_success else None
     return status_from_age(
-        feed, ok=result.ok, last_success_at=last_success, error=result.error, age_s=age
+        feed,
+        ok=result.ok,
+        last_success_at=last_success,
+        error=result.error,
+        age_s=age,
+        source=source,
     )
 
 
@@ -90,15 +114,19 @@ def status_from_age(
     last_success_at: datetime | None,
     error: str | None,
     age_s: float | None,
+    source: str = "live",
 ) -> FeedStatus:
-    """stale = not ok, or age over the feed's limit, or a timestamp from the future."""
+    """stale = not ok, or age over the feed's limit, or a timestamp from the future.
+
+    `source` is the cycle's mode: only "replay" widens the traffic limit (ADR 0006)."""
     if age_s is not None and age_s < 0 and age_s >= -th.FUTURE_AGE_TOLERANCE_S:
         age_s = 0.0
+    limit_s = th.feed_max_age_s(feed, source)
     stale = (
         (not ok)
         or age_s is None
         or age_s < 0  # beyond the tolerance: a timestamp from the future is not fresh
-        or age_s > th.feed_max_age_s(feed)
+        or age_s > limit_s
     )
     return FeedStatus(
         feed=feed,
@@ -107,6 +135,8 @@ def status_from_age(
         age_s=age_s,
         stale=stale,
         error=None if ok else (error or "feed failed"),
+        max_age_s=limit_s,  # the client judges with the same limit (ADR 0006)
+        limit_text=th.feed_limit_text(feed, source),
     )
 
 
@@ -117,16 +147,20 @@ def feed_status(
     last_success_at: datetime | None,
     error: str | None,
     now: datetime,
+    source: str = "live",
 ) -> FeedStatus:
     age = (now - last_success_at).total_seconds() if last_success_at else None
-    return status_from_age(feed, ok=ok, last_success_at=last_success_at, error=error, age_s=age)
+    return status_from_age(
+        feed, ok=ok, last_success_at=last_success_at, error=error, age_s=age, source=source
+    )
 
 
 def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
     """Feed statuses aged for a reader: (valid_at - t) + (wall_now - written_at).
 
     In live mode valid_at == written_at so this is plain `wall_now - t`. In replay the first
-    term is replay-time age at the cycle and the second is real time elapsed since.
+    term is replay-time age at the cycle and the second is real time elapsed since. Limits
+    follow the stored cycle's `source` (replay adds the traffic allowance, ADR 0006).
     """
     since_written = (wall_now - result.written_at).total_seconds()
     # Reader clock behind the writer: a tiny gap is jitter (0); a larger one must not hide
@@ -142,7 +176,12 @@ def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
                 age = -(th.FUTURE_AGE_TOLERANCE_S + 1)
         out.append(
             status_from_age(
-                f.feed, ok=f.ok, last_success_at=f.last_success_at, error=f.error, age_s=age
+                f.feed,
+                ok=f.ok,
+                last_success_at=f.last_success_at,
+                error=f.error,
+                age_s=age,
+                source=result.source,
             )
         )
     return out
@@ -157,24 +196,72 @@ def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
     return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
 
 
+def segment_status(
+    segment: SegmentInfo,
+    stations: list[StationObs],
+    feeds: list[FeedStatus],
+    *,
+    at: datetime,
+    source: str = "live",
+) -> SegmentStatus:
+    """One segment's status at cycle time `at`. Any exception -> red NO_DATA (rule 2)."""
+    try:
+        fresh = segment_freshness(segment, stations, feeds, at=at, source=source)
+        traffic = traffic_hits(feeds, at=at, source=source)
+        status = evaluate_segment(
+            segment,
+            stations,
+            valid_at=at,
+            data_at=at,
+            traffic_color=combine(traffic),
+            p_below_limits=None,  # M5 adds the weather model
+            hazards_checked=False,  # TS-within-20 (METAR + CWA + G-AIRMET) not wired yet
+            thunderstorm_distance_mi=None,
+            freshness_hits=fresh.hits,
+        )
+        missing = sorted(set(status.missing_stations) | set(fresh.missing_stations))
+        # Re-validate through the contract: it re-checks color == worst(components, hits).
+        return SegmentStatus.model_validate(
+            {
+                **status.model_dump(mode="python"),
+                "hits": [*status.hits, *traffic],
+                "missing_stations": missing,
+            }
+        )
+    except Exception as exc:  # unknown = red, never green
+        LOG.exception("segment %s pipeline failed", segment.segment_id)
+        return missing_status(segment, at, f"pipeline failed: {type(exc).__name__}")
+
+
 def run_cycle(
     source: Source,
     clock: Clock,
     segments: list[SegmentInfo] | None = None,
     previous: CycleResult | None = None,
     *,
-    source_kind: Literal["live", "replay"] = "replay",
+    source_kind: Literal["live", "replay"],
     replay_date: str | None = None,
     data_dir: Path | None = None,
     wall_clock: Clock | None = None,
 ) -> CycleResult:
+    """`source_kind` is required: it picks the freshness limits (replay traffic gets the
+    ADR 0006 allowance). A LiveSource is always judged live, whatever the caller says."""
+    if isinstance(source, LiveSource) and source_kind != "live":
+        LOG.warning("run_cycle: a LiveSource was labeled %r; judging it as live", source_kind)
+        source_kind = "live"
     now = clock.now()
     written_at = (wall_clock or clock).now()
     if segments is None:
         segments = load_segments(data_dir or get_settings().data_dir)
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
-    feeds = [_feed_status(feed, results[feed], previous, now) for feed in FEEDS]
+    fetched_by = clock.now()
+    feeds = [
+        _feed_status(feed, results[feed], previous, now, fetched_by, source_kind) for feed in FEEDS
+    ]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
+    statuses = [
+        segment_status(seg, stations, feeds, at=now, source=source_kind) for seg in segments
+    ]
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
@@ -185,7 +272,7 @@ def run_cycle(
         feeds=feeds,
         stations=stations,
         segments=segments,
-        statuses=[],
+        statuses=statuses,
     )
 
 

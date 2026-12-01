@@ -57,7 +57,9 @@ def test_worker_cycle_then_api_serves_it() -> None:
     corridor = client.get("/api/corridor")
     assert corridor.status_code == 200
     body = CycleResult.model_validate(corridor.json())
-    assert body.statuses == [] and len(body.stations) == 9
+    assert len(body.stations) == 9
+    assert {st.segment_id for st in body.statuses} == {s.segment_id for s in body.segments}
+    assert all(st.color != "green" for st in body.statuses)  # no forecast model yet
     fresh = client.get("/api/freshness").json()
     assert {f["feed"] for f in fresh} == {
         "metar",
@@ -290,8 +292,11 @@ def test_replay_result_ages_by_wall_time_not_replay_time() -> None:
     by = {f["feed"]: f for f in fresh}
     assert by["metar"]["stale"] is False and by["traffic"]["stale"] is False
     assert by["traffic"]["age_s"] < 300
-    # wall time moves past the thresholds: traffic (300 s) goes stale first, then the rest
-    t = api(mem, FixedClock(wall_written + timedelta(minutes=6))).get("/api/freshness").json()
+    # wall time moves past the thresholds: traffic goes stale first (replay limit 576 s,
+    # ADR 0006), then the rest
+    t6 = api(mem, FixedClock(wall_written + timedelta(minutes=6))).get("/api/freshness").json()
+    assert {f["feed"]: f["stale"] for f in t6}["traffic"] is False  # inside the allowance
+    t = api(mem, FixedClock(wall_written + timedelta(minutes=10))).get("/api/freshness").json()
     by = {f["feed"]: f for f in t}
     assert by["traffic"]["stale"] is True and by["metar"]["stale"] is False
     late = api(mem, FixedClock(wall_written + timedelta(minutes=20))).get("/api/freshness").json()
@@ -322,3 +327,189 @@ def test_worker_survives_unreadable_previous_result(tmp_path) -> None:  # type: 
     store = LocalCycleStore(tmp_path)
     (tmp_path / "latest.json").write_text('{"cycle_id": "old-format"}')
     assert previous_or_none(store) is None
+
+
+# ---------------------------------------------------------------- M2: served statuses age
+
+
+def _replay_store() -> tuple[MemoryCycleStore, datetime]:
+    wall_written = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+    mem = MemoryCycleStore()
+    TestClient(
+        create_app(
+            Settings(skycheck_role="worker", skycheck_source="replay"),
+            FixedClock(NOW),
+            mem,
+            ReplaySource(FIX),
+            wall_clock=FixedClock(wall_written),
+        )
+    ).post("/internal/cycle")
+    return mem, wall_written
+
+
+def _served(mem: MemoryCycleStore, at: datetime) -> CycleResult:
+    return CycleResult.model_validate(api(mem, FixedClock(at)).get("/api/corridor").json())
+
+
+def test_dead_worker_turns_served_traffic_then_everything_red() -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    fresh = _served(mem, written + timedelta(seconds=60))
+    assert fresh.statuses == stored.statuses  # within limits nothing is added
+    assert {st.traffic_color for st in fresh.statuses} == {"yellow"}
+
+    traffic = next(f for f in stored.feeds if f.feed == "traffic")
+    assert traffic.last_success_at is not None
+    age_at_cycle = (stored.valid_at - traffic.last_success_at).total_seconds()
+    assert age_at_cycle > 60  # the recording is already old: the reason for ADR 0006
+    # A whole 5-min interval (plus a 60 s margin) stays clear in replay: no flicker.
+    clear = _served(mem, written + timedelta(seconds=360))
+    assert {st.traffic_color for st in clear.statuses} == {"yellow"}
+    red_after = 360 + 216 - age_at_cycle  # replay limit minus age at cycle
+    t = _served(mem, written + timedelta(seconds=red_after + 1))
+    for st in t.statuses:
+        assert st.traffic_color == "red" and st.color == "red"
+        assert any(h.rule_id == "NO_DATA" and "traffic data is" in h.message for h in st.hits)
+        assert any("replay recording allowance" in h.message for h in st.hits)
+        assert not any("metar data is" in h.message for h in st.hits)
+
+    late = _served(mem, written + timedelta(minutes=16))
+    for st in late.statuses:
+        assert st.weather_color == "red" and st.traffic_color == "red"
+        assert any("metar data is" in h.message for h in st.hits)
+
+    hours = _served(mem, written + timedelta(hours=3))
+    assert all(st.color == "red" for st in hours.statuses)
+
+
+def test_reader_clock_far_behind_writer_is_red() -> None:
+    mem, written = _replay_store()
+    skewed = _served(mem, written - timedelta(minutes=5))
+    assert all(st.weather_color == "red" and st.traffic_color == "red" for st in skewed.statuses)
+
+
+def test_stored_result_without_statuses_is_served_red() -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_copy(update={"statuses": stored.statuses[1:]}))
+    served = _served(mem, written + timedelta(seconds=60))
+    assert [s.segment_id for s in served.statuses] == [s.segment_id for s in served.segments]
+    dropped = served.statuses[0]
+    assert dropped.color == "red" and dropped.hits[0].rule_id == "NO_DATA"
+    assert dropped.missing_stations == sorted(dropped.stations)
+
+
+def test_demo_step_5_lakeland_stations_off_reds_their_segments() -> None:
+    wc, store = worker()
+    for icao in ("KLAL", "KGIF", "KBOW"):
+        wc.post(f"/internal/stations/{icao}/disable")
+    wc.post("/internal/cycle")
+    by = {st.segment_id: st for st in store.latest().statuses}  # type: ignore[union-attr]
+    for seg in ("LAL-TPA", "LAL-STX", "ISM-STX"):
+        assert by[seg].color == "red" and "KLAL" in by[seg].missing_stations
+    assert by["LAL-STX"].missing_stations == ["KBOW", "KGIF", "KLAL"]
+    assert by["ISM-MCO"].missing_stations == []
+
+
+def test_served_metar_ages_with_wall_time() -> None:
+    """KBOW is 89 min old at cycle time; 2 min of wall time later LAL-STX is served red."""
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    stations = [
+        s.model_copy(update={"observed_at": stored.valid_at - timedelta(minutes=89)})
+        if s.icao == "KBOW"
+        else s
+        for s in stored.stations
+    ]
+    mem.put(stored.model_copy(update={"stations": stations}))
+    by = {st.segment_id: st for st in _served(mem, written + timedelta(minutes=2)).statuses}
+    for seg in ("LAL-STX", "ISM-STX"):
+        assert "KBOW" in by[seg].missing_stations and by[seg].weather_color == "red"
+        assert any("KBOW METAR is 91 min old" in h.message for h in by[seg].hits)
+    assert "KBOW" not in by["ISM-MCO"].missing_stations
+
+
+def test_corridor_serving_error_is_503_never_stored_colors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import skycheck.api.main as main_mod
+
+    mem, written = _replay_store()
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(main_mod, "serve_statuses", boom)
+    r = api(mem, FixedClock(written + timedelta(seconds=60))).get("/api/corridor")
+    assert r.status_code == 503
+
+
+@pytest.mark.parametrize("keep", [0, 3])
+def test_segments_missing_from_stored_result_are_served_red(keep: int) -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(
+        stored.model_copy(
+            update={"segments": stored.segments[:keep], "statuses": stored.statuses[:keep]}
+        )
+    )
+    served = _served(mem, written + timedelta(seconds=60))
+    assert [s.segment_id for s in served.segments] == [s.segment_id for s in stored.segments]
+    assert [s.segment_id for s in served.statuses] == [s.segment_id for s in stored.segments]
+    for st in served.statuses[keep:]:
+        assert st.color == "red" and st.hits[0].rule_id == "NO_DATA"
+
+
+def test_corrupt_naive_written_at_is_503_not_500() -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_construct(**{**dict(stored), "written_at": written.replace(tzinfo=None)}))
+    r = api(mem, FixedClock(written + timedelta(seconds=60))).get("/api/corridor")
+    assert r.status_code == 503
+
+
+def test_reader_clock_behind_writer_serves_every_segment_red() -> None:
+    mem, written = _replay_store()
+    served = _served(mem, written - timedelta(seconds=6))
+    assert all(st.color == "red" and st.traffic_color == "red" for st in served.statuses)
+
+
+def test_live_result_keeps_the_strict_traffic_limit() -> None:
+    """The allowance follows the stored cycle's source: a live result stays at 360 s."""
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_copy(update={"source": "live"}))
+    traffic = next(f for f in stored.feeds if f.feed == "traffic")
+    assert traffic.last_success_at is not None
+    age_at_cycle = (stored.valid_at - traffic.last_success_at).total_seconds()
+    t = _served(mem, written + timedelta(seconds=360 - age_at_cycle + 1))
+    assert {st.traffic_color for st in t.statuses} == {"red"}
+    assert not any("allowance" in h.message for st in t.statuses for h in st.hits)
+
+
+@pytest.mark.parametrize("kind", ["replay", "live"])
+@pytest.mark.parametrize("served_age", [359, 361, 575, 577])
+def test_top_bar_and_map_agree_on_traffic(kind: str, served_age: int) -> None:
+    """/api/freshness `stale` == /api/corridor traffic red, at every boundary, in both modes."""
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    if kind == "live":
+        mem.put(stored.model_copy(update={"source": "live"}))
+    traffic = next(f for f in stored.feeds if f.feed == "traffic")
+    assert traffic.last_success_at is not None
+    age_at_cycle = (stored.valid_at - traffic.last_success_at).total_seconds()
+    at = written + timedelta(seconds=served_age - age_at_cycle)
+    client = api(mem, FixedClock(at))
+    fresh = {f["feed"]: f for f in client.get("/api/freshness").json()}["traffic"]
+    corridor = CycleResult.model_validate(client.get("/api/corridor").json())
+    limit = 576 if kind == "replay" else 360
+    assert fresh["max_age_s"] == limit
+    assert fresh["stale"] is (served_age > limit)
+    assert {st.traffic_color == "red" for st in corridor.statuses} == {fresh["stale"]}

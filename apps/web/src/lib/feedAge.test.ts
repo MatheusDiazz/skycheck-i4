@@ -105,3 +105,53 @@ describe("buildChips", () => {
     expect(chips.find((c) => c.feed === "taf")).toMatchObject({ red: true, state: "nodata" });
   });
 });
+
+describe("server limit per result (ADR 0006: the bar agrees with the map)", () => {
+  const REPLAY_TEXT = "9.6 min (6 min + 3.6 min replay recording allowance, TEAM DEMO SETTING)";
+  const traffic = (age_s: number, over: Partial<FeedStatus> = {}) =>
+    buildChips(
+      {
+        kind: "data",
+        feeds: allFresh().map((f) => (f.feed === "traffic" ? { ...f, age_s, ...over } : f)),
+        fetchedAtMs: 0,
+      },
+      0,
+    ).find((c) => c.feed === "traffic");
+
+  it("replay traffic at 400 s is not red and shows the allowance", () => {
+    const chip = traffic(400, { max_age_s: 576, limit_text: REPLAY_TEXT });
+    expect(chip?.red).toBe(false);
+    expect(chip?.limitText).toBe(REPLAY_TEXT);
+    expect(traffic(576, { max_age_s: 576 })?.red).toBe(false);
+    expect(traffic(577, { max_age_s: 576 })?.red).toBe(true);
+  });
+
+  it("live traffic at 400 s is red", () => {
+    expect(traffic(400, { max_age_s: 360, limit_text: "6 min" })?.red).toBe(true);
+  });
+
+  it("a server limit above the client ceiling is clamped to 576 s", () => {
+    expect(traffic(570, { max_age_s: 10_000 })?.red).toBe(false);
+    expect(traffic(600, { max_age_s: 10_000 })?.red).toBe(true);
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, null])(
+    "an unusable server limit (%s) falls back to the strict 360 s",
+    (max_age_s) => {
+      expect(traffic(361, { max_age_s })?.red).toBe(true);
+      expect(traffic(360, { max_age_s })?.red).toBe(false);
+    },
+  );
+
+  it("the server's stale flag still wins over a wide limit", () => {
+    expect(traffic(100, { max_age_s: 576, stale: true })?.red).toBe(true);
+  });
+
+  it("weather feeds keep 15 min whatever the server sends", () => {
+    const chips = buildChips(
+      { kind: "data", feeds: allFresh().map((f) => ({ ...f, age_s: 901, max_age_s: 5_000 })), fetchedAtMs: 0 },
+      0,
+    );
+    expect(chips.find((c) => c.feed === "metar")?.red).toBe(true);
+  });
+});

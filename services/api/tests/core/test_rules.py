@@ -17,12 +17,14 @@ from skycheck.config import REPO_ROOT
 from skycheck.contracts import (
     SEVERITY,
     Color,
+    FeedStatus,
     RuleHit,
     SegmentInfo,
     SegmentStatus,
     StationObs,
 )
 from skycheck.core import thresholds as th
+from skycheck.core.freshness import feed_hits, segment_freshness
 from skycheck.core.rules import (
     combine,
     evaluate_segment,
@@ -67,6 +69,7 @@ def evaluate(
         "p_below_limits": 0.1,
         "hazards_checked": True,
         "traffic_color": "green",
+        "freshness_hits": (),
     }
     parameters.update(overrides)
     return evaluate_segment(
@@ -153,7 +156,12 @@ def test_prediction_thresholds_are_strict(
 
 def test_missing_prediction_default_never_yields_green() -> None:
     result = evaluate_segment(
-        SEGMENT, [obs(), obs("KGIF")], valid_at=NOW, hazards_checked=True, traffic_color="green"
+        SEGMENT,
+        [obs(), obs("KGIF")],
+        valid_at=NOW,
+        hazards_checked=True,
+        traffic_color="green",
+        freshness_hits=(),
     )
     assert result.color == "yellow" and result.p_below_limits is None
     assert "NO_PREDICTION" in ids(result)
@@ -209,9 +217,11 @@ def test_unchecked_hazard_coverage_is_not_an_empty_success() -> None:
 
 
 @pytest.mark.parametrize("weather", ["TS", "+TSRA", "VCTS", "-TSRAGR", "RETS"])
-def test_reported_ts_without_proximity_evidence_is_unknown(weather: str) -> None:
+def test_reported_ts_without_proximity_evidence_is_red(weather: str) -> None:
     result = evaluate([obs(present_weather=[weather]), obs("KGIF")])
-    assert result.color == "red" and "NO_DATA" in ids(result)
+    assert result.color == "red" and "TS_WITHIN_20" in ids(result)
+    # a known station storm is not reported as missing data
+    assert "NO_DATA" not in ids(result)
     assert (
         evaluate([obs(present_weather=[weather]), obs("KGIF")], thunderstorm_distance_mi=10).color
         == "red"
@@ -498,7 +508,7 @@ def test_recorded_cycle_and_real_outage_switches_feed_the_rules() -> None:
     data = REPO_ROOT / "data"
     segments = load_segments(data)
     source = ReplaySource(data / "fixtures" / "recordings")
-    cycle = run_cycle(source, FixedClock(NOW), segments)
+    cycle = run_cycle(source, FixedClock(NOW), segments, source_kind="replay")
     baseline = {
         segment.segment_id: evaluate_segment(
             segment,
@@ -507,6 +517,9 @@ def test_recorded_cycle_and_real_outage_switches_feed_the_rules() -> None:
             hazards_checked=True,
             traffic_color="green",
             p_below_limits=None,
+            freshness_hits=segment_freshness(
+                segment, cycle.stations, cycle.feeds, at=cycle.valid_at
+            ).hits,
         )
         for segment in segments
     }
@@ -514,7 +527,7 @@ def test_recorded_cycle_and_real_outage_switches_feed_the_rules() -> None:
     assert all("NO_PREDICTION" in ids(status) for status in baseline.values())
     for station in ("KLAL", "KGIF", "KBOW"):
         source.disable(station)
-    outage = run_cycle(source, FixedClock(NOW), segments)
+    outage = run_cycle(source, FixedClock(NOW), segments, source_kind="replay")
     for segment in segments:
         status = evaluate_segment(
             segment,
@@ -523,8 +536,143 @@ def test_recorded_cycle_and_real_outage_switches_feed_the_rules() -> None:
             hazards_checked=True,
             traffic_color="green",
             p_below_limits=None,
+            freshness_hits=segment_freshness(
+                segment, outage.stations, outage.feeds, at=outage.valid_at
+            ).hits,
         )
         if {"KLAL", "KGIF", "KBOW"} & set(segment.stations):
             assert status.color == status.weather_color == "red"
             assert "NO_DATA" in ids(status) and status.missing_stations
         assert SEVERITY[status.color] >= SEVERITY[baseline[segment.segment_id].color]
+
+
+# ---------------------------------------------------------------- safety review fixes (PR #17)
+
+
+def test_freshness_hits_must_be_supplied_explicitly() -> None:
+    """Bug 1: an omitted argument must never mean "every feed is fresh"."""
+    assert (
+        inspect.signature(evaluate_segment).parameters["freshness_hits"].default
+        is inspect.Parameter.empty
+    )
+    with pytest.raises(TypeError):
+        evaluate_segment(  # type: ignore[call-arg]
+            SEGMENT,
+            [obs(), obs("KGIF")],
+            valid_at=NOW,
+            traffic_color="green",
+            p_below_limits=0.1,
+            hazards_checked=True,
+        )
+
+
+@pytest.mark.parametrize("failed", ["taf", "pirep", "cwa", "gairmet", "metar"])
+def test_real_failed_feed_from_freshness_reaches_the_rules(failed: str) -> None:
+    """End to end: freshness.feed_hits -> evaluate_segment, with fresh stations."""
+    feeds = [
+        FeedStatus(
+            feed=name,  # type: ignore[arg-type]
+            ok=name != failed,
+            last_success_at=NOW,
+            age_s=0.0,
+            stale=name == failed,
+            error="boom" if name == failed else None,
+        )
+        for name in ("metar", "taf", "pirep", "cwa", "gairmet")
+    ]
+    result = evaluate(freshness_hits=feed_hits(feeds, at=NOW))
+    assert result.color == result.weather_color == "red"
+    assert any(h.rule_id == "NO_DATA" and failed in h.message for h in result.hits)
+
+
+def test_real_stale_station_from_freshness_reaches_the_rules() -> None:
+    stale = obs("KGIF", observed_at=NOW - timedelta(minutes=91))
+    feeds = [
+        FeedStatus(feed=name, ok=True, last_success_at=NOW, age_s=0.0, stale=False)  # type: ignore[arg-type]
+        for name in ("metar", "taf", "pirep", "cwa", "gairmet")
+    ]
+    fresh = segment_freshness(SEGMENT, [obs(), stale], feeds, at=NOW)
+    assert fresh.missing_stations == ("KGIF",)
+    result = evaluate([obs(), stale], freshness_hits=fresh.hits)
+    assert result.color == "red" and "KGIF" in result.missing_stations
+
+
+@pytest.mark.parametrize("weather", ["TS", "+TSRA", "VCTS", "-TSRAGR"])
+@pytest.mark.parametrize("distance", [10.0, 25.0, 500.0])
+def test_ts_at_an_assigned_station_is_red_whatever_the_distance(
+    weather: str, distance: float
+) -> None:
+    """Bug 2: a far CWA/G-AIRMET distance must not hide a TS reported on the segment."""
+    result = evaluate(
+        [obs(present_weather=[weather]), obs("KGIF")], thunderstorm_distance_mi=distance
+    )
+    assert result.color == result.weather_color == "red"
+    ts = [h for h in result.hits if h.rule_id == "TS_WITHIN_20"]
+    assert any("KLAL reports thunderstorm" in h.message for h in ts)
+    assert all(h.threshold_source == th.TS_RADIUS.source for h in ts)
+
+
+def test_far_storm_without_station_ts_stays_clear() -> None:
+    assert evaluate(thunderstorm_distance_mi=25.0).color == "green"
+
+
+def test_metar_age_limit_is_unit_aware() -> None:
+    """Bug 3: one unit-aware limit, shared by rules.py and freshness.py."""
+    from skycheck.core import freshness
+
+    assert th.METAR_MAX_AGE_S == 90 * 60 == freshness.METAR_MAX_AGE_S
+    assert th.seconds(th.Threshold(90, "s", th.SPEC)) == 90
+    with pytest.raises(ValueError):
+        th.seconds(th.Threshold(90, "mi", th.SPEC))
+    assert evaluate([obs(observed_at=NOW - timedelta(minutes=90)), obs("KGIF")]).color == "green"
+    late = evaluate([obs(observed_at=NOW - timedelta(minutes=90, seconds=1)), obs("KGIF")])
+    assert late.color == "red" and "KLAL" in late.missing_stations
+
+
+def test_one_invalid_freshness_hit_keeps_the_real_reasons() -> None:
+    """Bug 4: a malformed hit adds a generic NO_DATA but never hides the valid ones."""
+    real = RuleHit(
+        rule_id="NO_DATA", color="red", message="TAF feed unavailable", threshold_source=th.SPEC
+    )
+    result = evaluate(freshness_hits=[real, hit("yellow", rule_id="VIS_3_5")])
+    messages = [h.message for h in result.hits]
+    assert "TAF feed unavailable" in messages
+    assert "upstream freshness evidence is invalid" in messages
+    assert result.color == "red"
+
+
+_VALID_FRESHNESS = st.builds(
+    lambda n: RuleHit(
+        rule_id="NO_DATA", color="red", message=f"feed {n} failed", threshold_source=th.SPEC
+    ),
+    st.integers(min_value=0, max_value=5),
+)
+_INVALID_FRESHNESS = st.sampled_from(
+    [
+        hit("yellow", rule_id="VIS_3_5"),
+        hit("green", rule_id="NO_DATA"),
+        hit("red", rule_id="CEIL_LT_1000"),
+        hit("red", rule_id="NO_DATA").model_copy(update={"color": "purple"}),
+        hit("red", rule_id="NO_DATA").model_copy(update={"observed": math.nan}),
+    ]
+)
+
+
+@given(
+    valid=st.lists(_VALID_FRESHNESS, max_size=4),
+    invalid=st.lists(_INVALID_FRESHNESS, max_size=4),
+    order=st.randoms(use_true_random=False),
+)
+def test_mixed_freshness_evidence_never_lowers_severity_and_keeps_real_reasons(
+    valid: list[RuleHit], invalid: list[RuleHit], order: Any
+) -> None:
+    mixed = [*valid, *invalid]
+    order.shuffle(mixed)
+    only_valid = evaluate(freshness_hits=valid)
+    result = evaluate(freshness_hits=mixed)
+    assert SEVERITY[result.color] >= SEVERITY[only_valid.color]
+    if invalid:
+        assert result.color == result.weather_color == "red"
+        assert any(h.message.startswith("upstream") for h in result.hits)
+    for real in valid:
+        assert real.message in {h.message for h in result.hits}

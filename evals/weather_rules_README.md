@@ -11,7 +11,7 @@ separately reviewed corpus or report destination. No network, API keys, model
 training or recorded personal data is used. The injected evaluation clock supplies
 the report date; the synthetic evidence uses a fixed UTC fixture time.
 
-The corpus has 50 independently specified expected outcomes. It covers each color,
+The corpus has 51 independently specified expected outcomes. It covers each color,
 visibility/ceiling/probability boundaries, exact 90-minute freshness and 20-mile
 storm boundaries, one stale station among fresh stations, failed feeds, missing
 visibility/sky information, unknown hazard coverage, unknown predictions, and

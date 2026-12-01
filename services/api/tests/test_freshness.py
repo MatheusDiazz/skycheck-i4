@@ -10,12 +10,21 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from skycheck.config import REPO_ROOT
-from skycheck.contracts import FeedName, FeedStatus, SegmentInfo, StationObs
+from skycheck.contracts import (
+    SEVERITY,
+    FeedName,
+    FeedStatus,
+    RuleHit,
+    SegmentInfo,
+    SegmentStatus,
+    StationObs,
+)
 from skycheck.core import thresholds as th
 from skycheck.core.freshness import (
     WEATHER_FEEDS,
     feed_hits,
     segment_freshness,
+    serve_statuses,
     station_hits,
 )
 from skycheck.cycle import load_segments
@@ -411,3 +420,149 @@ def test_any_bad_required_feed_gives_red_no_data(feeds: list[FeedStatus]) -> Non
     assert all(h.rule_id == "NO_DATA" and h.color == "red" for h in hits)
     if any(_feed_bad(n, feeds) for n in WEATHER_FEEDS):
         assert hits
+
+
+# ---------------------------------------------------------------- serve_statuses (API side)
+
+
+_SERVE_SEG = SegmentInfo(segment_id="LAL-TPA", stations=["KLAL", "KTPA"])
+_SERVE_KW = {
+    "stations": [obs("KLAL"), obs("KTPA")],
+    "data_now": NOW,
+    "valid_at": NOW,
+}
+_ALL_FEEDS: tuple[FeedName, ...] = (
+    "metar",
+    "taf",
+    "pirep",
+    "cwa",
+    "gairmet",
+    "traffic",
+    "airspace",
+)
+
+
+def _base_status(weather: str, traffic: str) -> SegmentStatus:
+    hits = [
+        RuleHit(
+            rule_id="NO_PREDICTION",
+            color="yellow",
+            message="no forecast model yet",
+            threshold_source=th.SPEC,
+        )
+    ]
+    if weather == "red":
+        hits.append(
+            RuleHit(rule_id="VIS_LT_3", color="red", message="vis", threshold_source=th.SPEC)
+        )
+    w = "red" if weather == "red" else "yellow"
+    return SegmentStatus(
+        segment_id="LAL-TPA",
+        valid_at=NOW,
+        color="red" if "red" in (w, traffic) else "yellow",
+        weather_color=w,
+        traffic_color=traffic,
+        hits=hits,
+        p_below_limits=None,  # type: ignore[arg-type]
+        stations=["KLAL", "KTPA"],
+    )
+
+
+@given(
+    weather=st.sampled_from(["yellow", "red"]),
+    traffic=st.sampled_from(["yellow", "red"]),
+    stale=st.dictionaries(st.sampled_from(_ALL_FEEDS), st.booleans()),
+)
+def test_serving_never_lowers_severity(weather: str, traffic: str, stale: dict[str, bool]) -> None:
+    base = _base_status(weather, traffic)
+    feeds = [
+        FeedStatus(
+            feed=f, ok=not s, last_success_at=NOW, age_s=0.0, stale=s, error="x" if s else None
+        )
+        for f, s in stale.items()
+    ]
+    [served] = serve_statuses([_SERVE_SEG], [base], feeds, **_SERVE_KW)  # type: ignore[arg-type]
+    assert SEVERITY[served.color] >= SEVERITY[base.color]
+    assert SEVERITY[served.weather_color] >= SEVERITY[base.weather_color]
+    assert SEVERITY[served.traffic_color] >= SEVERITY[base.traffic_color]
+    assert all(h in served.hits for h in base.hits)
+    weather_ok = all(
+        f in stale and not stale[f] for f in ("metar", "taf", "pirep", "cwa", "gairmet")
+    )
+    assert (served.weather_color == base.weather_color) or not weather_ok
+    if not ("traffic" in stale and not stale["traffic"]):
+        assert served.traffic_color == "red"
+
+
+def test_duplicate_or_missing_stored_status_is_red() -> None:
+    base = _base_status("yellow", "yellow")
+    feeds = [
+        FeedStatus(feed=f, ok=True, last_success_at=NOW, age_s=0.0, stale=False) for f in _ALL_FEEDS
+    ]
+    assert serve_statuses([_SERVE_SEG], [base], feeds, **_SERVE_KW) == [base]  # type: ignore[arg-type]
+    for stored in ([], [base, base]):
+        [st_] = serve_statuses([_SERVE_SEG], stored, feeds, **_SERVE_KW)  # type: ignore[arg-type]
+        assert st_.color == "red" and st_.missing_stations == ["KLAL", "KTPA"]
+        assert st_.valid_at == NOW
+
+
+def _fresh_feeds() -> list[FeedStatus]:
+    return [feed(f) for f in _ALL_FEEDS]
+
+
+def test_metar_crossing_90_min_while_served_turns_segment_red() -> None:
+    base = _base_status("yellow", "yellow")
+    stations = [obs("KLAL", age_min=89), obs("KTPA", age_min=10)]
+    at_cycle = serve_statuses(
+        [_SERVE_SEG], [base], _fresh_feeds(), stations=stations, data_now=NOW, valid_at=NOW
+    )
+    assert at_cycle == [base]
+    [later] = serve_statuses(
+        [_SERVE_SEG],
+        [base],
+        _fresh_feeds(),
+        stations=stations,
+        data_now=NOW + timedelta(minutes=2),
+        valid_at=NOW,
+    )
+    assert later.color == "red" and later.weather_color == "red"
+    assert later.missing_stations == ["KLAL"]
+    assert any("KLAL METAR is 91 min old" in h.message for h in later.hits)
+
+
+def test_serving_without_station_observations_is_red() -> None:
+    base = _base_status("yellow", "yellow")
+    [served] = serve_statuses([_SERVE_SEG], [base], _fresh_feeds(), data_now=NOW, valid_at=NOW)
+    assert served.color == "red" and served.missing_stations == ["KLAL", "KTPA"]
+
+
+def test_already_missing_station_keeps_its_stored_reason() -> None:
+    base = _base_status("red", "yellow")
+    base = SegmentStatus.model_validate(
+        {**base.model_dump(mode="python"), "missing_stations": ["KLAL"]}
+    )
+    [served] = serve_statuses(
+        [_SERVE_SEG], [base], _fresh_feeds(), stations=[obs("KTPA")], data_now=NOW, valid_at=NOW
+    )
+    assert served == base
+
+
+def test_feed_limit_only_widens_traffic_in_replay() -> None:
+    assert th.feed_max_age_s("traffic") == 360
+    assert th.feed_max_age_s("traffic", "live") == 360
+    assert th.feed_max_age_s("traffic", "replay") == 576
+    assert th.feed_max_age_s("traffic", "bogus") == 360  # unknown mode -> strict
+    assert th.feed_max_age_s("metar", "replay") == th.feed_max_age_s("metar") == 900
+    assert th.REPLAY_TRAFFIC_ALLOWANCE.source == "TEAM DEMO SETTING"
+    assert th.feed_limit_text("traffic") == "6 min"
+    assert "replay recording allowance" in th.feed_limit_text("traffic", "replay")
+    assert th.feed_limit_text("metar", "replay") == "15 min"
+
+
+@given(age=st.floats(min_value=0, max_value=2000, allow_nan=False))
+def test_replay_traffic_is_never_stricter_and_live_never_looser(age: float) -> None:
+    f = FeedStatus(feed="traffic", ok=True, last_success_at=NOW, age_s=age, stale=False)
+    live = feed_hits([f], at=NOW, required=("traffic",))
+    replay = feed_hits([f], at=NOW, required=("traffic",), source="replay")
+    assert bool(live) == (age > 360)
+    assert bool(replay) == (age > 576)

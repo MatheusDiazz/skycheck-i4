@@ -22,7 +22,16 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from skycheck.contracts import FeedName, FeedStatus, RuleHit, SegmentInfo, StationObs
+from skycheck.contracts import (
+    Color,
+    FeedName,
+    FeedStatus,
+    RuleHit,
+    SegmentInfo,
+    SegmentStatus,
+    StationObs,
+    worst,
+)
 from skycheck.core import thresholds as th
 
 # Feeds whose failure or staleness makes EVERY segment's weather unknown, so red.
@@ -30,7 +39,7 @@ from skycheck.core import thresholds as th
 # as `traffic_color`; airspace is static committed GeoJSON and colors nothing.
 WEATHER_FEEDS: tuple[FeedName, ...] = ("metar", "taf", "pirep", "cwa", "gairmet")
 
-METAR_MAX_AGE_S = th.METAR_MAX_AGE.value * {"s": 1, "min": 60}[th.METAR_MAX_AGE.unit]
+METAR_MAX_AGE_S = th.METAR_MAX_AGE_S
 
 
 @dataclass(frozen=True)
@@ -122,9 +131,15 @@ def _feed_age_s(f: FeedStatus, *, at: datetime) -> float | None:
 
 
 def feed_hits(
-    feeds: Sequence[FeedStatus], *, at: datetime, required: Iterable[FeedName] = WEATHER_FEEDS
+    feeds: Sequence[FeedStatus],
+    *,
+    at: datetime,
+    required: Iterable[FeedName] = WEATHER_FEEDS,
+    source: str = "live",
 ) -> list[RuleHit]:
-    """Red NO_DATA for every required feed that failed, is stale, or is absent at `at`."""
+    """Red NO_DATA for every required feed that failed, is stale, or is absent at `at`.
+
+    `source` is the cycle's mode; only "replay" widens the traffic limit (ADR 0006)."""
     _require_aware(at)
     required = tuple(required)
     if not required:
@@ -146,7 +161,7 @@ def feed_hits(
             )
             continue
         limit = th.TRAFFIC_MAX_AGE if name == "traffic" else th.FEED_FETCH_MAX_AGE
-        limit_s = th.feed_max_age_s(name)
+        limit_s = th.feed_max_age_s(name, source)
         age_s = _feed_age_s(f, at=at)
         if age_s is None:
             hits.append(
@@ -156,7 +171,7 @@ def feed_hits(
             age_min = round(age_s / 60, 1)
             hits.append(
                 _no_data(
-                    f"{name} feed is {age_min:g} min old, limit {limit_s / 60:g} min",
+                    f"{name} feed is {age_min:g} min old, limit {th.feed_limit_text(name, source)}",
                     source=limit.source,
                     observed=age_min,
                     threshold=limit_s / 60,
@@ -172,6 +187,7 @@ def segment_freshness(
     *,
     at: datetime,
     required_feeds: Iterable[FeedName] = WEATHER_FEEDS,
+    source: str = "live",
 ) -> SegmentFreshness:
     """All freshness problems for one segment. ONE bad station makes the whole segment red."""
     _require_aware(at)
@@ -179,7 +195,7 @@ def segment_freshness(
     for obs in stations:
         by_icao.setdefault(obs.icao, []).append(obs)
 
-    hits = feed_hits(feeds, at=at, required=required_feeds)
+    hits = feed_hits(feeds, at=at, required=required_feeds, source=source)
     missing: list[str] = []
     for icao in dict.fromkeys(segment.stations):  # keep order, drop duplicates
         found = by_icao.get(icao, [])
@@ -193,3 +209,133 @@ def segment_freshness(
     if not segment.stations:  # SegmentInfo forbids this; guard anyway (unknown = red)
         hits.append(_no_data(f"{segment.segment_id} has no assigned station", source=th.SPEC))
     return SegmentFreshness(hits=tuple(hits), missing_stations=tuple(missing))
+
+
+def traffic_hits(
+    feeds: Sequence[FeedStatus], *, at: datetime, source: str = "live"
+) -> list[RuleHit]:
+    """Traffic component (ADR 0005). Down or older than TRAFFIC_MAX_AGE -> red NO_DATA.
+
+    Until `core/conflict.py` exists (M6) nobody has checked the zone, so traffic is never
+    assumed clear: a fresh feed still gives a yellow coverage-gap hit. M6 replaces this.
+    """
+    stale = feed_hits(feeds, at=at, required=("traffic",), source=source)
+    if stale:
+        return stale
+    return [
+        RuleHit(
+            rule_id="TRAFFIC_COVERAGE_GAP",
+            color="yellow",
+            message="traffic conflict check not built yet (M6)",
+            threshold_source=th.SPEC,
+        )
+    ]
+
+
+def _served_feed_hits(
+    feeds_reaged: Sequence[FeedStatus], required: Iterable[FeedName], source: str
+) -> list[RuleHit]:
+    """Red NO_DATA for each required feed that is absent, duplicated or stale when served.
+
+    `feeds_reaged` comes from `cycle.reage` (replay-safe wall-clock ageing). Its `stale`
+    flag is only ever used to add red, never to remove it.
+    """
+    hits: list[RuleHit] = []
+    for name in required:
+        found = [f for f in feeds_reaged if f.feed == name]
+        if len(found) != 1:
+            hits.append(_no_data(f"{name} feed has no status when served", source=th.SPEC))
+            continue
+        f = found[0]
+        if f.stale or f.age_s is None or not math.isfinite(f.age_s):
+            limit = th.TRAFFIC_MAX_AGE if name == "traffic" else th.FEED_FETCH_MAX_AGE
+            known = f.age_s is not None and math.isfinite(f.age_s) and f.age_s >= 0
+            age_min = round(f.age_s / 60, 1) if known and f.age_s is not None else None
+            age = f"{age_min:g} min old" if age_min is not None else "of unknown age"
+            hits.append(
+                _no_data(
+                    f"{name} data is {age} when served, limit {th.feed_limit_text(name, source)}",
+                    source=limit.source,
+                    observed=age_min,
+                    threshold=th.feed_max_age_s(name, source) / 60,
+                )
+            )
+    return hits
+
+
+def serve_statuses(
+    segments: Sequence[SegmentInfo],
+    statuses: Sequence[SegmentStatus],
+    feeds_reaged: Sequence[FeedStatus],
+    *,
+    stations: Sequence[StationObs] = (),
+    data_now: datetime,
+    valid_at: datetime,
+    source: str = "live",
+) -> list[SegmentStatus]:
+    """Statuses as the public API may show them NOW (safety rule 2, M1 review).
+
+    A stored cycle only gets redder with age: if the worker dies, its feeds go stale and
+    every segment becomes red NO_DATA instead of freezing its last colors on screen.
+    `data_now` is the cycle's data time plus the wall time since it was written; each
+    assigned station's METAR is re-judged against it, so a METAR that crosses 90 min
+    between cycles turns its segments red. A segment without a stored status (or with
+    duplicates) is red NO_DATA. `source` must be the stored cycle's mode and must match
+    the one `cycle.reage` used; only "replay" widens the traffic limit (ADR 0006).
+    """
+    _require_aware(data_now)
+    weather = _served_feed_hits(feeds_reaged, WEATHER_FEEDS, source)
+    traffic = _served_feed_hits(feeds_reaged, ("traffic",), source)
+    by_icao: dict[str, list[StationObs]] = {}
+    for obs in stations:
+        by_icao.setdefault(obs.icao, []).append(obs)
+    out: list[SegmentStatus] = []
+    for seg in segments:
+        found = [s for s in statuses if s.segment_id == seg.segment_id]
+        if len(found) != 1:
+            out.append(missing_status(seg, valid_at))
+            continue
+        st = found[0]
+        station: list[RuleHit] = []
+        missing = set(st.missing_stations)
+        for icao in sorted(set(seg.stations)):
+            obs_list = by_icao.get(icao, [])
+            got = station_hits(icao, obs_list[0] if len(obs_list) == 1 else None, at=data_now)
+            if got and icao not in missing:  # already-missing stations keep their reasons
+                missing.add(icao)
+                station.extend(got)
+        weather_color: Color = worst(st.weather_color, *(h.color for h in [*weather, *station]))
+        traffic_color: Color = worst(st.traffic_color, *(h.color for h in traffic))
+        hits = [*st.hits, *station, *weather, *traffic]
+        out.append(
+            SegmentStatus.model_validate(
+                {
+                    **st.model_dump(mode="python"),
+                    "weather_color": weather_color,
+                    "traffic_color": traffic_color,
+                    "color": worst(weather_color, traffic_color, *(h.color for h in hits)),
+                    "hits": hits,
+                    "missing_stations": sorted(missing),
+                }
+            )
+        )
+    return out
+
+
+def missing_status(
+    segment: SegmentInfo, valid_at: datetime, reason: str = "no status computed"
+) -> SegmentStatus:
+    """A fully red NO_DATA status: every assigned station counts as missing."""
+    stations = sorted(set(segment.stations))
+    return SegmentStatus(
+        segment_id=segment.segment_id,
+        valid_at=valid_at,
+        color="red",
+        weather_color="red",
+        traffic_color="red",
+        hits=[_no_data(f"{segment.segment_id}: {reason}", source=th.SPEC)],
+        p_below_limits=None,
+        stations=stations,
+        missing_stations=stations,
+        borrowed_station=segment.borrowed_station,
+    )

@@ -10,6 +10,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, HTTPException
@@ -24,7 +25,8 @@ from skycheck.contracts import (
     Health,
     SwitchState,
 )
-from skycheck.cycle import reage, summarize
+from skycheck.core.freshness import serve_statuses
+from skycheck.cycle import load_segments, reage, summarize
 from skycheck.ingest.source import Source
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
 
@@ -125,7 +127,28 @@ def create_app(
             return result
 
         def corridor() -> CycleResult:
-            return latest_or_503()
+            # Re-age with wall time (like /freshness): a dead worker must turn every
+            # segment red NO_DATA, never freeze its last colors on screen (rule 2).
+            result = latest_or_503()
+            wall_now = clock.now()
+            try:
+                since_written = max(timedelta(0), wall_now - result.written_at)
+                # The committed corridor, not the stored list: a segment missing from a
+                # bad or old stored result is served red, never silently dropped.
+                segments = load_segments(settings.data_dir)
+                statuses = serve_statuses(
+                    segments,
+                    result.statuses,
+                    reage(result, wall_now),
+                    stations=result.stations,
+                    data_now=result.valid_at + since_written,
+                    valid_at=result.valid_at,
+                    source=result.source,
+                )
+            except Exception as exc:  # never fall back to the stored colors (rule 2)
+                LOG.exception("serving statuses failed")
+                raise HTTPException(503, detail="segment statuses unavailable") from exc
+            return result.model_copy(update={"segments": segments, "statuses": statuses})
 
         def freshness() -> list[FeedStatus]:
             # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).

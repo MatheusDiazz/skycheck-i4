@@ -16,6 +16,7 @@ from skycheck.cycle import assigned_stations, load_segments, run_cycle
 from skycheck.ingest import aviationweather
 from skycheck.ingest.obs import parse_visibility_mi
 from skycheck.ingest.source import FeedResult, RawRecord
+from skycheck.ingest.sources import LiveSource
 
 DATA = REPO_ROOT / "data"
 NOW = datetime(2026, 11, 26, 8, 0, tzinfo=UTC)
@@ -56,8 +57,11 @@ class FakeSource:
     def enable(self, name: str) -> None: ...
 
 
-def cycle(src: FakeSource, now: datetime = NOW, previous: Any = None) -> Any:
-    return run_cycle(src, FixedClock(now), SEGMENTS, previous)
+def cycle(
+    src: FakeSource, now: datetime = NOW, previous: Any = None, source_kind: Any = "live"
+) -> Any:
+    """Live (strict limits) unless a test asks for replay (ADR 0006 traffic allowance)."""
+    return run_cycle(src, FixedClock(now), SEGMENTS, previous, source_kind=source_kind)
 
 
 def test_all_ok() -> None:
@@ -70,7 +74,7 @@ def test_all_ok() -> None:
     assert obs.visibility_mi == 10 and obs.ceiling_ft == 2500 and obs.sky_reported
     assert obs.present_weather == ["-RA", "BR"] and obs.raw_ref == f"metar:{obs.icao}:202611260800Z"
     assert obs.raw_text and obs.age_s == 0
-    assert res.statuses == []
+    assert [st.segment_id for st in res.statuses] == [seg.segment_id for seg in res.segments]
     assert {s.segment_id for s in res.segments} == {
         "LAL-TPA",
         "LAL-STX",
@@ -254,3 +258,287 @@ def test_reader_clock_behind_writer_cannot_hide_age() -> None:
     assert all(f.stale for f in behind)
     jitter = reage(res, res.written_at - timedelta(seconds=2))
     assert not any(f.stale for f in jitter)
+
+
+# ---------------------------------------------------------------- M2: segment statuses
+
+
+def _status(res: Any, seg_id: str) -> Any:
+    return next(st for st in res.statuses if st.segment_id == seg_id)
+
+
+def _station_no_data(st: Any, icao: str) -> bool:
+    return any(h.rule_id == "NO_DATA" and icao in h.message for h in st.hits)
+
+
+def test_every_segment_gets_a_status_and_none_is_green_before_m5() -> None:
+    res = cycle(FakeSource())
+    assert len(res.statuses) == len(res.segments)
+    for st in res.statuses:
+        assert st.color != "green"
+        assert st.p_below_limits is None
+        assert any(h.rule_id == "NO_PREDICTION" for h in st.hits)
+        assert st.missing_stations == []
+        assert st.traffic_color == "yellow"
+        assert any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
+        # TS-within-20 is not wired yet: unchecked hazards are red NO_DATA (unknown = red)
+        assert st.weather_color == "red"
+        assert any("proximity has not been checked" in h.message for h in st.hits)
+
+
+def test_borrowed_flag_and_stations_flow_into_status() -> None:
+    st = _status(cycle(FakeSource()), "LAL-STX")
+    assert st.borrowed_station and sorted(st.stations) == ["KBOW", "KGIF", "KLAL"]
+
+
+def test_one_missing_station_reds_only_its_segments() -> None:
+    res = cycle(FakeSource([s for s in STATIONS if s != "KGIF"]))
+    for seg in res.segments:
+        st = _status(res, seg.segment_id)
+        if "KGIF" in seg.stations:
+            assert st.color == "red" and st.missing_stations == ["KGIF"]
+            assert _station_no_data(st, "KGIF")
+        else:
+            assert st.missing_stations == [] and not _station_no_data(st, "KGIF")
+
+
+def test_one_stale_station_of_several_is_no_data() -> None:
+    src = FakeSource()
+    src.metar_records = [
+        metar(s, NOW - timedelta(minutes=91)) if s == "KBOW" else metar(s) for s in STATIONS
+    ]
+    st = _status(cycle(src), "LAL-STX")
+    assert st.color == "red" and st.missing_stations == ["KBOW"]
+    assert any(h.rule_id == "NO_DATA" and "KBOW METAR is 91 min old" in h.message for h in st.hits)
+
+
+def test_90_min_old_metar_is_still_usable() -> None:
+    src = FakeSource()
+    src.metar_records = [
+        metar(s, NOW - timedelta(minutes=90)) if s == "KBOW" else metar(s) for s in STATIONS
+    ]
+    assert _status(cycle(src), "LAL-STX").missing_stations == []
+
+
+@pytest.mark.parametrize("over", [{"visib": "M"}, {"clouds": None}])
+def test_missing_visibility_or_sky_is_no_data(over: dict[str, Any]) -> None:
+    src = FakeSource()
+    src.metar_records = [metar(s, **over) if s == "KTPA" else metar(s) for s in STATIONS]
+    res = cycle(src)
+    st = _status(res, "LAL-TPA")
+    assert st.color == "red" and st.missing_stations == ["KTPA"]
+    assert _status(res, "ISM-MCO").missing_stations == []
+
+
+@pytest.mark.parametrize("feed", ["metar", "taf", "pirep", "cwa", "gairmet"])
+def test_unplugging_a_weather_feed_reds_every_segment(feed: str) -> None:
+    src = FakeSource()
+    src.failing[feed] = "HTTP 503"
+    res = cycle(src)
+    for st in res.statuses:
+        assert st.color == "red" and st.weather_color == "red"
+        assert any(h.rule_id == "NO_DATA" and f"{feed} feed failed" in h.message for h in st.hits)
+    if feed == "metar":
+        assert all(sorted(st.missing_stations) == sorted(st.stations) for st in res.statuses)
+
+
+def test_traffic_feed_down_makes_traffic_red_no_data() -> None:
+    src = FakeSource()
+    src.failing["traffic"] = "OpenSky 429"
+    for st in cycle(src).statuses:
+        assert st.traffic_color == "red" and st.color == "red"
+        assert any(h.rule_id == "NO_DATA" and "traffic feed" in h.message for h in st.hits)
+        assert not any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
+
+
+def test_stale_traffic_is_red_past_360_s() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=360)  # exactly at the limit: still fresh
+    assert {st.traffic_color for st in cycle(src).statuses} == {"yellow"}
+    src.fetched_at = NOW - timedelta(seconds=361)  # weather feeds still fresh (< 15 min)
+    for st in cycle(src).statuses:
+        assert st.traffic_color == "red"
+        assert any(h.rule_id == "NO_DATA" and "traffic feed is" in h.message for h in st.hits)
+        assert not any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
+
+
+def test_ok_but_stale_weather_feeds_red_every_segment() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(minutes=16)
+    for st in cycle(src).statuses:
+        assert st.weather_color == "red"
+        for feed in ("metar", "taf", "pirep", "cwa", "gairmet"):
+            assert any(f"{feed} feed is 16 min old" in h.message for h in st.hits)
+
+
+def test_contract_revalidation_failure_is_red_no_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    class Exploding:
+        @staticmethod
+        def model_validate(*args: Any, **kwargs: Any) -> Any:
+            raise ValueError("contract says no")
+
+    monkeypatch.setattr(cycle_mod, "SegmentStatus", Exploding)
+    for st in cycle(FakeSource()).statuses:
+        assert st.color == "red" and st.hits[0].rule_id == "NO_DATA"
+        assert "ValueError" in st.hits[0].message
+
+
+def test_segment_pipeline_exception_is_red_no_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    real = cycle_mod.evaluate_segment
+
+    def boom(segment: Any, *args: Any, **kwargs: Any) -> Any:
+        if segment.segment_id == "LAL-TPA":
+            raise RuntimeError("boom")
+        return real(segment, *args, **kwargs)
+
+    monkeypatch.setattr(cycle_mod, "evaluate_segment", boom)
+    res = cycle(FakeSource())
+    st = _status(res, "LAL-TPA")
+    assert (st.color, st.weather_color, st.traffic_color) == ("red", "red", "red")
+    assert [h.rule_id for h in st.hits] == ["NO_DATA"] and "RuntimeError" in st.hits[0].message
+    assert sorted(st.missing_stations) == ["KLAL", "KTPA"] and st.p_below_limits is None
+    assert _status(res, "ISM-MCO").hits != st.hits  # other segments still evaluated
+
+
+def test_freshness_exception_reds_every_segment(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("freshness broke")
+
+    monkeypatch.setattr(cycle_mod, "segment_freshness", broken)
+    for st in cycle(FakeSource()).statuses:
+        assert st.color == "red" and st.hits[0].rule_id == "NO_DATA"
+
+
+def test_statuses_are_deterministic() -> None:
+    a = cycle(FakeSource()).model_dump_json()
+    b = cycle(FakeSource()).model_dump_json()
+    assert a == b
+
+
+class _AdvancingClock:
+    """A live-like clock that moves forward each time it is read."""
+
+    def __init__(self, start: datetime, step_s: float) -> None:
+        self.t = start
+        self.step = timedelta(seconds=step_s)
+
+    def now(self) -> datetime:
+        t = self.t
+        self.t += self.step
+        return t
+
+
+class _SlowLiveSource(FakeSource):
+    """Each fetch is stamped with the (advancing) clock, like LiveSource."""
+
+    def __init__(self, clock: _AdvancingClock) -> None:
+        super().__init__()
+        self.clock = clock
+
+    def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
+        res = super().fetch(feed, at)
+        return FeedResult(feed, ok=res.ok, fetched_at=self.clock.now(), records=res.records)
+
+
+def test_live_fetches_after_cycle_start_are_not_from_the_future() -> None:
+    """Sequential fetches ~2 s apart: the last feeds land >5 s after `now` but are fresh."""
+    clock = _AdvancingClock(NOW, 2.0)
+    res = run_cycle(_SlowLiveSource(clock), clock, SEGMENTS, source_kind="live")  # type: ignore[arg-type]
+    assert all(f.ok and not f.stale and f.age_s == 0 for f in res.feeds)
+    assert all(f.last_success_at == res.valid_at for f in res.feeds)
+    for st in res.statuses:
+        assert not any("no valid last-success time" in h.message for h in st.hits)
+        assert st.traffic_color == "yellow"
+
+
+def test_fetch_time_beyond_the_fetch_window_is_still_future_and_stale() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW + timedelta(minutes=10)  # fixed clock: window is empty
+    res = cycle(src)
+    assert all(f.stale for f in res.feeds)
+    assert all(st.color == "red" for st in res.statuses)
+
+
+# ---------------------------------------------------------------- ADR 0006: replay allowance
+
+
+def test_replay_allows_the_recording_interval_on_traffic_only() -> None:
+    """Replay limit = 360 s + 216 s = 576 s for traffic; live stays 360 s; weather unchanged."""
+    for age, live_stale, replay_stale in (
+        (361, True, False),
+        (576, True, False),
+        (577, True, True),
+    ):
+        src = FakeSource()
+        src.fetched_at = NOW - timedelta(seconds=age)
+        live = next(f for f in cycle(src).feeds if f.feed == "traffic")
+        replay = next(f for f in cycle(src, source_kind="replay").feeds if f.feed == "traffic")
+        assert (live.stale, replay.stale) == (live_stale, replay_stale), age
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(minutes=15, seconds=1)
+    for kind in ("live", "replay"):  # weather feeds get no allowance
+        assert next(f for f in cycle(src, source_kind=kind).feeds if f.feed == "metar").stale
+
+
+def test_replay_stale_traffic_message_names_the_allowance() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=600)
+    res = cycle(src, source_kind="replay")
+    for st in res.statuses:
+        assert st.traffic_color == "red"
+        msg = next(h.message for h in st.hits if "traffic feed is" in h.message)
+        assert "replay recording allowance" in msg and "TEAM DEMO SETTING" in msg
+
+
+def test_live_traffic_message_has_no_allowance() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=400)
+    msg = next(h.message for h in cycle(src).statuses[0].hits if "traffic feed is" in h.message)
+    assert "limit 6 min" in msg and "allowance" not in msg
+
+
+# ---------------------------------------------------------------- ADR 0006: who gets the allowance
+
+
+class _LiveLike(LiveSource):
+    """A LiveSource that serves the fake feeds (no network, no settings)."""
+
+    def __init__(self, fake: FakeSource) -> None:  # noqa: D107 - skip LiveSource setup
+        self._fake = fake
+
+    def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
+        return self._fake.fetch(feed, at)
+
+
+def test_source_kind_must_be_given() -> None:
+    import inspect
+
+    param = inspect.signature(run_cycle).parameters["source_kind"]
+    assert param.default is inspect.Parameter.empty
+    with pytest.raises(TypeError):
+        run_cycle(FakeSource(), FixedClock(NOW), SEGMENTS)  # type: ignore[call-arg]
+
+
+def test_a_live_source_labeled_replay_is_judged_live() -> None:
+    fake = FakeSource()
+    fake.fetched_at = NOW - timedelta(seconds=400)  # fresh under 576 s, stale under 360 s
+    res = run_cycle(_LiveLike(fake), FixedClock(NOW), SEGMENTS, source_kind="replay")
+    assert res.source == "live"
+    traffic = next(f for f in res.feeds if f.feed == "traffic")
+    assert traffic.stale and traffic.max_age_s == 360
+    assert all(st.traffic_color == "red" for st in res.statuses)
+
+
+@pytest.mark.parametrize(("kind", "traffic_limit"), [("live", 360), ("replay", 576)])
+def test_feed_status_carries_the_effective_limit(kind: str, traffic_limit: int) -> None:
+    res = cycle(FakeSource(), source_kind=kind)
+    by = {f.feed: f for f in res.feeds}
+    assert by["traffic"].max_age_s == traffic_limit
+    assert by["metar"].max_age_s == 900 and by["metar"].limit_text == "15 min"
+    assert ("allowance" in (by["traffic"].limit_text or "")) == (kind == "replay")

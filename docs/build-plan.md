@@ -71,7 +71,7 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 
 ## M2: Weather colors from code (spec step 2)
 
-- [ ] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red.
+- [x] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red. Wired into the cycle (ADR 0005).
 - [x] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
 - [x] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
 - [ ] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) and G-AIRMET polygons near the segment, measured by `core/geo.py` (haversine or shapely).
@@ -86,7 +86,7 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
   - The docstrings say that ingest `missing_stations` means absent or disabled, while freshness (90 min, `M` fields) is decided in `core/freshness.py`.
 - [ ] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
 
-- [ ] From the M1 review: `/api/corridor` re-ages the stored result. When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
+- [x] From the M1 review: `/api/corridor` re-ages the stored result (`core/freshness.serve_statuses`, ADR 0005). When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
 
 ## M3: Flight queue (simulated) (spec step 3)
 
