@@ -86,7 +86,7 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
   - The docstrings say that ingest `missing_stations` means absent or disabled, while freshness (90 min, `M` fields) is decided in `core/freshness.py`.
 - [ ] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
 
-- [ ] From the M1 review: `/api/corridor` re-ages the stored result. When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
+- [x] From the M1 review: `/api/corridor` re-ages the stored result (`core/freshness.serve_statuses`, ADR 0005). When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
 
 ## M3: Flight queue (simulated) (spec step 3)
 

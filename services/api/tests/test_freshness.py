@@ -10,12 +10,22 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from skycheck.config import REPO_ROOT
-from skycheck.contracts import FeedName, FeedStatus, SegmentInfo, StationObs
+from skycheck.contracts import (
+    SEVERITY,
+    FeedName,
+    FeedStatus,
+    RuleHit,
+    SegmentInfo,
+    SegmentStatus,
+    StationObs,
+)
 from skycheck.core import thresholds as th
 from skycheck.core.freshness import (
     WEATHER_FEEDS,
     feed_hits,
+    missing_status,
     segment_freshness,
+    serve_statuses,
     station_hits,
 )
 from skycheck.cycle import load_segments
@@ -411,3 +421,82 @@ def test_any_bad_required_feed_gives_red_no_data(feeds: list[FeedStatus]) -> Non
     assert all(h.rule_id == "NO_DATA" and h.color == "red" for h in hits)
     if any(_feed_bad(n, feeds) for n in WEATHER_FEEDS):
         assert hits
+
+
+# ---------------------------------------------------------------- serve_statuses (API side)
+
+
+_SERVE_SEG = SegmentInfo(segment_id="LAL-TPA", stations=["KLAL", "KTPA"])
+_ALL_FEEDS: tuple[FeedName, ...] = (
+    "metar",
+    "taf",
+    "pirep",
+    "cwa",
+    "gairmet",
+    "traffic",
+    "airspace",
+)
+
+
+def _base_status(weather: str, traffic: str) -> SegmentStatus:
+    hits = [
+        RuleHit(
+            rule_id="NO_PREDICTION",
+            color="yellow",
+            message="no forecast model yet",
+            threshold_source=th.SPEC,
+        )
+    ]
+    if weather == "red":
+        hits.append(
+            RuleHit(rule_id="VIS_LT_3", color="red", message="vis", threshold_source=th.SPEC)
+        )
+    w = "red" if weather == "red" else "yellow"
+    return SegmentStatus(
+        segment_id="LAL-TPA",
+        valid_at=NOW,
+        color="red" if "red" in (w, traffic) else "yellow",
+        weather_color=w,
+        traffic_color=traffic,
+        hits=hits,
+        p_below_limits=None,  # type: ignore[arg-type]
+        stations=["KLAL", "KTPA"],
+    )
+
+
+@given(
+    weather=st.sampled_from(["yellow", "red"]),
+    traffic=st.sampled_from(["yellow", "red"]),
+    stale=st.dictionaries(st.sampled_from(_ALL_FEEDS), st.booleans()),
+)
+def test_serving_never_lowers_severity(weather: str, traffic: str, stale: dict[str, bool]) -> None:
+    base = _base_status(weather, traffic)
+    feeds = [
+        FeedStatus(
+            feed=f, ok=not s, last_success_at=NOW, age_s=0.0, stale=s, error="x" if s else None
+        )
+        for f, s in stale.items()
+    ]
+    [served] = serve_statuses([_SERVE_SEG], [base], feeds)
+    assert SEVERITY[served.color] >= SEVERITY[base.color]
+    assert SEVERITY[served.weather_color] >= SEVERITY[base.weather_color]
+    assert SEVERITY[served.traffic_color] >= SEVERITY[base.traffic_color]
+    assert all(h in served.hits for h in base.hits)
+    weather_ok = all(
+        f in stale and not stale[f] for f in ("metar", "taf", "pirep", "cwa", "gairmet")
+    )
+    assert (served.weather_color == base.weather_color) or not weather_ok
+    if not ("traffic" in stale and not stale["traffic"]):
+        assert served.traffic_color == "red"
+
+
+def test_duplicate_or_missing_stored_status_is_red() -> None:
+    base = _base_status("yellow", "yellow")
+    feeds = [
+        FeedStatus(feed=f, ok=True, last_success_at=NOW, age_s=0.0, stale=False) for f in _ALL_FEEDS
+    ]
+    assert serve_statuses([_SERVE_SEG], [base], feeds) == [base]
+    for stored in ([], [base, base]):
+        [st_] = serve_statuses([_SERVE_SEG], stored, feeds)
+        assert st_.color == "red" and st_.missing_stations == ["KLAL", "KTPA"]
+    assert missing_status(_SERVE_SEG, None).valid_at.year == 1

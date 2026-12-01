@@ -24,6 +24,7 @@ from skycheck.contracts import (
     Health,
     SwitchState,
 )
+from skycheck.core.freshness import serve_statuses
 from skycheck.cycle import reage, summarize
 from skycheck.ingest.source import Source
 from skycheck.store.cycle_store import CycleStore, make_cycle_store
@@ -125,7 +126,11 @@ def create_app(
             return result
 
         def corridor() -> CycleResult:
-            return latest_or_503()
+            # Re-age with wall time (like /freshness): a dead worker must turn every
+            # segment red NO_DATA, never freeze its last colors on screen (rule 2).
+            result = latest_or_503()
+            statuses = serve_statuses(result.segments, result.statuses, reage(result, clock.now()))
+            return result.model_copy(update={"statuses": statuses})
 
         def freshness() -> list[FeedStatus]:
             # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).

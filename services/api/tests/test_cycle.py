@@ -349,9 +349,36 @@ def test_traffic_feed_down_makes_traffic_red_no_data() -> None:
 
 def test_stale_traffic_is_red_past_360_s() -> None:
     src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=360)  # exactly at the limit: still fresh
+    assert {st.traffic_color for st in cycle(src).statuses} == {"yellow"}
     src.fetched_at = NOW - timedelta(seconds=361)  # weather feeds still fresh (< 15 min)
     for st in cycle(src).statuses:
         assert st.traffic_color == "red"
+        assert any(h.rule_id == "NO_DATA" and "traffic feed is" in h.message for h in st.hits)
+        assert not any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
+
+
+def test_ok_but_stale_weather_feeds_red_every_segment() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(minutes=16)
+    for st in cycle(src).statuses:
+        assert st.weather_color == "red"
+        for feed in ("metar", "taf", "pirep", "cwa", "gairmet"):
+            assert any(f"{feed} feed is 16 min old" in h.message for h in st.hits)
+
+
+def test_contract_revalidation_failure_is_red_no_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    class Exploding:
+        @staticmethod
+        def model_validate(*args: Any, **kwargs: Any) -> Any:
+            raise ValueError("contract says no")
+
+    monkeypatch.setattr(cycle_mod, "SegmentStatus", Exploding)
+    for st in cycle(FakeSource()).statuses:
+        assert st.color == "red" and st.hits[0].rule_id == "NO_DATA"
+        assert "ValueError" in st.hits[0].message
 
 
 def test_segment_pipeline_exception_is_red_no_data(monkeypatch: pytest.MonkeyPatch) -> None:

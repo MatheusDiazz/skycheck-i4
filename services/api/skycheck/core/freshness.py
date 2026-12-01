@@ -20,9 +20,18 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
-from skycheck.contracts import FeedName, FeedStatus, RuleHit, SegmentInfo, StationObs
+from skycheck.contracts import (
+    Color,
+    FeedName,
+    FeedStatus,
+    RuleHit,
+    SegmentInfo,
+    SegmentStatus,
+    StationObs,
+    worst,
+)
 from skycheck.core import thresholds as th
 
 # Feeds whose failure or staleness makes EVERY segment's weather unknown, so red.
@@ -193,3 +202,111 @@ def segment_freshness(
     if not segment.stations:  # SegmentInfo forbids this; guard anyway (unknown = red)
         hits.append(_no_data(f"{segment.segment_id} has no assigned station", source=th.SPEC))
     return SegmentFreshness(hits=tuple(hits), missing_stations=tuple(missing))
+
+
+def traffic_hits(feeds: Sequence[FeedStatus], *, at: datetime) -> list[RuleHit]:
+    """Traffic component (ADR 0005). Down or older than TRAFFIC_MAX_AGE -> red NO_DATA.
+
+    Until `core/conflict.py` exists (M6) nobody has checked the zone, so traffic is never
+    assumed clear: a fresh feed still gives a yellow coverage-gap hit. M6 replaces this.
+    """
+    stale = feed_hits(feeds, at=at, required=("traffic",))
+    if stale:
+        return stale
+    return [
+        RuleHit(
+            rule_id="TRAFFIC_COVERAGE_GAP",
+            color="yellow",
+            message="traffic conflict check not built yet (M6)",
+            threshold_source=th.SPEC,
+        )
+    ]
+
+
+def _served_feed_hits(
+    feeds_reaged: Sequence[FeedStatus], required: Iterable[FeedName]
+) -> list[RuleHit]:
+    """Red NO_DATA for each required feed that is absent, duplicated or stale when served.
+
+    `feeds_reaged` comes from `cycle.reage` (replay-safe wall-clock ageing). Its `stale`
+    flag is only ever used to add red, never to remove it.
+    """
+    hits: list[RuleHit] = []
+    for name in required:
+        found = [f for f in feeds_reaged if f.feed == name]
+        if len(found) != 1:
+            hits.append(_no_data(f"{name} feed has no status when served", source=th.SPEC))
+            continue
+        f = found[0]
+        if f.stale or f.age_s is None or not math.isfinite(f.age_s):
+            limit = th.TRAFFIC_MAX_AGE if name == "traffic" else th.FEED_FETCH_MAX_AGE
+            age = (
+                f"{round(f.age_s / 60, 1):g} min old"
+                if f.age_s is not None and math.isfinite(f.age_s) and f.age_s >= 0
+                else "of unknown age"
+            )
+            hits.append(
+                _no_data(
+                    f"{name} data is {age} when served, limit {th.feed_max_age_s(name) / 60:g} min",
+                    source=limit.source,
+                )
+            )
+    return hits
+
+
+def serve_statuses(
+    segments: Sequence[SegmentInfo],
+    statuses: Sequence[SegmentStatus],
+    feeds_reaged: Sequence[FeedStatus],
+) -> list[SegmentStatus]:
+    """Statuses as the public API may show them NOW (safety rule 2, M1 review).
+
+    A stored cycle only gets redder with age: if the worker dies, its feeds go stale and
+    every segment becomes red NO_DATA instead of freezing its last colors on screen.
+    A segment without a stored status (or with duplicates) is red NO_DATA.
+    """
+    weather = _served_feed_hits(feeds_reaged, WEATHER_FEEDS)
+    traffic = _served_feed_hits(feeds_reaged, ("traffic",))
+    out: list[SegmentStatus] = []
+    for seg in segments:
+        found = [s for s in statuses if s.segment_id == seg.segment_id]
+        if len(found) != 1:
+            out.append(missing_status(seg, found[0].valid_at if found else None))
+            continue
+        st = found[0]
+        weather_color: Color = worst(st.weather_color, *(h.color for h in weather))
+        traffic_color: Color = worst(st.traffic_color, *(h.color for h in traffic))
+        hits = [*st.hits, *weather, *traffic]
+        missing = list(st.missing_stations)
+        out.append(
+            SegmentStatus.model_validate(
+                {
+                    **st.model_dump(mode="python"),
+                    "weather_color": weather_color,
+                    "traffic_color": traffic_color,
+                    "color": worst(weather_color, traffic_color, *(h.color for h in hits)),
+                    "hits": hits,
+                    "missing_stations": missing,
+                }
+            )
+        )
+    return out
+
+
+def missing_status(
+    segment: SegmentInfo, valid_at: datetime | None, reason: str = "no status computed"
+) -> SegmentStatus:
+    """A fully red NO_DATA status: every assigned station counts as missing."""
+    stations = sorted(set(segment.stations))
+    return SegmentStatus(
+        segment_id=segment.segment_id,
+        valid_at=valid_at or datetime.min.replace(tzinfo=UTC),
+        color="red",
+        weather_color="red",
+        traffic_color="red",
+        hits=[_no_data(f"{segment.segment_id}: {reason}", source=th.SPEC)],
+        p_below_limits=None,
+        stations=stations,
+        missing_stations=stations,
+        borrowed_station=segment.borrowed_station,
+    )

@@ -21,7 +21,7 @@ check (M6).
 2. **Traffic is its own component** (`traffic_color`). If the feed is down or older than
    `TRAFFIC_MAX_AGE`, traffic is red `NO_DATA`. Until `core/conflict.py` exists, a fresh
    feed still gives **yellow `TRAFFIC_COVERAGE_GAP`**, "traffic conflict check not built
-   yet (M6)", source `TEAM DEMO SETTING`. Nobody has checked the zone, so traffic is not
+   yet (M6)", source `SkyCheck spec`. It lives in `core/freshness.traffic_hits`. Nobody has checked the zone, so traffic is not
    assumed clear. We reuse an existing rule id so the contract does not change.
 3. **Hazard proximity is not wired yet:** `hazards_checked=False`. `rules.proximity_hits`
    then adds red `NO_DATA` ("weather hazard proximity has not been checked"). Until the
@@ -35,6 +35,12 @@ check (M6).
 6. **Freshness and rules both check the stations.** `missing_stations` is the union of
    the two. The final `SegmentStatus` is re-validated through the contract, which
    re-checks `color == worst(components, hits)`.
+7. **Statuses get redder with age when served.** `GET /api/corridor` passes the stored
+   statuses through `core/freshness.serve_statuses` with the feeds re-aged by wall time
+   (`cycle.reage`, the same as `/freshness`). If traffic is past 360 s, traffic goes red
+   `NO_DATA`. If a weather feed is past 15 min, weather goes red `NO_DATA`. So a dead
+   worker turns the map red instead of freezing its last colors. A segment with no stored
+   status, or with more than one, is served red `NO_DATA`. Serving can only add hits.
 
 ## Consequences
 - The demo map is all red until TS-within-20 is wired, and at best yellow until M5 and

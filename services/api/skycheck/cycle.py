@@ -28,13 +28,12 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
-    RuleHit,
     SegmentInfo,
     SegmentStatus,
     StationObs,
 )
 from skycheck.core import thresholds as th
-from skycheck.core.freshness import feed_hits, segment_freshness
+from skycheck.core.freshness import missing_status, segment_freshness, traffic_hits
 from skycheck.core.rules import combine, evaluate_segment
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, Source
@@ -165,47 +164,6 @@ def _station_obs(icao: str, metar: FeedResult, now: datetime) -> StationObs:
     return obs.model_copy(update={"age_s": (now - obs.observed_at).total_seconds()})
 
 
-def traffic_hits(feeds: list[FeedStatus], *, at: datetime) -> list[RuleHit]:
-    """Traffic component (ADR 0005). Down or older than TRAFFIC_MAX_AGE -> red NO_DATA.
-
-    Until `core/conflict.py` exists (M6) nobody has checked the zone, so traffic is never
-    assumed clear: a fresh feed still gives a yellow coverage-gap hit.
-    """
-    stale = feed_hits(feeds, at=at, required=("traffic",))
-    if stale:
-        return stale
-    return [
-        RuleHit(
-            rule_id="TRAFFIC_COVERAGE_GAP",
-            color="yellow",
-            message="traffic conflict check not built yet (M6)",
-            threshold_source=th.TEAM,
-        )
-    ]
-
-
-def _pipeline_failed(segment: SegmentInfo, at: datetime, exc: Exception) -> SegmentStatus:
-    hit = RuleHit(
-        rule_id="NO_DATA",
-        color="red",
-        message=f"{segment.segment_id} pipeline failed: {type(exc).__name__}",
-        threshold_source=th.SPEC,
-    )
-    stations = list(dict.fromkeys(segment.stations)) or [segment.segment_id]
-    return SegmentStatus(
-        segment_id=segment.segment_id,
-        valid_at=at,
-        color="red",
-        weather_color="red",
-        traffic_color="red",
-        hits=[hit],
-        p_below_limits=None,
-        stations=stations,
-        missing_stations=stations,
-        borrowed_station=segment.borrowed_station,
-    )
-
-
 def segment_status(
     segment: SegmentInfo,
     stations: list[StationObs],
@@ -239,7 +197,7 @@ def segment_status(
         )
     except Exception as exc:  # unknown = red, never green
         LOG.exception("segment %s pipeline failed", segment.segment_id)
-        return _pipeline_failed(segment, at, exc)
+        return missing_status(segment, at, f"pipeline failed: {type(exc).__name__}")
 
 
 def run_cycle(

@@ -324,3 +324,78 @@ def test_worker_survives_unreadable_previous_result(tmp_path) -> None:  # type: 
     store = LocalCycleStore(tmp_path)
     (tmp_path / "latest.json").write_text('{"cycle_id": "old-format"}')
     assert previous_or_none(store) is None
+
+
+# ---------------------------------------------------------------- M2: served statuses age
+
+
+def _replay_store() -> tuple[MemoryCycleStore, datetime]:
+    wall_written = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+    mem = MemoryCycleStore()
+    TestClient(
+        create_app(
+            Settings(skycheck_role="worker", skycheck_source="replay"),
+            FixedClock(NOW),
+            mem,
+            ReplaySource(FIX),
+            wall_clock=FixedClock(wall_written),
+        )
+    ).post("/internal/cycle")
+    return mem, wall_written
+
+
+def _served(mem: MemoryCycleStore, at: datetime) -> CycleResult:
+    return CycleResult.model_validate(api(mem, FixedClock(at)).get("/api/corridor").json())
+
+
+def test_dead_worker_turns_served_traffic_then_everything_red() -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    fresh = _served(mem, written + timedelta(seconds=60))
+    assert fresh.statuses == stored.statuses  # within limits nothing is added
+    assert {st.traffic_color for st in fresh.statuses} == {"yellow"}
+
+    t = _served(mem, written + timedelta(seconds=361))
+    for st in t.statuses:
+        assert st.traffic_color == "red" and st.color == "red"
+        assert any(h.rule_id == "NO_DATA" and "traffic data is" in h.message for h in st.hits)
+        assert not any("metar data is" in h.message for h in st.hits)
+
+    late = _served(mem, written + timedelta(minutes=16))
+    for st in late.statuses:
+        assert st.weather_color == "red" and st.traffic_color == "red"
+        assert any("metar data is" in h.message for h in st.hits)
+
+    hours = _served(mem, written + timedelta(hours=3))
+    assert all(st.color == "red" for st in hours.statuses)
+
+
+def test_reader_clock_far_behind_writer_is_red() -> None:
+    mem, written = _replay_store()
+    skewed = _served(mem, written - timedelta(minutes=5))
+    assert all(st.weather_color == "red" and st.traffic_color == "red" for st in skewed.statuses)
+
+
+def test_stored_result_without_statuses_is_served_red() -> None:
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_copy(update={"statuses": stored.statuses[1:]}))
+    served = _served(mem, written + timedelta(seconds=60))
+    assert [s.segment_id for s in served.statuses] == [s.segment_id for s in served.segments]
+    dropped = served.statuses[0]
+    assert dropped.color == "red" and dropped.hits[0].rule_id == "NO_DATA"
+    assert dropped.missing_stations == sorted(dropped.stations)
+
+
+def test_demo_step_5_lakeland_stations_off_reds_their_segments() -> None:
+    wc, store = worker()
+    for icao in ("KLAL", "KGIF", "KBOW"):
+        wc.post(f"/internal/stations/{icao}/disable")
+    wc.post("/internal/cycle")
+    by = {st.segment_id: st for st in store.latest().statuses}  # type: ignore[union-attr]
+    for seg in ("LAL-TPA", "LAL-STX", "ISM-STX"):
+        assert by[seg].color == "red" and "KLAL" in by[seg].missing_stations
+    assert by["LAL-STX"].missing_stations == ["KBOW", "KGIF", "KLAL"]
+    assert by["ISM-MCO"].missing_stations == []
