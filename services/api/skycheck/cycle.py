@@ -83,6 +83,7 @@ def _feed_status(
     previous: CycleResult | None,
     now: datetime,
     fetched_by: datetime | None = None,
+    source: str = "live",
 ) -> FeedStatus:
     """`fetched_by` is the clock after all fetches. Feeds are fetched one after another,
     so a live fetch can be stamped after the cycle's `now`; a time inside [now, fetched_by]
@@ -96,7 +97,12 @@ def _feed_status(
         last_success = prev.last_success_at if prev else None
     age = (now - last_success).total_seconds() if last_success else None
     return status_from_age(
-        feed, ok=result.ok, last_success_at=last_success, error=result.error, age_s=age
+        feed,
+        ok=result.ok,
+        last_success_at=last_success,
+        error=result.error,
+        age_s=age,
+        source=source,
     )
 
 
@@ -107,15 +113,18 @@ def status_from_age(
     last_success_at: datetime | None,
     error: str | None,
     age_s: float | None,
+    source: str = "live",
 ) -> FeedStatus:
-    """stale = not ok, or age over the feed's limit, or a timestamp from the future."""
+    """stale = not ok, or age over the feed's limit, or a timestamp from the future.
+
+    `source` is the cycle's mode: only "replay" widens the traffic limit (ADR 0006)."""
     if age_s is not None and age_s < 0 and age_s >= -th.FUTURE_AGE_TOLERANCE_S:
         age_s = 0.0
     stale = (
         (not ok)
         or age_s is None
         or age_s < 0  # beyond the tolerance: a timestamp from the future is not fresh
-        or age_s > th.feed_max_age_s(feed)
+        or age_s > th.feed_max_age_s(feed, source)
     )
     return FeedStatus(
         feed=feed,
@@ -134,16 +143,20 @@ def feed_status(
     last_success_at: datetime | None,
     error: str | None,
     now: datetime,
+    source: str = "live",
 ) -> FeedStatus:
     age = (now - last_success_at).total_seconds() if last_success_at else None
-    return status_from_age(feed, ok=ok, last_success_at=last_success_at, error=error, age_s=age)
+    return status_from_age(
+        feed, ok=ok, last_success_at=last_success_at, error=error, age_s=age, source=source
+    )
 
 
 def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
     """Feed statuses aged for a reader: (valid_at - t) + (wall_now - written_at).
 
     In live mode valid_at == written_at so this is plain `wall_now - t`. In replay the first
-    term is replay-time age at the cycle and the second is real time elapsed since.
+    term is replay-time age at the cycle and the second is real time elapsed since. Limits
+    follow the stored cycle's `source` (replay adds the traffic allowance, ADR 0006).
     """
     since_written = (wall_now - result.written_at).total_seconds()
     # Reader clock behind the writer: a tiny gap is jitter (0); a larger one must not hide
@@ -159,7 +172,12 @@ def reage(result: CycleResult, wall_now: datetime) -> list[FeedStatus]:
                 age = -(th.FUTURE_AGE_TOLERANCE_S + 1)
         out.append(
             status_from_age(
-                f.feed, ok=f.ok, last_success_at=f.last_success_at, error=f.error, age_s=age
+                f.feed,
+                ok=f.ok,
+                last_success_at=f.last_success_at,
+                error=f.error,
+                age_s=age,
+                source=result.source,
             )
         )
     return out
@@ -180,11 +198,12 @@ def segment_status(
     feeds: list[FeedStatus],
     *,
     at: datetime,
+    source: str = "live",
 ) -> SegmentStatus:
     """One segment's status at cycle time `at`. Any exception -> red NO_DATA (rule 2)."""
     try:
-        fresh = segment_freshness(segment, stations, feeds, at=at)
-        traffic = traffic_hits(feeds, at=at)
+        fresh = segment_freshness(segment, stations, feeds, at=at, source=source)
+        traffic = traffic_hits(feeds, at=at, source=source)
         status = evaluate_segment(
             segment,
             stations,
@@ -227,9 +246,13 @@ def run_cycle(
         segments = load_segments(data_dir or get_settings().data_dir)
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
     fetched_by = clock.now()
-    feeds = [_feed_status(feed, results[feed], previous, now, fetched_by) for feed in FEEDS]
+    feeds = [
+        _feed_status(feed, results[feed], previous, now, fetched_by, source_kind) for feed in FEEDS
+    ]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
-    statuses = [segment_status(seg, stations, feeds, at=now) for seg in segments]
+    statuses = [
+        segment_status(seg, stations, feeds, at=now, source=source_kind) for seg in segments
+    ]
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,

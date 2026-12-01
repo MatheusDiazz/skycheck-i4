@@ -143,6 +143,7 @@ def create_app(
                     stations=result.stations,
                     data_now=result.valid_at + since_written,
                     valid_at=result.valid_at,
+                    source=result.source,
                 )
             except Exception as exc:  # never fall back to the stored colors (rule 2)
                 LOG.exception("serving statuses failed")

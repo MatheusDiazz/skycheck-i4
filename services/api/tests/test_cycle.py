@@ -56,8 +56,11 @@ class FakeSource:
     def enable(self, name: str) -> None: ...
 
 
-def cycle(src: FakeSource, now: datetime = NOW, previous: Any = None) -> Any:
-    return run_cycle(src, FixedClock(now), SEGMENTS, previous)
+def cycle(
+    src: FakeSource, now: datetime = NOW, previous: Any = None, source_kind: Any = "live"
+) -> Any:
+    """Live (strict limits) unless a test asks for replay (ADR 0006 traffic allowance)."""
+    return run_cycle(src, FixedClock(now), SEGMENTS, previous, source_kind=source_kind)
 
 
 def test_all_ok() -> None:
@@ -459,3 +462,41 @@ def test_fetch_time_beyond_the_fetch_window_is_still_future_and_stale() -> None:
     res = cycle(src)
     assert all(f.stale for f in res.feeds)
     assert all(st.color == "red" for st in res.statuses)
+
+
+# ---------------------------------------------------------------- ADR 0006: replay allowance
+
+
+def test_replay_allows_the_recording_interval_on_traffic_only() -> None:
+    """Replay limit = 360 s + 216 s = 576 s for traffic; live stays 360 s; weather unchanged."""
+    for age, live_stale, replay_stale in (
+        (361, True, False),
+        (576, True, False),
+        (577, True, True),
+    ):
+        src = FakeSource()
+        src.fetched_at = NOW - timedelta(seconds=age)
+        live = next(f for f in cycle(src).feeds if f.feed == "traffic")
+        replay = next(f for f in cycle(src, source_kind="replay").feeds if f.feed == "traffic")
+        assert (live.stale, replay.stale) == (live_stale, replay_stale), age
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(minutes=15, seconds=1)
+    for kind in ("live", "replay"):  # weather feeds get no allowance
+        assert next(f for f in cycle(src, source_kind=kind).feeds if f.feed == "metar").stale
+
+
+def test_replay_stale_traffic_message_names_the_allowance() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=600)
+    res = cycle(src, source_kind="replay")
+    for st in res.statuses:
+        assert st.traffic_color == "red"
+        msg = next(h.message for h in st.hits if "traffic feed is" in h.message)
+        assert "replay recording allowance" in msg and "TEAM DEMO SETTING" in msg
+
+
+def test_live_traffic_message_has_no_allowance() -> None:
+    src = FakeSource()
+    src.fetched_at = NOW - timedelta(seconds=400)
+    msg = next(h.message for h in cycle(src).statuses[0].hits if "traffic feed is" in h.message)
+    assert "limit 6 min" in msg and "allowance" not in msg

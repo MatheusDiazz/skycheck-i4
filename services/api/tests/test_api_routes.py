@@ -292,8 +292,11 @@ def test_replay_result_ages_by_wall_time_not_replay_time() -> None:
     by = {f["feed"]: f for f in fresh}
     assert by["metar"]["stale"] is False and by["traffic"]["stale"] is False
     assert by["traffic"]["age_s"] < 300
-    # wall time moves past the thresholds: traffic (300 s) goes stale first, then the rest
-    t = api(mem, FixedClock(wall_written + timedelta(minutes=6))).get("/api/freshness").json()
+    # wall time moves past the thresholds: traffic goes stale first (replay limit 576 s,
+    # ADR 0006), then the rest
+    t6 = api(mem, FixedClock(wall_written + timedelta(minutes=6))).get("/api/freshness").json()
+    assert {f["feed"]: f["stale"] for f in t6}["traffic"] is False  # inside the allowance
+    t = api(mem, FixedClock(wall_written + timedelta(minutes=10))).get("/api/freshness").json()
     by = {f["feed"]: f for f in t}
     assert by["traffic"]["stale"] is True and by["metar"]["stale"] is False
     late = api(mem, FixedClock(wall_written + timedelta(minutes=20))).get("/api/freshness").json()
@@ -356,10 +359,19 @@ def test_dead_worker_turns_served_traffic_then_everything_red() -> None:
     assert fresh.statuses == stored.statuses  # within limits nothing is added
     assert {st.traffic_color for st in fresh.statuses} == {"yellow"}
 
-    t = _served(mem, written + timedelta(seconds=361))
+    traffic = next(f for f in stored.feeds if f.feed == "traffic")
+    assert traffic.last_success_at is not None
+    age_at_cycle = (stored.valid_at - traffic.last_success_at).total_seconds()
+    assert age_at_cycle > 60  # the recording is already old: the reason for ADR 0006
+    # A whole 5-min interval (plus a 60 s margin) stays clear in replay: no flicker.
+    clear = _served(mem, written + timedelta(seconds=360))
+    assert {st.traffic_color for st in clear.statuses} == {"yellow"}
+    red_after = 360 + 216 - age_at_cycle  # replay limit minus age at cycle
+    t = _served(mem, written + timedelta(seconds=red_after + 1))
     for st in t.statuses:
         assert st.traffic_color == "red" and st.color == "red"
         assert any(h.rule_id == "NO_DATA" and "traffic data is" in h.message for h in st.hits)
+        assert any("replay recording allowance" in h.message for h in st.hits)
         assert not any("metar data is" in h.message for h in st.hits)
 
     late = _served(mem, written + timedelta(minutes=16))
@@ -465,3 +477,17 @@ def test_reader_clock_behind_writer_serves_every_segment_red() -> None:
     mem, written = _replay_store()
     served = _served(mem, written - timedelta(seconds=6))
     assert all(st.color == "red" and st.traffic_color == "red" for st in served.statuses)
+
+
+def test_live_result_keeps_the_strict_traffic_limit() -> None:
+    """The allowance follows the stored cycle's source: a live result stays at 360 s."""
+    mem, written = _replay_store()
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_copy(update={"source": "live"}))
+    traffic = next(f for f in stored.feeds if f.feed == "traffic")
+    assert traffic.last_success_at is not None
+    age_at_cycle = (stored.valid_at - traffic.last_success_at).total_seconds()
+    t = _served(mem, written + timedelta(seconds=360 - age_at_cycle + 1))
+    assert {st.traffic_color for st in t.statuses} == {"red"}
+    assert not any("allowance" in h.message for st in t.statuses for h in st.hits)

@@ -68,6 +68,11 @@ FUTURE_AGE_TOLERANCE_S = float(FUTURE_AGE_TOLERANCE.value)
 # Replay: a recording older than this before `at` counts as an outage.
 REPLAY_MAX_GAP_WEATHER = Threshold(30, "min", TEAM)
 REPLAY_MAX_GAP_TRAFFIC = Threshold(300, "s", TEAM)  # recorder polls traffic every 60 s
+# Extra traffic age allowed in REPLAY only (ADR 0006). A replayed cycle uses the latest
+# recorded snapshot, which is already up to one recording interval old; with the anonymous
+# OpenSky budget the recorder can only poll every 86400 s / 400 credits = 216 s
+# (docs/data-sources.md). Live mode never gets this allowance.
+REPLAY_TRAFFIC_ALLOWANCE = Threshold(216, "s", TEAM)
 
 # --- traffic alert zone (shown on screen as a team setting) ---
 ALERT_LATERAL = Threshold(1.0, "mi", TEAM)
@@ -95,7 +100,28 @@ def seconds(t: Threshold) -> float:
 METAR_MAX_AGE_S = seconds(METAR_MAX_AGE)
 
 
-def feed_max_age_s(feed: str) -> float:
-    """Staleness limit in seconds: traffic = TRAFFIC_MAX_AGE, the rest FEED_FETCH_MAX_AGE."""
-    t = TRAFFIC_MAX_AGE if feed == "traffic" else FEED_FETCH_MAX_AGE
-    return t.value * {"s": 1, "min": 60}[t.unit]
+def feed_max_age_s(feed: str, source: str = "live") -> float:
+    """Staleness limit in seconds: traffic = TRAFFIC_MAX_AGE, the rest FEED_FETCH_MAX_AGE.
+
+    Only `source == "replay"` adds REPLAY_TRAFFIC_ALLOWANCE to traffic. Any other value,
+    including a forgotten argument, gets the strict live limit.
+    """
+    if feed != "traffic":
+        return seconds(FEED_FETCH_MAX_AGE)
+    limit = seconds(TRAFFIC_MAX_AGE)
+    if source == "replay":
+        limit += seconds(REPLAY_TRAFFIC_ALLOWANCE)
+    return limit
+
+
+def feed_limit_text(feed: str, source: str = "live") -> str:
+    """The limit as shown in a hit message, naming the replay allowance when it applies."""
+    total = feed_max_age_s(feed, source) / 60
+    if feed == "traffic" and source == "replay":
+        base = seconds(TRAFFIC_MAX_AGE) / 60
+        extra = seconds(REPLAY_TRAFFIC_ALLOWANCE) / 60
+        return (
+            f"{total:g} min ({base:g} min + {extra:g} min replay recording allowance, "
+            f"{REPLAY_TRAFFIC_ALLOWANCE.source})"
+        )
+    return f"{total:g} min"

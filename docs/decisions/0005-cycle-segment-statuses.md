@@ -37,7 +37,7 @@ check (M6).
    re-checks `color == worst(components, hits)`.
 7. **Statuses get redder with age when served.** `GET /api/corridor` passes the stored
    statuses through `core/freshness.serve_statuses` with the feeds re-aged by wall time
-   (`cycle.reage`, the same as `/freshness`). If traffic is past 360 s, traffic goes red
+   (`cycle.reage`, the same as `/freshness`). If traffic is past 360 s (576 s in replay, ADR 0006), traffic goes red
    `NO_DATA`. If a weather feed is past 15 min, weather goes red `NO_DATA`. So a dead
    worker turns the map red instead of freezing its last colors. Each station's METAR is
    also re-judged at `valid_at + (wall_now - written_at)`, so one that crosses 90 min

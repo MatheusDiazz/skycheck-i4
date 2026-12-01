@@ -545,3 +545,24 @@ def test_already_missing_station_keeps_its_stored_reason() -> None:
         [_SERVE_SEG], [base], _fresh_feeds(), stations=[obs("KTPA")], data_now=NOW, valid_at=NOW
     )
     assert served == base
+
+
+def test_feed_limit_only_widens_traffic_in_replay() -> None:
+    assert th.feed_max_age_s("traffic") == 360
+    assert th.feed_max_age_s("traffic", "live") == 360
+    assert th.feed_max_age_s("traffic", "replay") == 576
+    assert th.feed_max_age_s("traffic", "bogus") == 360  # unknown mode -> strict
+    assert th.feed_max_age_s("metar", "replay") == th.feed_max_age_s("metar") == 900
+    assert th.REPLAY_TRAFFIC_ALLOWANCE.source == "TEAM DEMO SETTING"
+    assert th.feed_limit_text("traffic") == "6 min"
+    assert "replay recording allowance" in th.feed_limit_text("traffic", "replay")
+    assert th.feed_limit_text("metar", "replay") == "15 min"
+
+
+@given(age=st.floats(min_value=0, max_value=2000, allow_nan=False))
+def test_replay_traffic_is_never_stricter_and_live_never_looser(age: float) -> None:
+    f = FeedStatus(feed="traffic", ok=True, last_success_at=NOW, age_s=age, stale=False)
+    live = feed_hits([f], at=NOW, required=("traffic",))
+    replay = feed_hits([f], at=NOW, required=("traffic",), source="replay")
+    assert bool(live) == (age > 360)
+    assert bool(replay) == (age > 576)
