@@ -206,6 +206,78 @@ test("banner, REPLAY badge and SIM tags on every screen, including the accuracy 
   await everywhere();
 });
 
+test("pause freezes replay data locally and requires a fresh briefing on resume", async ({ page }) => {
+  await setup(page);
+  await page.clock.install({ time: NOW });
+  let updated = false;
+  let replayWrites = 0;
+  await page.route("**/api/replay", (route) => {
+    if (route.request().method() === "POST") replayWrites++;
+    return route.fulfill({ json: updated ? { ...replayState, now: iso(12) } : replayState });
+  });
+  await page.route("**/api/corridor", (route) =>
+    route.fulfill({ json: updated ? { ...cycle, valid_at: iso(12) } : cycle }),
+  );
+  await page.route("**/api/flights", (route) =>
+    route.fulfill({ json: updated ? [{ ...flights[0], flight: mkFlight("SIM-101", "red"), statuses_at_eta: [mkStatus("red")] }] : flights }),
+  );
+  await page.route("**/api/freshness", (route) =>
+    route.fulfill({ json: updated ? mkFeeds({ traffic: { stale: true, age_s: 500 } }) : mkFeeds() }),
+  );
+  await page.route("**/api/alerts", (route) => route.fulfill({ json: [{
+    id: "a-inspect", kind: "traffic", flight_id: "SIM-101", segment_id: "LAL-TPA",
+    message: updated ? "New traffic warning" : "Original traffic warning",
+    created_at: iso(0), fact_ids: [], seen_by: null, seen_at: null, sim: true,
+  }] }));
+  let finishBriefing!: () => void;
+  const holdBriefing = new Promise<void>((resolve) => { finishBriefing = resolve; });
+  await page.route("**/api/flights/SIM-101/briefing", async (route) => {
+    await holdBriefing;
+    return route.fulfill({ json: briefingView("SIM-101") });
+  });
+  await page.goto("/");
+  await page.getByTestId("user-picker").selectOption("Dana");
+  await card(page, "SIM-101").getByRole("button").click();
+  const inspect = page.getByTestId("replay-inspect");
+  await page.getByTestId("generate-briefing").click();
+  await expect(inspect).toBeDisabled();
+  finishBriefing();
+  await expect(page.getByTestId("btn-approve")).toBeEnabled();
+  const slider = page.getByTestId("slider-time");
+  const before = await slider.innerText();
+
+  await inspect.click();
+  const clock = page.getByTestId("replay-clock");
+  await expect(clock).toContainText("Paused at");
+  const pausedTime = await clock.innerText();
+  await expect(page.getByTestId("replay-start")).toBeDisabled();
+  await expect(page.getByTestId("btn-approve")).toHaveCount(0);
+  await expect(page.getByTestId("generate-briefing")).toHaveCount(0);
+  await expect(page.getByTestId("sentence")).toBeVisible();
+  const alerts = page.getByTestId("alerts-panel");
+  await expect(alerts.getByRole("button", { name: "Seen" })).toBeDisabled();
+
+  updated = true;
+  const newFlights = page.waitForResponse((r) => r.url().endsWith("/api/flights") && r.ok());
+  await page.clock.fastForward(65_000);
+  await newFlights;
+  await expect(clock).toHaveText(pausedTime);
+  await expect(slider).toHaveText(before);
+  await expect(card(page, "SIM-101").getByTestId("flight-chip")).toContainText("GO");
+  await expect(page.getByTestId("feed-chip-traffic")).toHaveAttribute("data-state", "ok");
+  await expect(alerts).toContainText("Original traffic warning");
+
+  await inspect.click();
+  await expect(clock).toContainText("Replay clock");
+  await expect(slider).not.toHaveText(before);
+  await expect(card(page, "SIM-101").getByTestId("flight-chip")).toContainText("NO-GO");
+  await expect(page.getByTestId("feed-chip-traffic")).toHaveAttribute("data-state", "stale");
+  await expect(alerts).toContainText("New traffic warning");
+  await expect(page.getByTestId("sentence")).toHaveCount(0);
+  await expect(page.getByTestId("generate-briefing")).toBeEnabled();
+  expect(replayWrites).toBe(0);
+});
+
 test("threshold sources: unconfirmed is a badge with a tooltip, never hidden", async ({ page }) => {
   await setup(page);
   await page.goto("/");

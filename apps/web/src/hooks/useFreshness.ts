@@ -1,5 +1,5 @@
+import { useInspectionQuery, useInspectionWallTime } from "./useInspection";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { fetchFreshness } from "../api";
 import { useReplayState } from "./useReplay";
 import { FRESHNESS_REFETCH_MS } from "../lib/feedThresholds";
@@ -9,13 +9,14 @@ import { buildChips, type FeedChip, type FreshnessInput } from "../lib/feedAge";
 export const AGE_TICK_MS = 15_000;
 
 export function useFreshness(): { chips: FeedChip[]; nowMs: number } {
-  const q = useQuery({
+  const q = useInspectionQuery({
     queryKey: ["freshness"],
     queryFn: fetchFreshness,
     refetchInterval: FRESHNESS_REFETCH_MS,
     retry: false,
   });
   const replay = useReplayState();
+  const inspectionTime = useInspectionWallTime();
   const [nowMs, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), AGE_TICK_MS);
@@ -37,7 +38,8 @@ export function useFreshness(): { chips: FeedChip[]; nowMs: number } {
             : undefined,
         }
       : { kind: "error" };
-  return { chips: buildChips(input, nowMs), nowMs };
+  const displayTime = inspectionTime ?? nowMs;
+  return { chips: buildChips(input, displayTime), nowMs: displayTime };
 }
 
 /** Replay clock reading at the moment the freshness answer arrived. */

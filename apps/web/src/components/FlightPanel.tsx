@@ -3,6 +3,7 @@ import { formatLocalTime } from "../lib/feedAge";
 import { altStateText, approvedAlt, cardRouteLabel, etaRows } from "../lib/flightView";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 import { useBriefing } from "../hooks/useM4";
+import { useInspectionWallTime } from "../hooks/useInspection";
 import { useDecisionModal } from "../store/decisionModal";
 import { BriefingPanel } from "./BriefingPanel";
 import { DecisionControls } from "./DecisionControls";
@@ -24,6 +25,7 @@ export function FlightPanel({
   const f = detail.flight;
   const alt = approvedAlt(f);
   const briefing = useBriefing(f.id);
+  const paused = useInspectionWallTime() !== undefined;
   const modalOpen = useDecisionModal((s) => s.open);
   const briefingView = briefing.isFetching || briefing.isError ? undefined : briefing.data;
   // Flight detail facts first, then the cycle's.
@@ -53,8 +55,12 @@ export function FlightPanel({
           </span>
         </p>
       )}
-      <DecisionControls key={`decision-${f.id}`} flightId={f.id} view={briefingView} pending={briefing.isFetching} />
-      <div className="briefing-request">
+      {paused ? (
+        <p className="inspection-status" data-testid="inspection-read-only">Resume replay to record a decision or request a briefing.</p>
+      ) : (
+        <DecisionControls key={`decision-${f.id}`} flightId={f.id} view={briefingView} pending={briefing.isFetching} />
+      )}
+      {!paused && <div className="briefing-request">
         <button
           type="button"
           disabled={briefing.isFetching || modalOpen}
@@ -63,7 +69,7 @@ export function FlightPanel({
         >
           {briefing.isFetching ? "Generating briefing…" : briefingView ? "Generate new briefing" : "Generate briefing"}
         </button>
-      </div>
+      </div>}
       {(briefing.isFetching || briefing.isError || briefingView) && (
         <BriefingPanel
           view={briefingView}
@@ -95,11 +101,11 @@ export function FlightPanel({
           </li>
         ))}
       </ol>
-      {f.state === "scheduled" && f.status !== "green" && <AlternativesPanel key={`a-${f.id}`} flightId={f.id} />}
-      <details key={`question-${f.id}`} className="flight-disclosure flight-question">
+      {!paused && f.state === "scheduled" && f.status !== "green" && <AlternativesPanel key={`a-${f.id}`} flightId={f.id} />}
+      {!paused && <details key={`question-${f.id}`} className="flight-disclosure flight-question">
         <summary>Ask a question</summary>
         <QuestionBox flightId={f.id} extraFacts={allFacts} />
-      </details>
+      </details>}
     </section>
   );
 }

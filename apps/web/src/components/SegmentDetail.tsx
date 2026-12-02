@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CycleResult, Fact, SegmentStatus } from "../api";
+import { useInspectionWallTime } from "../hooks/useInspection";
 import { useRaw } from "../hooks/useCycle";
 import { ThresholdSource } from "./ThresholdSource";
 import { PirepItems } from "./PirepList";
@@ -71,6 +72,7 @@ export function SegmentDetail({
   /** e.g. "+1 h · 2:30 PM EDT": the slider time these colors describe. */
   atLabel?: string;
 }) {
+  const inspectionTime = useInspectionWallTime();
   const [nowMs, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15_000);
@@ -156,7 +158,7 @@ export function SegmentDetail({
         {stationIds.map((id) => {
           const obs = cycle?.stations?.find((s) => s.icao === id);
           const isMissing = missing.includes(id) || !obs || obs.missing;
-          const age = stationAge(obs, fetchedAtMs, nowMs);
+          const age = stationAge(obs, fetchedAtMs, inspectionTime ?? nowMs);
           return (
             <li key={id} data-missing={isMissing}>
               <strong>{id}</strong>{" "}

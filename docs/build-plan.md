@@ -126,6 +126,7 @@ The [archived LAMP follow-up](weather-lamp-experiment.md) documents the failed f
 ## M9: Replay, Accuracy, Export, Alternatives, Q&A (spec step 9)
 
 - [x] **Replay:** pick a recorded date and play it at up to 10×. The same screen shows a "REPLAY <date>" badge.
+- [x] **Pause to inspect:** freeze the current replay data in this browser, including any briefing already loaded. Resume to refresh the view and request a new briefing before making a decision.
 - [x] **Accuracy tab:** reads `evals/results/*.json` and shows each metric with its test date and set size. The missed-danger rate is shown first.
 - [x] **Export:** a one-page PDF with the decision, briefing, sources and snapshot hash.
 - [x] **Suggest alternative:** `core/alternatives.py` searches departure-time shifts (±15/30/45/60 min) and the alternate destination TIX/MLB. It returns 1–2 options that pass every check. The operator chooses.

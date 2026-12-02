@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Alert } from "../api";
 import { errorDetail, postSeen } from "../api/m4";
 import { useAlerts } from "../hooks/useM4";
+import { useInspectionWallTime } from "../hooks/useInspection";
 import { formatLocalTime } from "../lib/feedAge";
 import { useUser } from "../store/user";
 
@@ -48,6 +49,7 @@ function TrafficAlertSummary({ alert }: { alert: Alert }) {
 }
 
 export function AlertRow({ alert }: { alert: Alert }) {
+  const paused = useInspectionWallTime() !== undefined;
   const user = useUser((s) => s.user);
   const qc = useQueryClient();
   const seen = useMutation({
@@ -74,7 +76,7 @@ export function AlertRow({ alert }: { alert: Alert }) {
           {alert.seen_at && ` at ${formatLocalTime(alert.seen_at)}`}
         </div>
       ) : (
-        <button type="button" disabled={!user || seen.isPending} onClick={() => seen.mutate()}>
+        <button type="button" disabled={paused || !user || seen.isPending} onClick={() => seen.mutate()}>
           Seen
         </button>
       )}

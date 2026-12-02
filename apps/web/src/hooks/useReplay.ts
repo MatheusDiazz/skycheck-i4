@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInspectionQuery } from "./useInspection";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchReplay, postReplay } from "../api/m9";
 import type { ReplayRequest } from "../api";
 import { useUi } from "../store/ui";
 import { useAlternative } from "../store/alternative";
 
 export const useReplayState = () =>
-  useQuery({ queryKey: ["replay"], queryFn: fetchReplay, refetchInterval: 30_000, retry: false });
+  useInspectionQuery({ queryKey: ["replay"], queryFn: fetchReplay, refetchInterval: 30_000, retry: false });
 
 export function useSetReplay() {
   const qc = useQueryClient();

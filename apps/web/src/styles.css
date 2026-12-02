@@ -141,6 +141,7 @@ html, body, #root { height: 100%; margin: 0; }
 .time-slider [role="radio"]:focus-visible { outline: 3px solid #f0b400; outline-offset: 1px; }
 .replay-mode-badge { position: fixed; top: 0; right: 8px; z-index: 3001; background: #6a1b9a; color: #fff; padding: 6px 12px; font-weight: 700; font-size: 14px; border-radius: 0 0 4px 4px; }
 .replay-picker { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.inspection-status { background: #fff4d2; color: #574000; border-radius: 5px; padding: 3px 6px; font-weight: 650; }
 .view-tabs { display: flex; gap: 4px; padding: 4px 16px; border-bottom: 1px solid #ccc; }
 .view-tabs button[aria-selected="true"] { font-weight: 700; border-bottom: 3px solid #1a1a1a; }
 .main-accuracy { overflow: auto; display: block; background: #f3f6f8; padding: clamp(16px, 4vw, 48px); }
