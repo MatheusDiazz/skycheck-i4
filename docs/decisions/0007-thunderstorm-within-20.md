@@ -23,7 +23,9 @@ are still UNVERIFIED, because no CWA was active when the feed was checked.
 - **CWA:** the worker requests `cwa?hazard=ts`, so **every** returned feature counts as a
   thunderstorm area. A feature's own `hazard` field is never used to drop it. A feature is
   skipped only when a parseable end time (`validTimeTo`, `validTimeEnd`, `expireTime`) is
-  strictly before cycle time. An unknown or unparseable end time keeps the feature.
+  strictly before cycle time; with several end keys the latest one wins. An unknown or
+  unparseable end time keeps the feature. Ingest keeps every feature object, even with
+  null properties. A non-object entry fails the whole CWA feed, so it is never dropped.
 - **METAR:** any corridor station whose present weather contains `TS` (including VCTS) is
   measured from its point to the segment line. Station points come from
   `data/corridor/waypoints.json`, where the waypoint ident is the ICAO id without the

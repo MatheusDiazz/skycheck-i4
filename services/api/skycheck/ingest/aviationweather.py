@@ -117,6 +117,7 @@ def _entries(
     make: Callable[[dict[str, Any]], RawRecord | None],
     *,
     empty_is_failure: bool,
+    skipped_is_failure: bool = False,
 ) -> FeedResult:
     if not isinstance(data, list):
         return _fail(raw, f"{raw.feed}: expected a JSON list, got {type(data).__name__}")
@@ -132,6 +133,8 @@ def _entries(
         seen.setdefault(rec.ref, rec)
     if skipped:
         LOG.warning("%s: skipped %d malformed entries of %d", raw.feed, skipped, len(data))
+        if skipped_is_failure:
+            return _fail(raw, f"{raw.feed}: {skipped} of {len(data)} entries unreadable")
     if data and not seen:
         return _fail(raw, f"{raw.feed}: {len(data)} entries, none parseable")
     return FeedResult(
@@ -186,13 +189,20 @@ def _features(
     make: Callable[[dict[str, Any]], RawRecord | None],
     *,
     empty_is_failure: bool = False,
+    skipped_is_failure: bool = False,
 ) -> FeedResult:
     data, err = _load(raw)
     if err:
         return err
     if not isinstance(data, dict) or not isinstance(data.get("features"), list):
         return _fail(raw, f"{raw.feed}: not a GeoJSON FeatureCollection")
-    return _entries(raw, data["features"], make, empty_is_failure=empty_is_failure)
+    return _entries(
+        raw,
+        data["features"],
+        make,
+        empty_is_failure=empty_is_failure,
+        skipped_is_failure=skipped_is_failure,
+    )
 
 
 def parse_pirep(raw: RawFetch) -> FeedResult:
@@ -210,14 +220,17 @@ def parse_pirep(raw: RawFetch) -> FeedResult:
 
 def parse_cwa(raw: RawFetch) -> FeedResult:
     def make(f: dict[str, Any]) -> RawRecord | None:
+        # Every feature object is kept, even with null/odd properties (valid GeoJSON):
+        # core/hazards.py decides whether it can be measured, and NO_DATA if not (ADR 0007).
         props = f.get("properties")
-        if not isinstance(props, dict):
-            return None
+        props = props if isinstance(props, dict) else {}
         # CWA property names could not be verified (none were active); fall back to fetch time.
         when = _first_dt(props, ("issueTime", "validTimeFrom", "receiptTime", "obsTime"))
         return RawRecord("cwa", f"cwa:{_digest(f)}", when or raw.fetched_at, _compact(f))
 
-    return _features(raw, make)
+    # A thunderstorm area we cannot read must never be silently dropped (rule 2): any
+    # non-object entry fails the whole CWA feed, so every segment is red NO_DATA.
+    return _features(raw, make, skipped_is_failure=True)
 
 
 def parse_gairmet(raw: RawFetch) -> FeedResult:

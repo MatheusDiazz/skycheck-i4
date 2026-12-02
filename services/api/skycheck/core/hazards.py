@@ -62,12 +62,10 @@ def _parse_time(value: object) -> datetime | None:
 
 
 def cwa_expired(properties: Mapping[str, Any], *, at: datetime) -> bool:
-    """True only when a parseable end time is strictly before `at`. Unknown -> kept."""
-    for key in _CWA_END_KEYS:
-        end = _parse_time(properties.get(key))
-        if end is not None:
-            return end < at
-    return False
+    """True only when EVERY parseable end time is strictly before `at` (the latest end
+    wins, e.g. after an amendment). No parseable end time -> kept."""
+    ends = [t for t in (_parse_time(properties.get(k)) for k in _CWA_END_KEYS) if t is not None]
+    return bool(ends) and max(ends) < at
 
 
 def has_thunderstorm(obs: StationObs) -> bool:

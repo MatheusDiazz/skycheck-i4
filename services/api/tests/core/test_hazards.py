@@ -234,3 +234,8 @@ def test_expired_cwa_window_is_relative_to_at() -> None:
     props = {"validTimeTo": (AT - timedelta(seconds=1)).isoformat()}
     assert cwa_expired(props, at=AT)
     assert not cwa_expired(props, at=AT - timedelta(seconds=2))
+
+
+def test_latest_end_time_wins_on_conflicting_keys() -> None:
+    props = {"validTimeTo": "2026-07-14T19:00:00Z", "expireTime": "2026-07-14T21:00:00Z"}
+    assert not cwa_expired(props, at=AT)

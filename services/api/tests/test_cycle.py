@@ -656,3 +656,38 @@ def test_failed_cwa_feed_has_no_cwa_evidence() -> None:
     src = FakeSource()
     src.failing["cwa"] = "down"
     assert all(r.feed == "metar" for r in cycle(src).raw_records)
+
+
+def _cwa_raw(features: list[Any]) -> Any:
+    from skycheck.ingest.raw import RawFetch
+
+    body = json.dumps({"type": "FeatureCollection", "features": features})
+    return RawFetch(feed="cwa", url="u", fetched_at=NOW, ok=True, payload=body)
+
+
+def _cwa_status(features: list[Any]) -> Any:
+    from skycheck.ingest.aviationweather import parse_cwa
+
+    class _Src(FakeSource):
+        def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
+            if feed == "cwa":
+                return parse_cwa(_cwa_raw(features))
+            return super().fetch(feed, at)
+
+    return _status(cycle(_Src()), "LAL-TPA")
+
+
+_FAR = json.loads(cwa_polygon(-80.6, 28.1).payload)
+
+
+def test_cwa_with_null_properties_is_measured_end_to_end() -> None:
+    over_lal_tpa = {**json.loads(cwa_polygon(-82.45, 27.97).payload), "properties": None}
+    st = _cwa_status([over_lal_tpa, _FAR])
+    assert st.color == "red" and _ts_hit(st)
+
+
+@pytest.mark.parametrize("bad", ["text", 7, None, ["x"]])
+def test_non_object_cwa_entry_fails_the_feed_end_to_end(bad: Any) -> None:
+    st = _cwa_status([bad, _FAR])
+    assert st.color == "red"
+    assert any(h.rule_id == "NO_DATA" and "cwa feed failed" in h.message for h in st.hits)
