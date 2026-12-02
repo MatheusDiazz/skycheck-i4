@@ -1,24 +1,21 @@
 # SkyCheck I-4
 
-**Go/No-Go Briefer + Corridor Conflict Monitor for air taxis on Florida's I-4 corridor.**
+**Weather and traffic decision support for simulated air-taxi flights on Florida’s I-4 corridor.**
 
-> ⚠️ **Prototype. Not for real flight decisions.** All air taxi flights, schedules and positions are **simulated** and labeled `SIM`. Weather, traffic and airspace data are real public data.
+[Open the hosted demo](https://skycheck-i4-4311.web.app) · [Run locally](#getting-started-local) · [Read the demo script](docs/demo-script.md)
 
-Before and during every flight, SkyCheck shows an air taxi dispatcher one screen that answers two questions:
+> **Prototype for the hackathon.** Air-taxi flights, schedules and positions are simulated and labeled `SIM`. Use SkyCheck for rehearsal and evaluation only.
 
-1. **Is the weather safe along the route, now and when the aircraft gets there?**
-2. **Is anything else flying where our aircraft is about to be?**
+SkyCheck shows a dispatcher which corridor segments need attention at the time a flight expects to reach them. It combines weather observations, forecasts and recorded aircraft tracks with deterministic rules. Gemini writes a briefing from verified facts, and the dispatcher records the decision. SkyCheck saves the evidence that was on screen when the decision was made.
 
-> *The AI predicts and explains; the code checks; the human decides.*
+## Try the demo
 
-It covers the four first routes in FDOT's *Advanced Air Mobility Business Plan* (Nov 2025): **Orlando–Tampa, Orlando–Space Coast, Orlando–SunTrax and Tampa–SunTrax**. FDOT expects commercial service to start around December 2026 under visual flight rules (VFR). That makes weather and see-and-avoid the two biggest daily risks.
+1. Open the hosted dashboard and select **Replay 2026-06-18** at **1×**. Replay is shared across visitors.
+2. Click a corridor segment to see the weather and traffic advisory, the rules that fired and their sources. **Pause to inspect** freezes your browser’s view while the shared replay keeps running.
+3. Open an upcoming simulated flight and choose **Generate briefing**. Click a source tag to inspect the evidence, or ask a follow-up about the route or an alternate departure time.
+4. Choose a dispatcher identity and record a simulated **Hold** with a reason. Open the **Decision log** and export the one-page decision PDF. Yellow approvals require a reason and red overrides also require a separate supervisor.
 
-- Full product spec: [`docs/skycheck-spec.pdf`](docs/skycheck-spec.pdf) (text copy: [`docs/skycheck-spec.txt`](docs/skycheck-spec.txt))
-- Source plan: [`docs/fdot-aam-business-plan.pdf`](docs/fdot-aam-business-plan.pdf)
-- Build plan and milestones: [`docs/build-plan.md`](docs/build-plan.md)
-- Instructions for AI coding agents: [`AGENTS.md`](AGENTS.md)
-
----
+SkyCheck covers Orlando–Tampa, Orlando–Space Coast, Orlando–SunTrax and Tampa–SunTrax. See the [product spec](docs/skycheck-spec.txt), [FDOT source plan](docs/fdot-aam-business-plan.pdf), [data sources](docs/data-sources.md) and [build plan](docs/build-plan.md) for implementation and evaluation details.
 
 ## Who uses it
 
@@ -32,14 +29,14 @@ SkyCheck **never** approves, holds or reroutes a flight by itself.
 ## Features
 
 - **Corridor map.** Each route segment is colored **Go / Caution / No-Go**. Layers: storm cells, live traffic with predicted paths, controlled airspace (Class B/C/D/E), low-altitude T-routes, corridor entry/exit points.
-- **Time slider.** Now, +1 h, +2 h, +3 h. Colors and traffic redraw to the predicted picture at that time.
+- **Time slider.** Now, +1 h, +2 h, +3 h. Weather advisories redraw for the selected horizon. Aircraft tracks and short-term traffic predictions appear at Now.
 - **Flight queue.** Simulated (`SIM`) flights in departure order, each with its own status based on when it will be over each segment.
-- **Briefing.** 4–6 plain sentences. Each sentence carries a source tag and the age of its data. Click a tag to see the raw METAR, PIREP or traffic record.
+- **On-demand briefing.** Select **Generate briefing** for 4–6 plain sentences. Each sentence carries a source tag and the age of its data. Click a tag to see the raw METAR, PIREP or traffic record.
 - **"Why red?"** Click a segment to see the exact rule that failed (e.g. *visibility 2 mi, minimum 3 mi*) and the % chance predicted over the next 3 h.
 - **Traffic alerts.** A predicted conflict with an air taxi path, especially at entry/exit points, raises an alert with a **Seen** button.
 - **Decisions.** Approve / Hold (with a reason) / Suggest alternative. Approving on a yellow segment needs a typed reason. Approving on a red segment also needs a supervisor to confirm. Each decision saves the exact data snapshot that was shown.
 - **Ask a question.** For example "What changes if we leave at 3:30?". The answer uses only current facts, with sources.
-- **Replay** a real past day at up to 10× speed, with simulated air taxis. **Accuracy** tab. **Export** a one-page PDF report.
+- **Replay** a recorded day at up to 10× speed and pause locally to inspect. The **Accuracy** tab shows the evaluation results. The decision log exports a one-page PDF.
 
 ## How it works
 
@@ -93,7 +90,7 @@ The 3 mi visibility minimum comes from the FDOT plan (VFR). The other cut-offs f
 | Models | **XGBoost** / scikit-learn (weather), nearest-pattern / clustering (trajectories) |
 | LLM | **Google Gemini API** via the `google-genai` SDK (Interactions API), with structured JSON output. Defaults: `gemini-3.5-flash-lite` for PIREP extraction and `gemini-4-hydrogen` for briefings. Set in config. |
 | Storage | SQLite locally. **Cloud SQL for PostgreSQL** in the cloud (same SQLAlchemy models). Replay recordings and model files in **Cloud Storage**. |
-| Hosting | **Firebase Hosting** (web). **Cloud Run** `skycheck-api` (public) + `skycheck-worker` (private). **Cloud Scheduler** runs the 5-min cycle. Images in **Artifact Registry**. Secrets in **Secret Manager**. CI/CD with **Cloud Build**. |
+| Hosting | **Firebase Hosting** (web). **Cloud Run** `skycheck-api` (public) + `skycheck-worker` (private). **Cloud Scheduler** runs the 5-min cycle. Images in **Artifact Registry**. Secrets in **Secret Manager**. Container builds run in **Cloud Build** and repository checks run in **GitHub Actions**. |
 
 ## Data: real vs simulated
 
@@ -139,26 +136,40 @@ docs/                  spec, FDOT plan, build plan, data sources, ADRs
 
 ## Getting started (local)
 
-Prerequisites: Python 3.12 with [`uv`](https://docs.astral.sh/uv/), Node 20+ with `pnpm`, and the `gcloud` CLI for deploys.
+Use Python 3.12 with [uv](https://docs.astral.sh/uv/) and the Node 20.19+ on the 20.x line or Node 22.12+. Install pnpm for the frontend.
+
+From the repo root, seed the recorded June 18 scenario and start the API:
 
 ```bash
-cp .env.example .env          # add GEMINI_API_KEY (and OpenSky creds if you have them)
-
-# back end
 cd services/api
 uv sync
-uv run pytest
-uv run uvicorn skycheck.api.main:app --reload     # http://localhost:8000/docs
-
-# front end
-cd apps/web
-pnpm install
-pnpm dev                                          # http://localhost:5173
+uv run alembic upgrade head
+SKYCHECK_ROLE=worker SKYCHECK_STORE=local SKYCHECK_SOURCE=replay \
+  SKYCHECK_REPLAY_DATE=2026-06-18 SKYCHECK_REPLAY_START=2026-06-18T18:25:00Z \
+  LLM_PROVIDER=mock uv run python -m skycheck.cycle --once
+SKYCHECK_ROLE=api SKYCHECK_STORE=local SKYCHECK_SOURCE=replay \
+  SKYCHECK_REPLAY_DATE=2026-06-18 LLM_PROVIDER=mock \
+  uv run uvicorn skycheck.api.main:app --port 8000
 ```
 
-**Offline / demo mode.** Set `SKYCHECK_SOURCE=replay` and `SKYCHECK_REPLAY_DATE=<recorded date>`. The whole app then runs from `data/fixtures/` with no network. The demo always runs this way, so it does not depend on the day's weather or the venue wifi.
+In a second terminal from the repo root, start the worker so the replay keeps updating:
 
-**LLM mock.** Set `LLM_PROVIDER=mock` to run the tests and UI without a Gemini key.
+```bash
+cd services/api
+SKYCHECK_ROLE=worker SKYCHECK_STORE=local SKYCHECK_SOURCE=replay \
+  SKYCHECK_REPLAY_DATE=2026-06-18 SKYCHECK_LOCAL_SCHEDULER=1 LLM_PROVIDER=mock \
+  uv run uvicorn skycheck.api.main:app --port 8001
+```
+
+In a third terminal from the repo root, start the web app:
+
+```bash
+cd apps/web
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open [the local dashboard with the bundled map style](http://localhost:5173/?offline=1). The mock provider and committed replay recordings let you run this demo without API keys. To use Gemini locally, copy `.env.example` to `.env`, set `GEMINI_API_KEY`, and change `LLM_PROVIDER=mock` to `LLM_PROVIDER=gemini` in the API and worker commands.
 
 ## Deploying to Google Cloud
 
