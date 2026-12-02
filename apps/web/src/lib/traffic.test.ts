@@ -50,10 +50,9 @@ describe("prediction only at Now", () => {
     expect(aircraftFromTracks([track(false)], 60)).toEqual([]);
     expect(aircraftFromTracks([track(false)], 0)).toHaveLength(1);
   });
-  it("draws no predicted path for SIM tracks, and paths + circles for real ones", () => {
+  it("draws no predicted path for SIM tracks, and paths for real ones", () => {
     const g = trafficGeoJson(aircraftFromTracks([track(false), { ...track(true), icao24: "S" }], 0));
     expect(g.paths.features).toHaveLength(1);
-    expect(g.circles.features).toHaveLength(1);
     expect(g.points.features.map((f) => f.properties?.label)).toEqual(["N123 1200 ft", "SIM N123 1200 ft"]);
   });
 });

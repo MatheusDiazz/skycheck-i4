@@ -180,22 +180,9 @@ export function visibleAircraft(
   return [...real, ...sims];
 }
 
-/** Polygon approximating a circle of `radiusMi` around a point (for uncertainty circles). */
-export function circlePolygon(lon: number, lat: number, radiusMi: number, steps = 32): GeoJSON.Polygon {
-  const dLat = radiusMi / 69;
-  const dLon = radiusMi / (69 * Math.cos((lat * Math.PI) / 180));
-  const ring: LngLat[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const a = (2 * Math.PI * i) / steps;
-    ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
-  }
-  return { type: "Polygon", coordinates: [ring] };
-}
-
-export function trafficGeoJson(aircraft: Aircraft[]): { points: FC; paths: FC; circles: FC } {
+export function trafficGeoJson(aircraft: Aircraft[]): { points: FC; paths: FC } {
   const points: GeoJSON.Feature[] = [];
   const paths: GeoJSON.Feature[] = [];
-  const circles: GeoJSON.Feature[] = [];
   for (const a of aircraft) {
     points.push({
       type: "Feature",
@@ -213,12 +200,10 @@ export function trafficGeoJson(aircraft: Aircraft[]): { points: FC; paths: FC; c
         properties: { key: a.key },
         geometry: { type: "LineString", coordinates: [[a.lon, a.lat], ...a.predicted.map((p) => [p.lon, p.lat])] },
       });
-      for (const p of a.predicted)
-        circles.push({ type: "Feature", properties: { key: a.key }, geometry: circlePolygon(p.lon, p.lat, p.radius_mi) });
     }
   }
   const fc = (features: GeoJSON.Feature[]): FC => ({ type: "FeatureCollection", features });
-  return { points: fc(points), paths: fc(paths), circles: fc(circles) };
+  return { points: fc(points), paths: fc(paths) };
 }
 
 /** Footer credits: adsb.lol when the traffic label names it (or replaying); OpenSky always. */

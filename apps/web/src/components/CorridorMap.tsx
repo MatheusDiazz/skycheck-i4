@@ -202,7 +202,6 @@ export function CorridorMap() {
       map.addSource("storm_stations", { type: "geojson", data: EMPTY });
       map.addSource("airspace", { type: "geojson", data: EMPTY });
       map.addSource("troutes", { type: "geojson", data: EMPTY });
-      map.addSource("traffic_circles", { type: "geojson", data: EMPTY });
       map.addSource("traffic_paths", { type: "geojson", data: EMPTY });
       map.addSource("traffic_points", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "airspace-fill", type: "fill", source: "airspace", paint: { "fill-color": ["match", ["get", "CLASS"], "B", "#1f5fbf", "C", "#8e44ad", "D", "#2a9d8f", "E", "#999999", "#cccccc"], "fill-opacity": 0.12 } }, "segments-line-green");
@@ -210,7 +209,6 @@ export function CorridorMap() {
       map.addLayer({ id: "troutes-line", type: "line", source: "troutes", paint: { "line-color": "#6b4e16", "line-width": 2, "line-dasharray": [4, 2] } }, "segments-line-green");
       map.addLayer({ id: "storm-fill", type: "fill", source: "storm_areas", paint: { "fill-color": "#d1006f", "fill-opacity": 0.25, "fill-outline-color": "#7a0040" } }, "segments-line-green");
       map.addLayer({ id: "storm-stations", type: "circle", source: "storm_stations", paint: { "circle-radius": 9, "circle-color": "#d1006f", "circle-opacity": 0.6, "circle-stroke-color": "#7a0040", "circle-stroke-width": 2 } });
-      map.addLayer({ id: "traffic-circles", type: "line", source: "traffic_circles", paint: { "line-color": "#444", "line-width": 1, "line-opacity": 0.35 } });
       map.addLayer({ id: "traffic-paths", type: "line", source: "traffic_paths", paint: { "line-color": "#444", "line-width": 2, "line-opacity": 0.6, "line-dasharray": [1, 2] } });
       map.addImage("plane", planeImage("#222"), { pixelRatio: 2 });
       map.addImage("plane-sim", planeImage("#0b5cad"), { pixelRatio: 2 });
@@ -301,11 +299,10 @@ export function CorridorMap() {
     set("troutes", troutes.data ?? EMPTY);
     set("traffic_points", traffic.points);
     set("traffic_paths", traffic.paths);
-    set("traffic_circles", traffic.circles);
     const vis = (ids: string[], on: boolean) =>
       ids.forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
     vis(["storm-fill", "storm-stations"], layers.storm);
-    vis(["traffic-points", "traffic-paths", "traffic-circles"], layers.traffic);
+    vis(["traffic-points", "traffic-paths"], layers.traffic);
     vis(["airspace-fill", "airspace-line"], layers.airspace);
     vis(["troutes-line"], layers.troutes);
     vis(["entry-exit-circle"], layers.entry_exit);
