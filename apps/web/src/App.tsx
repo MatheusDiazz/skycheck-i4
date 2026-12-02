@@ -12,6 +12,9 @@ import { LOST_MESSAGE } from "./lib/liveness";
 import { useUi } from "./store/ui";
 import { ReplayBadge } from "./components/ReplayControls";
 import { AccuracyTab } from "./components/AccuracyTab";
+import { FeedHealth } from "./components/FeedHealth";
+import { useFreshness } from "./hooks/useFreshness";
+import { useEffect, useRef } from "react";
 
 export function App() {
   const flights = useFlights();
@@ -22,6 +25,12 @@ export function App() {
   const setView = useUi((s) => s.setView);
   const lost = cycle.lost || flights.lost;
   const selected = flights.data?.find((d) => d.flight.id === selectedId);
+  const { chips } = useFreshness();
+  const feedsRed = chips.filter((c) => c.red).length;
+  const feedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (view === "feeds") feedHeading.current?.focus();
+  }, [view]);
   return (
     <div className="app">
       <PrototypeBanner />
@@ -39,13 +48,28 @@ export function App() {
         <button type="button" role="tab" aria-selected={view === "accuracy"} data-testid="tab-accuracy" onClick={() => setView("accuracy")}>
           Accuracy
         </button>
+        <button type="button" role="tab" aria-selected={view === "feeds"} data-testid="tab-feeds" onClick={() => setView("feeds")}>
+          Feed health
+          {feedsRed > 0 && (
+            <span className="tab-count">
+              {feedsRed}
+              <span className="sr-only"> need attention</span>
+            </span>
+          )}
+        </button>
       </nav>
-      {view === "accuracy" ? (
+      {view === "accuracy" && (
         <main className="main main-accuracy">
           <AccuracyTab />
         </main>
-      ) : (
-      <main className="main">
+      )}
+      {view === "feeds" && (
+        <main className="main main-accuracy">
+          <FeedHealth ref={feedHeading} chips={chips} onBack={() => setView("monitor")} />
+        </main>
+      )}
+      {/* The monitor stays mounted while another tab is open: map position and selection survive. */}
+      <main className="main" hidden={view !== "monitor"} data-testid="monitor">
         <section className="map-pane" aria-label="Corridor map">
           <CorridorMap />
         </section>
@@ -62,7 +86,6 @@ export function App() {
           </div>
         </aside>
       </main>
-      )}
       <Footer />
     </div>
   );

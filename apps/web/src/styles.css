@@ -50,7 +50,9 @@ html, body, #root { height: 100%; margin: 0; }
 .layer-panel label { display: block; }
 .layer-panel .notice { background: #fff3cd; border: 1px solid #b8860b; padding: 2px 4px; margin-top: 4px; }
 .traffic-list { padding-left: 14px; margin: 4px 0 0; }
-.traffic-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9; background: #fff; border: 2px solid #b30000; border-radius: 4px; padding: 6px 10px; font-size: 13px; max-width: 420px; }
+/* Between the layer panel (left) and the segment detail (right: 362 px wide + 52 px): it never covers the
+   "why red" rules. Long alert lists scroll inside the banner; every alert and its Seen button stay reachable. */
+.traffic-banner { position: absolute; top: 8px; left: 168px; right: 424px; min-width: 240px; max-width: 420px; max-height: 45%; overflow-y: auto; z-index: 9; background: #fff; border: 2px solid #b30000; border-radius: 4px; padding: 6px 10px; font-size: 13px; }
 .pirep-chip { border-radius: 3px; padding: 0 5px; font-size: 12px; border: 1px solid #666; }
 .chip-yellow { background: #ffd54a; }
 .chip-red { background: #b30000; color: #fff; }
@@ -111,3 +113,31 @@ html, body, #root { height: 100%; margin: 0; }
 .badge-unconfirmed { border-color: #7a0000; background: #ffe3e3; color: #5a0000; }
 .badge-demo { border-color: #444; background: #eee; color: #222; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.legend .legend-symbols { list-style: none; padding-left: 0; margin: 6px 0 4px; display: grid; gap: 2px; }
+.legend .legend-symbols li { display: flex; align-items: center; gap: 6px; }
+
+[hidden] { display: none !important; }
+.tab-count { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: #a50026; color: #fff; font-size: 11px; font-weight: 700; }
+.feed-view { max-width: 1100px; display: flex; flex-direction: column; gap: 10px; }
+.feed-view-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.feed-view-head h2 { margin: 0 0 4px; font-size: 18px; }
+.feed-view-head h2:focus { outline: none; }
+.sum-red { color: #a50026; }
+.sum-ok { color: #0b6b3a; }
+.feed-table { border-collapse: collapse; width: 100%; font-size: 13px; background: #fff; }
+.feed-table th, .feed-table td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid #ddd; vertical-align: top; }
+.feed-table thead th { font-size: 12px; color: #555; }
+.feed-table .row-red th[scope="row"] { box-shadow: inset 3px 0 0 #a50026; padding-left: 8px; }
+.feed-name { display: block; font-weight: 700; }
+.feed-desc { display: block; font-weight: 400; font-size: 12px; color: #555; }
+@media (max-width: 600px) {
+  .feed-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .feed-table, .feed-table tbody, .feed-table tr, .feed-table th, .feed-table td { display: block; width: 100%; }
+  .feed-table tr { padding: 8px 0; border-bottom: 1px solid #ddd; }
+  .feed-table th, .feed-table td { border: 0; padding: 2px 0; }
+  .feed-table td { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; }
+  .feed-table td::before { content: attr(data-label); color: #555; font-size: 12px; }
+}
+@media (max-width: 900px) {
+  .traffic-banner { left: 8px; right: 8px; min-width: 0; max-width: none; }
+}

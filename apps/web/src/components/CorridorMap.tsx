@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LngLatBounds, Map, NavigationControl, type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
+import {
+  LngLatBounds,
+  Map,
+  NavigationControl,
+  type FilterSpecification,
+  type GeoJSONSource,
+  type StyleSpecification,
+} from "maplibre-gl";
 import { useLayer } from "../hooks/useLayer";
-import { allCoords, segmentIds, splitCorridor, ROUTES } from "../lib/corridorGeo";
+import { allCoords, offRouteStations, segmentIds, splitCorridor, ROUTES } from "../lib/corridorGeo";
 import { useCycle } from "../hooks/useCycle";
 import { useFlights } from "../hooks/useFlights";
 import { flightSegmentIds } from "../lib/flightView";
@@ -18,10 +25,11 @@ import { TrafficBanner } from "./TrafficBanner";
 import { stormGeoJson, trafficGeoJson, visibleAircraft } from "../lib/traffic";
 
 /**
- * OpenFreeMap "liberty": no API key. Style MIT; data (c) OpenStreetMap
- * contributors (ODbL), schema by OpenMapTiles. Attribution comes in the style.
+ * OpenFreeMap "positron": no API key, a muted light basemap so status lines stand out.
+ * Style BSD/MIT; data (c) OpenStreetMap contributors (ODbL), schema by OpenMapTiles.
+ * Attribution comes in the style.
  */
-export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 /** Give the remote style this long before falling back to the local one (docs/decisions/0013). */
 export const STYLE_TIMEOUT_MS = 3000;
 /** VITE_OFFLINE=1 at build time, or ?offline=1 at runtime: never contact a tile server. */
@@ -31,7 +39,29 @@ export const isOffline = (): boolean =>
 export const MAP_CENTER: [number, number] = [-81.6, 28.2];
 export const MAP_ZOOM = 8;
 
-const NEUTRAL = "#4a5568"; // airport and entry/exit outlines only, never a segment status
+const INK = "#0d1a2c"; // route nodes and labels
+const SELECT = "#2b63d9"; // segment selection only; never a status color
+const STATION = "#4b5a70"; // supporting weather stations: neutral
+const ENTRY = "#8692a4"; // entry/exit points: lightest weight
+const NONE: FilterSpecification = ["==", ["get", "id"], "__none__"];
+const byId = (id: string | null): FilterSpecification => (id ? ["==", ["get", "id"], id] : NONE);
+const notId = (id: string | null): FilterSpecification => (id ? ["!=", ["get", "id"], id] : ["has", "id"]);
+const byIcao = (icaos: string[]): FilterSpecification => ["in", ["get", "icao"], ["literal", icaos]];
+/** Every corridor layer, for the Corridor toggle. */
+const CORRIDOR_LAYERS = [
+  "segments-selected",
+  "segments-casing",
+  "segments-line-green",
+  "segments-line-yellow",
+  "segments-line-red",
+  "segments-hit",
+  "segments-label",
+  "stations-circle",
+  "stations-label",
+  "route-nodes-circle",
+  "route-nodes-label",
+  "segments-label-selected",
+];
 const COLORS: Color[] = ["green", "yellow", "red"];
 const WIDTH: Record<Color, number> = { green: 4, yellow: 5, red: 7 };
 const FONT = ["Noto Sans Regular"];
@@ -79,7 +109,8 @@ export function CorridorMap() {
   const layers = useUi((s) => s.layers);
   const airspace = useLayer("airspace", layers.airspace);
   const troutes = useLayer("troutes", layers.troutes);
-  const { segments, airports } = useMemo(() => splitCorridor(corridor.data), [corridor.data]);
+  const { segments, airports, routeNodes, stationPoints } = useMemo(() => splitCorridor(corridor.data), [corridor.data]);
+  const fitted = useRef(false);
   const ids = segmentIds(corridor.data);
   const cycleNow = useCycle();
   const horizon = useUi((s) => s.horizonMin);
@@ -96,6 +127,10 @@ export function CorridorMap() {
     return d ? flightSegmentIds(d) : [];
   }, [flights.data, selectedFlight]);
   const colored = useMemo(() => colorFeatures(segments, cycle.data), [segments, cycle.data]);
+  // Off-route stations the backend assigns to the selected segment (KGIF, KBOW, KORL); none without a status.
+  const assigned = cycle.data?.statuses?.find((s) => s.segment_id === selected)?.stations ?? [];
+  const stationKey = selected ? offRouteStations(stationPoints, assigned).join(",") : "";
+  const shownStations = useMemo(() => (stationKey ? stationKey.split(",") : []), [stationKey]);
 
   useEffect(() => {
     if (!container.current) return;
@@ -108,6 +143,8 @@ export function CorridorMap() {
       attributionControl: { compact: false },
     });
     mapRef.current = map;
+    // Dev/test only: lets Playwright project a segment to pixels and read the camera.
+    if (import.meta.env.DEV) (window as unknown as { __skycheckMap?: Map }).__skycheckMap = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     // The browser must work with no internet: if the remote style does not load in time
     // (or errors), swap in a local style. Overlays are re-installed on every style.load.
@@ -128,8 +165,26 @@ export function CorridorMap() {
       styleLoaded = true;
       if (map.getSource("segments")) return;
       map.addSource("segments", { type: "geojson", data: EMPTY });
-      map.addSource("airports", { type: "geojson", data: EMPTY });
+      map.addSource("route_nodes", { type: "geojson", data: EMPTY });
+      map.addSource("stations", { type: "geojson", data: EMPTY });
       map.addSource("entry_exit", { type: "geojson", data: EMPTY });
+      const lineLayout = { "line-cap": "round", "line-join": "round" } as const;
+      // Selection: a thin blue rim outside a white casing, so the status color stays visible on top.
+      map.addLayer({
+        id: "segments-selected",
+        type: "line",
+        source: "segments",
+        filter: NONE,
+        layout: lineLayout,
+        paint: { "line-color": SELECT, "line-width": 14 },
+      });
+      map.addLayer({
+        id: "segments-casing",
+        type: "line",
+        source: "segments",
+        layout: lineLayout,
+        paint: { "line-color": "#ffffff", "line-width": 10 },
+      });
       for (const c of COLORS) {
         map.addLayer({
           id: `segments-line-${c}`,
@@ -138,13 +193,21 @@ export function CorridorMap() {
           filter: ["==", ["get", "state"], c],
           paint: { "line-color": COLOR_HEX[c], "line-width": WIDTH[c], "line-dasharray": COLOR_DASH[c] },
         });
-        map.on("click", `segments-line-${c}`, (e) => {
-          const id = e.features?.[0]?.properties?.id;
-          if (id) useUi.getState().selectSegment(String(id));
-        });
-        map.on("mouseenter", `segments-line-${c}`, () => (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", `segments-line-${c}`, () => (map.getCanvas().style.cursor = ""));
       }
+      // Wide invisible line: a generous click target for every segment.
+      map.addLayer({
+        id: "segments-hit",
+        type: "line",
+        source: "segments",
+        layout: lineLayout,
+        paint: { "line-color": "#000000", "line-width": 28, "line-opacity": 0 },
+      });
+      map.on("click", "segments-hit", (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (id) useUi.getState().selectSegment(String(id));
+      });
+      map.on("mouseenter", "segments-hit", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "segments-hit", () => (map.getCanvas().style.cursor = ""));
       map.addLayer(
         {
           id: "flight-highlight",
@@ -153,50 +216,101 @@ export function CorridorMap() {
           filter: ["in", ["get", "id"], ["literal", []]],
           paint: { "line-color": "#0b5cad", "line-width": 16, "line-opacity": 0.3 },
         },
-        "segments-line-green",
+        "segments-selected",
       );
-      map.addLayer({
-        id: "segments-label",
-        type: "symbol",
-        source: "segments",
-        layout: { "symbol-placement": "line", "text-field": ["get", "label"], "text-font": FONT, "text-size": 12 },
-        paint: { "text-color": "#1a202c", "text-halo-color": "#fff", "text-halo-width": 2 },
-      });
+      // Entry/exit points: small and light, under the route nodes they often sit beside.
       map.addLayer({
         id: "entry-exit-circle",
         type: "circle",
         source: "entry_exit",
         paint: {
-          "circle-radius": 3,
-          "circle-color": "#fff",
-          "circle-stroke-color": NEUTRAL,
-          "circle-stroke-width": 1.5,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 1.8, 10, 3.2],
+          "circle-color": "#ffffff",
+          "circle-stroke-color": ENTRY,
+          "circle-stroke-width": 1.2,
         },
       });
+      // Supporting stations: hollow neutral ring, only for the selected segment.
       map.addLayer({
-        id: "airports-circle",
+        id: "stations-circle",
         type: "circle",
-        source: "airports",
-        paint: {
-          "circle-radius": 6,
-          "circle-color": "#2d3748",
-          "circle-stroke-color": "#fff",
-          "circle-stroke-width": 2,
+        source: "stations",
+        filter: byIcao([]),
+        paint: { "circle-radius": 4.5, "circle-color": "#ffffff", "circle-stroke-color": STATION, "circle-stroke-width": 2 },
+      });
+      // Route nodes: one consistent marker for every segment endpoint.
+      map.addLayer({
+        id: "route-nodes-circle",
+        type: "circle",
+        source: "route_nodes",
+        paint: { "circle-radius": 6, "circle-color": INK, "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
+      });
+      // Labels: later layers are placed first, so this order sets priority (lowest first).
+      // Only Noto Sans Regular is bundled for the offline map (ADR 0013), so weight comes from size and halo.
+      map.addLayer({
+        id: "segments-label",
+        type: "symbol",
+        source: "segments",
+        filter: notId(null),
+        layout: {
+          "symbol-placement": "line-center", // one label mid-segment, away from the waypoints
+          "text-field": ["get", "label"],
+          "text-font": FONT,
+          "text-size": 11,
+          "text-offset": [0, -1.3],
+          "text-padding": 6,
         },
+        paint: { "text-color": "#3d4b5f", "text-halo-color": "#fff", "text-halo-width": 2 },
       });
       map.addLayer({
-        id: "airports-label",
+        id: "stations-label",
         type: "symbol",
-        source: "airports",
+        source: "stations",
+        filter: byIcao([]),
         layout: {
+          "text-field": ["get", "icao"],
+          "text-font": FONT,
+          "text-size": 11,
+          "text-variable-anchor": ["right", "left", "bottom", "top"],
+          "text-radial-offset": 0.8,
+          "text-padding": 2,
+        },
+        paint: { "text-color": STATION, "text-halo-color": "#fff", "text-halo-width": 2 },
+      });
+      map.addLayer({
+        id: "route-nodes-label",
+        type: "symbol",
+        source: "route_nodes",
+        layout: {
+          // SunTrax's position is approximate: say so under the ident.
+          "text-field": [
+            "case",
+            ["boolean", ["get", "approx"], false],
+            ["format", ["get", "label"], {}, "\napprox.", { "font-scale": 0.75 }],
+            ["get", "label"],
+          ],
+          "text-font": FONT,
+          "text-size": 13,
+          "text-variable-anchor": ["top", "bottom", "right", "left"],
+          "text-radial-offset": 0.95,
+          "text-padding": 3,
+        },
+        paint: { "text-color": INK, "text-halo-color": "#fff", "text-halo-width": 2.5 },
+      });
+      // The selected segment's label wins every collision.
+      map.addLayer({
+        id: "segments-label-selected",
+        type: "symbol",
+        source: "segments",
+        filter: NONE,
+        layout: {
+          "symbol-placement": "line-center",
           "text-field": ["get", "label"],
           "text-font": FONT,
           "text-size": 12,
-          "text-offset": [0, 1.2],
-          "text-anchor": "top",
-          "text-allow-overlap": true,
+          "text-offset": [0, -1.4],
         },
-        paint: { "text-color": "#1a202c", "text-halo-color": "#fff", "text-halo-width": 2 },
+        paint: { "text-color": INK, "text-halo-color": "#fff", "text-halo-width": 2.5 },
       });
       map.addSource("storm_areas", { type: "geojson", data: EMPTY });
       map.addSource("storm_stations", { type: "geojson", data: EMPTY });
@@ -235,7 +349,17 @@ export function CorridorMap() {
       setReady(true);
       setStyleGen((g) => g + 1);
     });
+    // Follow layout changes; skip zero sizes while the monitor is hidden behind another tab.
+    const el = container.current;
+    const ro =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (el.clientWidth > 0 && el.clientHeight > 0) map.resize();
+          });
+    ro?.observe(el);
     return () => {
+      ro?.disconnect();
       clearTimeout(timer);
       mapRef.current = null;
       map.remove();
@@ -250,15 +374,30 @@ export function CorridorMap() {
       if (src) (src as GeoJSONSource).setData(data);
     };
     set("segments", colored);
-    set("airports", airports);
+    set("route_nodes", routeNodes);
+    set("stations", stationPoints);
     set("entry_exit", entryExit.data ?? EMPTY);
+    // Fit the whole corridor once. Background refreshes and style fallbacks keep the user's view.
+    if (fitted.current) return;
     const coords = allCoords([segments, airports, entryExit.data]);
     if (coords.length > 0) {
       const b = new LngLatBounds(coords[0], coords[0]);
       coords.forEach((c) => b.extend(c));
       map.fitBounds(b, { padding: 60, duration: 0 });
+      fitted.current = true;
     }
-  }, [ready, styleGen, colored, segments, airports, entryExit.data]);
+  }, [ready, styleGen, colored, segments, airports, routeNodes, stationPoints, entryExit.data]);
+
+  // Segment selection: rim, label priority and its supporting stations.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    map.setFilter("segments-selected", byId(selected));
+    map.setFilter("segments-label-selected", byId(selected));
+    map.setFilter("segments-label", notId(selected));
+    map.setFilter("stations-circle", byIcao(shownStations));
+    map.setFilter("stations-label", byIcao(shownStations));
+  }, [ready, styleGen, selected, shownStations]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -309,13 +448,19 @@ export function CorridorMap() {
     vis(["airspace-fill", "airspace-line"], layers.airspace);
     vis(["troutes-line"], layers.troutes);
     vis(["entry-exit-circle"], layers.entry_exit);
-    vis(["segments-line-green", "segments-line-yellow", "segments-line-red", "segments-label", "airports-circle", "airports-label"], layers.corridor);
+    vis(CORRIDOR_LAYERS, layers.corridor);
   }, [ready, styleGen, storm, traffic, airspace.data, troutes.data, layers]);
 
   const failed = corridor.isError || entryExit.isError;
   return (
     <>
-      <div ref={container} className="map" data-testid="corridor-map" data-ready={ready} />
+      <div
+        ref={container}
+        className="map"
+        data-testid="corridor-map"
+        data-ready={ready}
+        data-stations={shownStations.join(" ")}
+      />
       {failed && (
         <div className="map-error" role="status">
           Map layers unavailable
@@ -350,7 +495,29 @@ export function CorridorMap() {
         <div className="legend-note">
           {COLORS.map((c) => COLOR_LABEL[c]).join(" / ")}: solid / dashed / dotted. No status = red NO DATA.
         </div>
-        <div className="legend-note">STX: borrows KLAL/KGIF/KBOW</div>
+        <ul className="legend-symbols" aria-label="Map symbols">
+          <li>
+            <svg width="26" height="12" aria-hidden="true">
+              <line x1="4" y1="6" x2="22" y2="6" stroke={SELECT} strokeWidth="10" strokeLinecap="round" />
+              <line x1="4" y1="6" x2="22" y2="6" stroke="#fff" strokeWidth="7" strokeLinecap="round" />
+              <line x1="4" y1="6" x2="22" y2="6" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+            </svg>
+            Selected segment
+          </li>
+          <li>
+            <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="5" fill={INK} stroke="#fff" strokeWidth="2" /></svg>
+            Route waypoint
+          </li>
+          <li>
+            <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="4" fill="#fff" stroke={STATION} strokeWidth="2" /></svg>
+            Supporting weather station (selected segment)
+          </li>
+          <li>
+            <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="2.6" fill="#fff" stroke={ENTRY} strokeWidth="1.2" /></svg>
+            Corridor entry/exit point
+          </li>
+        </ul>
+        <div className="legend-note">STX: SunTrax, approximate location; borrows KLAL/KGIF/KBOW</div>
         <div className="legend-note">
           <SourcesInUse statuses={cycle.data?.statuses} />
         </div>

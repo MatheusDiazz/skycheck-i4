@@ -18,7 +18,7 @@ export const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   corridor: true,
 };
 
-export type ViewTab = "monitor" | "accuracy";
+export type ViewTab = "monitor" | "accuracy" | "feeds";
 
 interface UiState {
   view: ViewTab;

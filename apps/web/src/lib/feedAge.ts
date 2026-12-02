@@ -35,6 +35,18 @@ export function formatLocalTime(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** Local date and time, e.g. "Jun 18, 2:56 PM EDT". */
+export function formatLocalDateTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(new Date(iso));
+}
+
 export function formatUtcTime(iso: string): string {
   return `${new Date(iso).toISOString().slice(11, 16)}Z`;
 }
