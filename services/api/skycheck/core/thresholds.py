@@ -125,3 +125,27 @@ def feed_limit_text(feed: str, source: str = "live") -> str:
             f"{REPLAY_TRAFFIC_ALLOWANCE.source})"
         )
     return f"{total:g} min"
+
+
+# --- conflict checks (core/conflict.py, ADR 0009). All TEAM DEMO SETTING. ---
+# Near zone = this multiple of the alert zone (lateral and vertical): yellow TRAFFIC_NEAR.
+TRAFFIC_NEAR_FACTOR = Threshold(2.0, "x zone", TEAM)
+# Lateral uncertainty radius of a dead-reckoned position: base + growth * minutes since the
+# last observation. 15 mph of unmodeled velocity error is about 0.25 mi/min.
+PRED_RADIUS_BASE = Threshold(0.1, "mi", TEAM)
+PRED_RADIUS_GROWTH = Threshold(0.25, "mi/min", TEAM)
+# Extra vertical allowance on the alert zone for a dead-reckoned altitude.
+PRED_VERT_GROWTH = Threshold(50, "ft/min", TEAM)
+# Dead reckoning refuses tracks it cannot trust.
+PRED_MIN_POINTS = Threshold(2, "points", TEAM)
+PRED_MAX_POINTS_USED = Threshold(3, "points", TEAM)  # newest N points set the velocity
+PRED_MIN_DT = Threshold(5, "s", TEAM)  # oldest and newest used point must be this far apart
+PRED_MAX_SPEED_MPH = Threshold(500, "mph", TEAM)  # faster = bad data, cannot predict
+PRED_MAX_VRATE_FPM = Threshold(6000, "ft/min", TEAM)
+PRED_STEP_MIN = Threshold(1, "min", TEAM)  # spacing of the published predicted points
+# The CPA search samples both paths this often across the lookahead window.
+CPA_SAMPLE_STEP = Threshold(1, "s", TEAM)
+# A SIM position within this distance of a corridor entry/exit point widens the lateral
+# zone (alert and near) by ENTRY_EXIT_WIDEN: conflicts there matter most.
+ENTRY_EXIT_RADIUS = Threshold(3.0, "mi", TEAM)
+ENTRY_EXIT_WIDEN = Threshold(1.5, "x zone", TEAM)
