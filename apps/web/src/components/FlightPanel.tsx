@@ -3,6 +3,7 @@ import { formatLocalTime } from "../lib/feedAge";
 import { altStateText, approvedAlt, cardRouteLabel, etaRows } from "../lib/flightView";
 import { COLOR_ICON, COLOR_LABEL } from "../lib/segmentView";
 import { useBriefing } from "../hooks/useM4";
+import { useDecisionModal } from "../store/decisionModal";
 import { BriefingPanel } from "./BriefingPanel";
 import { DecisionControls } from "./DecisionControls";
 import { HitList } from "./SegmentDetail";
@@ -23,6 +24,8 @@ export function FlightPanel({
   const f = detail.flight;
   const alt = approvedAlt(f);
   const briefing = useBriefing(f.id);
+  const modalOpen = useDecisionModal((s) => s.open);
+  const briefingView = briefing.isFetching || briefing.isError ? undefined : briefing.data;
   // Flight detail facts first, then the cycle's.
   const allFacts = [...(detail.facts ?? []), ...facts];
   return (
@@ -50,13 +53,25 @@ export function FlightPanel({
           </span>
         </p>
       )}
-      <DecisionControls key={`decision-${f.id}`} flightId={f.id} view={briefing.data} pending={briefing.isPending} />
-      <BriefingPanel
-        view={briefing.data}
-        pending={briefing.isPending}
-        error={briefing.isError}
-        extraFacts={allFacts}
-      />
+      <DecisionControls key={`decision-${f.id}`} flightId={f.id} view={briefingView} pending={briefing.isFetching} />
+      <div className="briefing-request">
+        <button
+          type="button"
+          disabled={briefing.isFetching || modalOpen}
+          data-testid="generate-briefing"
+          onClick={() => void briefing.refetch({ cancelRefetch: false })}
+        >
+          {briefing.isFetching ? "Generating briefing…" : briefingView ? "Generate new briefing" : "Generate briefing"}
+        </button>
+      </div>
+      {(briefing.isFetching || briefing.isError || briefingView) && (
+        <BriefingPanel
+          view={briefingView}
+          pending={briefing.isFetching}
+          error={briefing.isError}
+          extraFacts={allFacts}
+        />
+      )}
       <h3>{alt ? "Approved alternative" : "Route status at arrival times"}</h3>
       <ol className="flight-eta-list" data-testid="eta-list">
         {etaRows(detail).map((r) => (

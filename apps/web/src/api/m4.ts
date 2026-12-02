@@ -10,8 +10,11 @@ import {
 } from "./index";
 import { API_TIMEOUT_MS } from "../lib/feedThresholds";
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+// A briefing can wait on Gemini. Keep the client deadline within the hosting request budget.
+const BRIEFING_TIMEOUT_MS = 55_000;
+
+async function getJson<T>(path: string, timeoutMs = API_TIMEOUT_MS): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new ApiError(res.status, `${path}: HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -36,7 +39,7 @@ async function sendJson<T>(path: string, body: unknown): Promise<T> {
 }
 
 export const fetchBriefing = (flightId: string) =>
-  getJson<BriefingView>(`/flights/${encodeURIComponent(flightId)}/briefing`);
+  getJson<BriefingView>(`/flights/${encodeURIComponent(flightId)}/briefing`, BRIEFING_TIMEOUT_MS);
 export const postDecision = (flightId: string, body: DecisionRequest) =>
   sendJson<Decision>(`/flights/${encodeURIComponent(flightId)}/decisions`, body);
 async function getList<T>(path: string): Promise<T[]> {
@@ -66,7 +69,7 @@ export function conflictReason(e: unknown): string {
 }
 
 export const COLOR_CHANGED_MESSAGE =
-  "Conditions changed since you opened this briefing — refreshed, please review again";
+  "Conditions changed. Generate a new briefing before deciding.";
 
 /** Human message for a 409 reason. Never a bare code. */
 export function conflictMessage(reason: string): string {
@@ -74,15 +77,15 @@ export function conflictMessage(reason: string): string {
     case "color_changed":
       return COLOR_CHANGED_MESSAGE;
     case "stale_snapshot":
-      return "A newer data cycle arrived — refreshed, please review again";
+      return "A newer data cycle arrived. Generate a new briefing before deciding.";
     case "decided_since":
-      return "Another decision was recorded for this flight — refreshed";
+      return "Another decision was recorded for this flight. Generate a new briefing before deciding.";
     case "departure_passed":
       return "This flight's departure time has passed — it can no longer be approved or held here";
     case "action_not_allowed":
-      return "That action isn't allowed at the current color — refreshed";
+      return "That action isn't allowed at the current color. Generate a new briefing before deciding.";
     default:
-      return `Refreshed — please review again (${reason || "conflict"})`;
+      return `Generate a new briefing before deciding (${reason || "conflict"}).`;
   }
 }
 

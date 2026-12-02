@@ -183,7 +183,7 @@ describe("DecisionControls", () => {
     expect(screen.getByTestId("decision-submit")).toBeEnabled();
   });
 
-  it("409 color_changed shows the refresh message and refetches the briefing", async () => {
+  it("409 color_changed asks for a new briefing", async () => {
     stubFetch((url, init) =>
       init?.method === "POST"
         ? { status: 409, body: { detail: { reason: "color_changed", current: "red" } } }
@@ -203,7 +203,7 @@ describe("DecisionControls", () => {
     ["action_not_allowed", "isn't allowed at the current color"],
     ["unknown_snapshot", "(unknown_snapshot)"],
     ["something_new", "(something_new)"],
-  ])("409 %s closes the modal, refetches and shows a human message", async (reason, text) => {
+  ])("409 %s closes the modal and shows a human message", async (reason, text) => {
     stubFetch((url, init) =>
       init?.method === "POST"
         ? { status: 409, body: { detail: { reason } } }
@@ -218,7 +218,7 @@ describe("DecisionControls", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("409 invalidates briefing, flights, decisions and alerts", async () => {
+  it("409 clears the briefing and refreshes flights, decisions and alerts", async () => {
     stubFetch((url, init) =>
       init?.method === "POST"
         ? { status: 409, body: { detail: { reason: "stale_snapshot" } } }
@@ -226,6 +226,7 @@ describe("DecisionControls", () => {
     );
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const spy = vi.spyOn(client, "invalidateQueries");
+    const reset = vi.spyOn(client, "resetQueries");
     render(
       <QueryClientProvider client={client}>
         <DecisionControls flightId="SIM-1" view={view()} />
@@ -235,27 +236,30 @@ describe("DecisionControls", () => {
     await userEvent.click(screen.getByTestId("decision-submit"));
     await screen.findByTestId("decision-notice");
     const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0]);
-    expect(keys).toEqual(expect.arrayContaining(["briefing", "flights", "decisions", "alerts"]));
+    expect(keys).toEqual(expect.arrayContaining(["flights", "decisions", "alerts"]));
+    expect(reset).toHaveBeenCalledWith({ queryKey: ["briefing", "SIM-1"], exact: true });
   });
 
-  it("pauses the briefing refetch interval while a decision modal is open", async () => {
-    stubFetch((url) => ({ body: url.endsWith("/roster") ? roster : view() }));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    function Both() {
+  it("only requests a briefing on click and ignores query invalidation", async () => {
+    stubFetch(() => ({ body: view() }));
+    const client = new QueryClient();
+    function ManualBriefing() {
       const b = useBriefing("SIM-1");
-      return <DecisionControls flightId="SIM-1" view={b.data} />;
+      return (
+        <>
+          <button onClick={() => void b.refetch()}>Generate briefing</button>
+          {b.data && <p>Briefing ready</p>}
+        </>
+      );
     }
-    render(
-      <QueryClientProvider client={client}>
-        <Both />
-      </QueryClientProvider>,
-    );
-    const interval = () =>
-      client.getQueryCache().find({ queryKey: ["briefing", "SIM-1"] })?.observers[0]?.options.refetchInterval;
-    await userEvent.click(await screen.findByTestId("btn-approve"));
-    await waitFor(() => expect(interval()).toBe(false));
-    await userEvent.click(screen.getByText("Cancel"));
-    await waitFor(() => expect(interval()).toBe(60_000));
+    render(<QueryClientProvider client={client}><ManualBriefing /></QueryClientProvider>);
+    const key = { queryKey: ["briefing", "SIM-1"] };
+    await client.invalidateQueries(key);
+    expect(calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Generate briefing" }));
+    await screen.findByText("Briefing ready");
+    await client.invalidateQueries(key);
+    expect(calls.map((call) => call.url)).toEqual(["/api/flights/SIM-1/briefing"]);
   });
 
   it("empty allowed_actions says why no decision is possible", () => {
@@ -316,6 +320,10 @@ describe("FlightPanel integration", () => {
       statuses_at_eta: [],
     } as unknown as FlightDetail;
     wrap(<FlightPanel detail={detail} facts={[]} onClose={() => {}} />);
+    expect(screen.queryByTestId("sentences")).toBeNull();
+    expect(screen.queryByTestId("btn-approve")).toBeNull();
+    expect(calls.some((call) => call.url.endsWith("/briefing"))).toBe(false);
+    await userEvent.click(screen.getByTestId("generate-briefing"));
     expect(await screen.findByTestId("sentences")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("TPA → ORL");
   });

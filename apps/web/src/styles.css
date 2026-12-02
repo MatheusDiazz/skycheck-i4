@@ -82,6 +82,9 @@ html, body, #root { height: 100%; margin: 0; }
 .flight-question { border-top: 1px solid #e1e9ef; padding-top: 4px; }
 
 .conn-lost { background: #fff3ee; border: 2px solid #d55e00; color: #7a2e00; padding: 6px 12px; font-weight: 700; }
+.briefing-request { margin-top: 10px; }
+.briefing-request button { min-height: 34px; border: 1px solid #9fbcca; border-radius: 6px; background: #e8f3f9; color: #124664; padding: 4px 10px; font: inherit; font-weight: 650; cursor: pointer; }
+.briefing-request button:disabled { cursor: default; color: #526474; }
 .briefing { border-top: 1px solid #e1e9ef; margin-top: 12px; }
 .sentences { padding-left: 18px; }
 .sentences li { margin: 6px 0; }

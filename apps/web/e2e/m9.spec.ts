@@ -254,6 +254,7 @@ test("suggest alternative, choose it, the decision request carries it", async ({
   const posted = await setup(page);
   await page.getByTestId("user-picker").selectOption("Dana");
   await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
+  await page.getByTestId("generate-briefing").click();
   await page.getByTestId("btn-alternatives").click();
   const opt = page.getByTestId("alt-option");
   await expect(opt).toContainText("all segments green");
@@ -300,6 +301,7 @@ test("red flight: Approve alternative sends the alternative; Hold after choosing
   const posted = await setup(page, { red: true });
   await page.getByTestId("user-picker").selectOption("Dana");
   await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
+  await page.getByTestId("generate-briefing").click();
   await page.getByTestId("btn-alternatives").click();
   await expect(page.getByTestId("alt-option")).toContainText("SIM");
   await page.getByTestId("alt-choose").click();
@@ -313,8 +315,9 @@ test("red flight: Approve alternative sends the alternative; Hold after choosing
   expect((posted.decision as Record<string, unknown>).alternative).toBeNull();
   expect((posted.decision as Record<string, unknown>).action).toBe("hold");
 
-  // A recorded decision clears the chosen option; choose again, then approve it.
+  // A recorded decision clears the option and the briefing snapshot.
   await expect(page.getByTestId("btn-approve-alternative")).toHaveCount(0);
+  await page.getByTestId("generate-briefing").click();
   await page.getByTestId("alt-choose").click();
   await page.getByTestId("btn-approve-alternative").click();
   await page.getByTestId("decision-submit").click();

@@ -82,7 +82,7 @@ export function DecisionControls({ flightId, view, pending = false }: { flightId
 
   const refresh = () =>
     Promise.all([
-      qc.invalidateQueries({ queryKey: ["briefing", flightId] }),
+      qc.resetQueries({ queryKey: ["briefing", flightId], exact: true }),
       qc.invalidateQueries({ queryKey: ["flights"] }),
       qc.invalidateQueries({ queryKey: ["decisions"] }),
       qc.invalidateQueries({ queryKey: ["alerts"] }),
@@ -161,7 +161,7 @@ export function DecisionControls({ flightId, view, pending = false }: { flightId
       {buttons.length > 0 && !user && <p className="muted">Select your name in the top bar to record a decision.</p>}
       {!view && (
         <p className="muted" role="status">
-          {pending ? "Actions will appear after the briefing loads." : "A current briefing is required to record a decision."}
+          {pending ? "Actions will appear after the briefing loads." : "Generate a briefing to record a decision."}
         </p>
       )}
       <div className="buttons">

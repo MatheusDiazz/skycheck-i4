@@ -161,6 +161,8 @@ test("briefing with source tags; Hold with a reason lands in the decision log", 
   });
   await page.getByTestId("user-picker").selectOption("Dana");
   await cardFor(page, "SIM-103").getByRole("button").click();
+  await expect(page.getByTestId("briefing")).toHaveCount(0);
+  await page.getByTestId("generate-briefing").click();
 
   await expect(page.getByRole("heading", { name: "Dispatcher decision" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Go · Approve", exact: true })).toBeEnabled();
@@ -205,6 +207,8 @@ test("red flight: only Hold and Override; override needs a typed reason and a su
   });
   await page.getByTestId("user-picker").selectOption("Dana");
   await cardFor(page, "SIM-101").getByRole("button").click();
+  await expect(page.getByTestId("briefing")).toHaveCount(0);
+  await page.getByTestId("generate-briefing").click();
   await expect(page.getByTestId("btn-approve")).toHaveCount(0);
   await page.getByTestId("btn-override_approve").click();
   const submit = page.getByTestId("decision-submit");
@@ -224,18 +228,23 @@ test("red flight: only Hold and Override; override needs a typed reason and a su
   });
 });
 
-test("409 color_changed shows the refresh message and keeps the panel open", async ({ page }) => {
+test("409 color_changed requires another click to generate a briefing", async ({ page }) => {
   await setup(page, {
     briefing: { "SIM-103": briefingView("SIM-103", "green", ["approve", "hold"]) },
     onDecision: () => ({ status: 409, body: { detail: { reason: "color_changed", current: "red" } } }),
   });
   await page.getByTestId("user-picker").selectOption("Dana");
   await cardFor(page, "SIM-103").getByRole("button").click();
+  await expect(page.getByTestId("briefing")).toHaveCount(0);
+  await page.getByTestId("generate-briefing").click();
   await page.getByTestId("btn-approve").click();
   await page.getByTestId("decision-submit").click();
   await expect(page.getByTestId("decision-notice")).toContainText(
-    "Conditions changed since you opened this briefing — refreshed, please review again",
+    "Conditions changed. Generate a new briefing before deciding.",
   );
   await expect(page.getByTestId("flight-panel")).toBeVisible();
+  await expect(page.getByTestId("sentence")).toHaveCount(0);
+  await expect(page.getByTestId("btn-approve")).toHaveCount(0);
+  await page.getByTestId("generate-briefing").click();
   await expect(page.getByTestId("sentence")).toHaveCount(2);
 });

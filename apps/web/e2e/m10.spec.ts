@@ -161,6 +161,7 @@ for (const size of [
     await page.goto("/");
     await expect(page.getByTestId("flight-card")).toHaveCount(8);
     await card(page, "SIM-105").getByRole("button").click();
+    await page.getByTestId("generate-briefing").click();
     await expect(page.getByTestId("flight-panel")).toBeInViewport();
     await expect(page.getByTestId("corridor-map")).toBeInViewport({ ratio: 0.5 });
     await expect(page.getByTestId("sentence").first()).toBeInViewport({ ratio: 1 });
@@ -186,6 +187,7 @@ test("banner, REPLAY badge and SIM tags on every screen, including the accuracy 
 
   await page.getByTestId("user-picker").selectOption("Dana");
   await card(page, "SIM-101").getByRole("button").click();
+  await page.getByTestId("generate-briefing").click();
   await expect(page.getByTestId("flight-panel").getByText("SIM").first()).toBeVisible();
   await page.getByTestId("btn-approve").click();
   await expect(page.getByTestId("decision-modal")).toBeVisible();
@@ -243,6 +245,7 @@ test("offline: with every external request aborted, the app still renders", asyn
   await expect(page.getByTestId("segment-list").locator("li")).toHaveCount(segments.features.length);
   await expect(page.getByTestId("flight-card")).toHaveCount(8);
   await card(page, "SIM-102").getByRole("button").click();
+  await page.getByTestId("generate-briefing").click();
   await expect(page.getByTestId("sentence")).toHaveCount(1);
   await expect(page.getByTestId("feed-chip-metar")).toContainText("4 min old");
   await page.screenshot({ path: "test-results/m10-offline.png" });
