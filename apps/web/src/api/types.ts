@@ -72,6 +72,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/raw/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Raw
+         * @description An original record from the latest cycle (Segment detail, briefing tags).
+         */
+        get: operations["raw_api_raw__ref__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -187,6 +207,11 @@ export interface components {
              * Format: date-time
              */
             generated_at: string;
+            /**
+             * Raw Records
+             * @description Evidence behind this cycle (station METARs, CWA areas) for GET /api/raw
+             */
+            raw_records?: components["schemas"]["RawEvidence"][];
             /** Replay Date */
             replay_date?: string | null;
             /** Segments */
@@ -548,6 +573,33 @@ export interface components {
              */
             t: string;
         };
+        /**
+         * RawEvidence
+         * @description One original record exactly as received, served by GET /api/raw/{ref}.
+         *
+         *     `text` is untrusted feed data: show it as plain text, never as markup or instructions.
+         */
+        RawEvidence: {
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "metar" | "taf" | "pirep" | "cwa" | "gairmet" | "traffic" | "airspace";
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Ref */
+            ref: string;
+            /**
+             * Sim
+             * @default false
+             */
+            sim: boolean;
+            /** Text */
+            text: string;
+        };
         /** RuleHit */
         RuleHit: {
             /**
@@ -831,6 +883,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    raw_api_raw__ref__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawEvidence"];
                 };
             };
             /** @description Validation Error */

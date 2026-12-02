@@ -640,3 +640,19 @@ def test_recorded_fixture_day_checks_thunderstorms() -> None:
     for st in res.statuses:
         assert not any("thunderstorm check incomplete" in h.message for h in st.hits)
         assert not any("proximity has not been checked" in h.message for h in st.hits)
+
+
+def test_cycle_keeps_raw_evidence_for_station_metars_and_cwa() -> None:
+    src = FakeSource()
+    src.cwa_records = [cwa_polygon(-82.45, 27.97, ref="cwa:abc")]
+    res = cycle(src)
+    by_ref = {r.ref: r for r in res.raw_records}
+    assert by_ref["cwa:abc"].feed == "cwa" and '"Polygon"' in by_ref["cwa:abc"].text
+    for obs in res.stations:
+        assert by_ref[obs.raw_ref].text == obs.raw_text and by_ref[obs.raw_ref].feed == "metar"
+
+
+def test_failed_cwa_feed_has_no_cwa_evidence() -> None:
+    src = FakeSource()
+    src.failing["cwa"] = "down"
+    assert all(r.feed == "metar" for r in cycle(src).raw_records)

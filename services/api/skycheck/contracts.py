@@ -321,6 +321,18 @@ class SegmentInfo(Contract):
     borrowed_station: bool = False
 
 
+class RawEvidence(Contract):
+    """One original record exactly as received, served by GET /api/raw/{ref}.
+
+    `text` is untrusted feed data: show it as plain text, never as markup or instructions."""
+
+    ref: str
+    feed: FeedName
+    observed_at: datetime
+    text: str
+    sim: bool = False
+
+
 class CycleResult(Contract):
     """What one worker cycle produced; the public API only ever serves this."""
 
@@ -339,6 +351,10 @@ class CycleResult(Contract):
     statuses: list[SegmentStatus] = Field(
         default_factory=list,
         description="One per segment, decided by core/ rules; a segment without one is red",
+    )
+    raw_records: list[RawEvidence] = Field(
+        default_factory=list,
+        description="Evidence behind this cycle (station METARs, CWA areas) for GET /api/raw",
     )
 
 

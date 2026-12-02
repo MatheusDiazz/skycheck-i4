@@ -31,6 +31,7 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
+    RawEvidence,
     SegmentInfo,
     SegmentStatus,
     StationObs,
@@ -105,6 +106,27 @@ def cwa_features(result: FeedResult) -> list[tuple[str, object]] | None:
         except ValueError:
             out.append((rec.ref, rec.payload))
     return out
+
+
+def raw_evidence(stations: list[StationObs], cwa: FeedResult) -> list[RawEvidence]:
+    """The original records a dispatcher may open from Segment detail: each station's
+    METAR used this cycle and every CWA area (as received)."""
+    out: dict[str, RawEvidence] = {}
+    for obs in stations:
+        if obs.raw_ref and obs.raw_text is not None and obs.observed_at is not None:
+            out.setdefault(
+                obs.raw_ref,
+                RawEvidence(
+                    ref=obs.raw_ref, feed="metar", observed_at=obs.observed_at, text=obs.raw_text
+                ),
+            )
+    if cwa.ok:
+        for rec in cwa.records:
+            out.setdefault(
+                rec.ref,
+                RawEvidence(ref=rec.ref, feed="cwa", observed_at=rec.observed_at, text=rec.payload),
+            )
+    return list(out.values())
 
 
 def assigned_stations(segments: list[SegmentInfo]) -> list[str]:
@@ -343,6 +365,7 @@ def run_cycle(
         stations=stations,
         segments=segments,
         statuses=statuses,
+        raw_records=raw_evidence(stations, results["cwa"]),
     )
 
 
