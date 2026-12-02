@@ -162,6 +162,10 @@ test("briefing with source tags; Hold with a reason lands in the decision log", 
   await page.getByTestId("user-picker").selectOption("Dana");
   await cardFor(page, "SIM-103").getByRole("button").click();
 
+  await expect(page.getByRole("heading", { name: "Dispatcher decision" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Go · Approve", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "No-go · Hold", exact: true })).toBeEnabled();
+
   const sentences = page.getByTestId("sentence");
   await expect(sentences).toHaveCount(2);
   await expect(sentences.nth(0)).toContainText("Visibility at KLAL is 2 miles.");

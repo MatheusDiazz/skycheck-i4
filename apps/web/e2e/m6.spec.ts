@@ -129,6 +129,18 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
           seen_at: null,
           sim: false,
         },
+        {
+          id: "a2",
+          kind: "traffic",
+          message: "Archived traffic alert",
+          flight_id: "SIM-102",
+          segment_id: "LAL-TPA",
+          fact_ids: [],
+          created_at: now,
+          seen_by: "Dana",
+          seen_at: now,
+          sim: true,
+        },
       ],
     }),
   );
@@ -143,6 +155,13 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
   // Prominent traffic alert with the recorded-traffic label.
   await expect(page.getByTestId("traffic-banner")).toBeVisible();
   await expect(page.getByTestId("traffic-banner-label")).toHaveText(label);
+
+  const alerts = page.getByTestId("alerts-panel");
+  await expect(alerts.getByText("N123 near LAL-TPA")).toBeVisible();
+  await expect(alerts.getByText("Archived traffic alert")).toBeHidden();
+  await alerts.locator("summary").getByText("Acknowledged alerts · 1").click();
+  await expect(alerts.getByText("Archived traffic alert")).toBeVisible();
+  await alerts.locator("summary").getByText("Acknowledged alerts · 1").click();
 
   await page.getByRole("checkbox", { name: /Traffic/ }).check();
   const items = page.getByTestId("traffic-item");

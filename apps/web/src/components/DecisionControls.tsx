@@ -49,7 +49,7 @@ function Modal({ title, sim, onCancel, children }: { title: string; sim: boolean
   );
 }
 
-export function DecisionControls({ flightId, view }: { flightId: string; view: BriefingView | undefined }) {
+export function DecisionControls({ flightId, view, pending = false }: { flightId: string; view: BriefingView | undefined; pending?: boolean }) {
   const user = useUser((s) => s.user);
   const roster = useRoster();
   const qc = useQueryClient();
@@ -136,6 +136,7 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
 
   return (
     <section className="decision-controls" data-testid="decision-controls" aria-label="Decision">
+      <h3>Dispatcher decision</h3>
       {notice && (
         <p className={conflict ? "err" : "muted"} role="status" data-testid="decision-notice">
           {notice}
@@ -157,7 +158,12 @@ export function DecisionControls({ flightId, view }: { flightId: string; view: B
           </button>
         </p>
       )}
-      {!user && <p className="muted">Pick who you are (top bar) to make a decision.</p>}
+      {buttons.length > 0 && !user && <p className="muted">Select your name in the top bar to record a decision.</p>}
+      {!view && (
+        <p className="muted" role="status">
+          {pending ? "Actions will appear after the briefing loads." : "A current briefing is required to record a decision."}
+        </p>
+      )}
       <div className="buttons">
         {buttons.map((b) => (
           <button

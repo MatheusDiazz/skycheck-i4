@@ -77,7 +77,7 @@ describe("FlightPanel", () => {
         <FlightPanel detail={mk("SIM-101", "2026-07-01T18:00:00Z")} facts={[]} onClose={() => {}} />
       </QueryClientProvider>,
     );
-    expect(screen.getByText(/at this flight's ETAs/)).toBeInTheDocument();
+    expect(screen.getByText(/Route status at arrival times/)).toBeInTheDocument();
     const rows = screen.getAllByTestId("eta-row");
     expect(rows[0]).toHaveTextContent("CAUTION");
     expect(rows[1]).toHaveTextContent("NO DATA");

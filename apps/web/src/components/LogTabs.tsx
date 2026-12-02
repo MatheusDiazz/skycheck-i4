@@ -3,7 +3,7 @@ import { useAlerts } from "../hooks/useM4";
 import { AlertsPanel, unseenCount } from "./AlertsPanel";
 import { DecisionLog } from "./DecisionLog";
 
-export function LogTabs() {
+export function LogTabs({ flightId }: { flightId: string | null }) {
   const [tab, setTab] = useState<"alerts" | "log">("alerts");
   const alerts = useAlerts();
   const n = unseenCount(alerts.data);
@@ -17,7 +17,7 @@ export function LogTabs() {
           Decision log
         </button>
       </div>
-      {tab === "alerts" ? <AlertsPanel /> : <DecisionLog />}
+      {tab === "alerts" ? <AlertsPanel key={flightId} flightId={flightId} /> : <DecisionLog />}
     </section>
   );
 }

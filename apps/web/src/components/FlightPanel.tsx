@@ -29,7 +29,8 @@ export function FlightPanel({
     <section className="flight-panel" data-testid="flight-panel" aria-label={`Flight ${f.id} panel`}>
       <header>
         <h2>
-          {f.id} <span className="sim-tag">SIM</span> {cardRouteLabel(f)}
+          {f.id} <span className="sim-tag">SIM</span>
+          <span className="flight-panel-route">{cardRouteLabel(f)}</span>
         </h2>
         <button type="button" onClick={onClose} aria-label="Close flight panel">
           ×
@@ -49,33 +50,41 @@ export function FlightPanel({
           </span>
         </p>
       )}
+      <DecisionControls key={`decision-${f.id}`} flightId={f.id} view={briefing.data} pending={briefing.isPending} />
       <BriefingPanel
         view={briefing.data}
         pending={briefing.isPending}
         error={briefing.isError}
         extraFacts={allFacts}
       />
-      <h3>{alt ? "Status on the approved alternative" : "Status at this flight's ETAs"}</h3>
-      <p className="muted">Not the status now.</p>
-      <ol data-testid="eta-list">
+      <h3>{alt ? "Approved alternative" : "Route status at arrival times"}</h3>
+      <ol className="flight-eta-list" data-testid="eta-list">
         {etaRows(detail).map((r) => (
           <li key={r.segmentId} data-testid="eta-row">
-            <strong>{r.segmentId}</strong> · {formatLocalTime(r.enterAt)} to {formatLocalTime(r.exitAt)}{" "}
-            <span className={`color-chip color-${r.color}`}>
-              <span aria-hidden="true">{COLOR_ICON[r.color]} </span>
-              {r.label}
-            </span>
-            {r.status === null && r.fromAlternative ? null : r.status === null ? (
-              <p className="err">No data: no status at this ETA, treated as red.</p>
-            ) : (
-              <HitList status={r.status} facts={allFacts} />
+            <div className="flight-eta-row">
+              <div>
+                <strong>{r.segmentId}</strong>
+                <div className="muted">{formatLocalTime(r.enterAt)} – {formatLocalTime(r.exitAt)}</div>
+              </div>
+              <span className={`color-chip color-${r.color}`}>
+                <span aria-hidden="true">{COLOR_ICON[r.color]} </span>
+                {r.label}
+              </span>
+            </div>
+            {!!r.status?.hits?.length && (
+              <details className="flight-disclosure">
+                <summary>{r.status.hits.find((hit) => hit.color === r.color)?.message ?? "Rule details"}</summary>
+                <HitList status={r.status} facts={allFacts} />
+              </details>
             )}
           </li>
         ))}
       </ol>
-      <QuestionBox key={`q-${f.id}`} flightId={f.id} extraFacts={allFacts} />
       {f.state === "scheduled" && f.status !== "green" && <AlternativesPanel key={`a-${f.id}`} flightId={f.id} />}
-      <DecisionControls flightId={f.id} view={briefing.data} />
+      <details key={`question-${f.id}`} className="flight-disclosure flight-question">
+        <summary>Ask a question</summary>
+        <QuestionBox flightId={f.id} extraFacts={allFacts} />
+      </details>
     </section>
   );
 }

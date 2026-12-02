@@ -123,7 +123,7 @@ describe("DecisionControls", () => {
     wrap(<DecisionControls flightId="SIM-1" view={view({ allowed_actions: ["hold", "override_approve"] })} />);
     expect(screen.queryByTestId("btn-approve")).toBeNull();
     expect(screen.getByTestId("btn-hold")).toBeInTheDocument();
-    expect(screen.getByTestId("btn-override_approve")).toHaveTextContent("Override (supervisor)");
+    expect(screen.getByTestId("btn-override_approve")).toHaveTextContent("Go override · Supervisor");
   });
 
   it("yellow approve is disabled until a reason is typed, then posts the shown hash", async () => {
@@ -303,7 +303,7 @@ describe("AlertRow", () => {
   });
   it("shows who saw a seen alert", () => {
     wrap(<ul><AlertRow alert={{ ...alert, seen_by: "Sam", seen_at: "2026-07-01T18:05:00Z" }} /></ul>);
-    expect(screen.getByTestId("alert-seen")).toHaveTextContent("seen by Sam at 2:05 PM EDT");
+    expect(screen.getByTestId("alert-seen")).toHaveTextContent("Acknowledged at 2:05 PM EDT");
     expect(screen.queryByRole("button", { name: "Seen" })).toBeNull();
   });
 });

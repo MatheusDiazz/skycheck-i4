@@ -119,7 +119,7 @@ test("flight queue: SIM cards in departure order; click opens panel with ETAs", 
   await cards.nth(0).getByRole("button").click();
   const panel = page.getByTestId("flight-panel");
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText("at this flight's ETAs");
+  await expect(panel).toContainText("Route status at arrival times");
   const rows = panel.getByTestId("eta-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("LAL-TPA");

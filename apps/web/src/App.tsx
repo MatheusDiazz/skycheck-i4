@@ -57,8 +57,8 @@ export function App() {
             {selected && (
               <FlightPanel detail={selected} lost={flights.lost} facts={cycle.data?.facts ?? []} onClose={() => select(null)} />
             )}
-            <PirepPanel pireps={cycle.data?.pireps} />
-            <LogTabs />
+            {!!cycle.data?.pireps?.length && <PirepPanel pireps={cycle.data.pireps} />}
+            <LogTabs flightId={selected?.flight.id ?? null} />
           </div>
         </aside>
       </main>

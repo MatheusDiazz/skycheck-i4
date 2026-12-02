@@ -22,7 +22,7 @@ export function actionButtons(view: BriefingView | undefined): ActionButton[] {
   if (!view) return [];
   return view.allowed_actions.map((action) => ({
     action,
-    label: action === "approve" ? "Approve" : action === "hold" ? "Hold" : "Override (supervisor)",
+    label: action === "approve" ? "Go · Approve" : action === "hold" ? "No-go · Hold" : "Go override · Supervisor",
   }));
 }
 

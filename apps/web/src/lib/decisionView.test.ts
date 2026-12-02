@@ -24,8 +24,8 @@ describe("actionButtons", () => {
   it("shows exactly what allowed_actions lists", () => {
     expect(actionButtons(view(["approve", "hold"])).map((b) => b.action)).toEqual(["approve", "hold"]);
     expect(actionButtons(view(["hold", "override_approve"])).map((b) => b.label)).toEqual([
-      "Hold",
-      "Override (supervisor)",
+      "No-go · Hold",
+      "Go override · Supervisor",
     ]);
     expect(actionButtons(undefined)).toEqual([]);
   });

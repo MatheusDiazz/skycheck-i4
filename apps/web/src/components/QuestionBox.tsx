@@ -61,7 +61,6 @@ export function QuestionBox({ flightId, extraFacts }: { flightId: string; extraF
   const m = useMutation({ mutationFn: (text: string) => postQuestion(flightId, text.trim()) });
   return (
     <section className="question-box" data-testid="question-box" aria-label="Ask a question">
-      <h3>Ask a question</h3>
       <p className="muted">{QA_LABEL}</p>
       <textarea
         value={q}

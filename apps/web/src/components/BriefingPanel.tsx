@@ -126,7 +126,7 @@ export function BriefingPanel({
   error: boolean;
   extraFacts?: Fact[];
 }) {
-  if (pending) return <p className="muted">Loading briefing…</p>;
+  if (pending) return <p className="muted" role="status">Loading briefing…</p>;
   if (error || !view) return <p className="err">Briefing unavailable. No actions can be offered.</p>;
 
   const snap = view.snapshot;

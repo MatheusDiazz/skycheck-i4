@@ -273,6 +273,7 @@ test("ask a question: sentences with chips and what-if", async ({ page }) => {
   const posted = await setup(page, { answer: answerBase });
   await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
   await expect(page.getByTestId("question-box")).toContainText("Answers use only current facts");
+  await page.locator("summary").getByText("Ask a question", { exact: true }).click();
   await page.getByTestId("question-input").fill("Why yellow?");
   await page.getByTestId("question-submit").click();
   const ans = page.getByTestId("answer");
@@ -287,6 +288,7 @@ test("ask a question: fallback shows facts and the reason, not sentences", async
     answer: { ...answerBase, fallback: true, fallback_reason: "number mismatch", what_if: null },
   });
   await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
+  await page.locator("summary").getByText("Ask a question", { exact: true }).click();
   await page.getByTestId("question-input").fill("Why yellow?");
   await page.getByTestId("question-submit").click();
   await expect(page.getByTestId("answer-fallback")).toContainText("answer could not be verified: number mismatch");
@@ -332,6 +334,7 @@ test("ask a question: a what-if that was not computed is always shown as a notic
   };
   await setup(page, { answer: { ...answerBase, facts: [metar, notComputed], what_if: null } });
   await page.getByTestId("flight-card").filter({ hasText: "SIM-102" }).getByRole("button").click();
+  await page.locator("summary").getByText("Ask a question", { exact: true }).click();
   await page.getByTestId("question-input").fill("What if I leave at midnight?");
   await page.getByTestId("question-submit").click();
   const notice = page.getByTestId("answer").getByTestId("whatif-not-computed");
