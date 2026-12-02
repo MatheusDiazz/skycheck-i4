@@ -30,6 +30,7 @@ export const isOffline = (): boolean =>
 /** [lng, lat]: central Florida, about 28.2 N, 81.6 W. */
 export const MAP_CENTER: [number, number] = [-81.6, 28.2];
 export const MAP_ZOOM = 8;
+const TRAFFIC_LABEL_ZOOM = 10;
 
 const NEUTRAL = "#4a5568"; // airport and entry/exit outlines only, never a segment status
 const COLORS: Color[] = ["green", "yellow", "red"];
@@ -221,12 +222,13 @@ export function CorridorMap() {
           "icon-rotate": ["get", "heading"],
           "icon-rotation-alignment": "map",
           "icon-allow-overlap": true,
-          "text-field": ["get", "label"],
+          // Keep simulated aircraft identified at overview zooms.
+          "text-field": ["step", ["zoom"], ["case", ["get", "sim"], ["get", "label"], ""], TRAFFIC_LABEL_ZOOM, ["get", "label"]],
           "text-font": FONT,
           "text-size": 11,
           "text-offset": [0, 1.4],
           "text-anchor": "top",
-          "text-allow-overlap": true,
+          "text-optional": true,
         },
         paint: { "text-color": "#1a202c", "text-halo-color": "#fff", "text-halo-width": 2 },
       });
