@@ -23,6 +23,7 @@ from skycheck.contracts import (
     FeedName,
     FeedStatus,
     Health,
+    RawEvidence,
     SwitchState,
 )
 from skycheck.core.freshness import serve_statuses
@@ -172,7 +173,15 @@ def create_app(
                     raise HTTPException(404, detail=f"layer {name!r} not available") from exc
             return layer_cache[name]
 
+        def raw(ref: str) -> RawEvidence:
+            """An original record from the latest cycle (Segment detail, briefing tags)."""
+            for rec in latest_or_503().raw_records:
+                if rec.ref == ref:
+                    return rec
+            raise HTTPException(404, detail="raw record not in the latest cycle")
+
         public.add_api_route("/corridor", corridor, methods=["GET"], response_model=CycleResult)
+        public.add_api_route("/raw/{ref}", raw, methods=["GET"], response_model=RawEvidence)
         public.add_api_route(
             "/freshness", freshness, methods=["GET"], response_model=list[FeedStatus]
         )

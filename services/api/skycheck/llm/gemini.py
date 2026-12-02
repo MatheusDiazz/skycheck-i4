@@ -59,6 +59,8 @@ from typing import (
 from pydantic import BaseModel, ValidationError
 from pydantic_core import to_jsonable_python
 
+from skycheck.hashing import canonical_json  # the one canonical JSON (shared with rule 7)
+
 if TYPE_CHECKING:
     from skycheck.config import Settings
 
@@ -745,13 +747,6 @@ def _corrupt_strings_only(node: Any, *, key: str = "") -> Any:
 
 
 # --------------------------------------------------------------------------- cache
-
-
-def canonical_json(value: Any) -> str:
-    """Stable JSON for hashing: sorted keys, no whitespace, Pydantic/datetime aware."""
-    return json.dumps(
-        to_jsonable_python(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
 
 
 def cache_key(*, prompt_version: str, model: str, cache_input: Any) -> str:

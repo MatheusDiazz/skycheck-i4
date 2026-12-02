@@ -109,8 +109,15 @@ class SegmentStatus(Contract):
             raise ValueError(f"color {self.color} != worst of components/hits ({expected})")
         if self.color == "green" and (self.hits or self.p_below_limits is None):
             raise ValueError("green requires no hits and a prediction (NO_PREDICTION)")
-        if self.missing_stations and self.color != "red":
-            raise ValueError("missing stations require red NO_DATA")
+        if self.missing_stations:
+            if not set(self.missing_stations) <= set(self.stations):
+                raise ValueError("missing_stations must be a subset of stations")
+            if self.weather_color != "red":
+                raise ValueError("missing stations require weather_color red")
+            if not any(h.rule_id == "NO_DATA" and h.color == "red" for h in self.hits):
+                raise ValueError("missing stations require a red NO_DATA hit")
+        if self.p_below_limits is None and not any(h.rule_id == "NO_PREDICTION" for h in self.hits):
+            raise ValueError("p_below_limits None requires a NO_PREDICTION hit")
         return self
 
 
@@ -292,7 +299,12 @@ class StationObs(Contract):
     """Latest observation per station, straight from the feed (no color logic)."""
 
     icao: str
-    missing: bool = Field(description="No usable METAR in the feed -> NO_DATA downstream")
+    missing: bool = Field(
+        description=(
+            "Ingest only: absent from the feed answer, feed failed, or station disabled. "
+            "Age (90 min) and M fields are judged in core/freshness.py"
+        )
+    )
     observed_at: datetime | None = None
     age_s: float | None = None
     visibility_mi: float | None = None
@@ -307,6 +319,18 @@ class SegmentInfo(Contract):
     segment_id: str
     stations: list[str] = Field(min_length=1)
     borrowed_station: bool = False
+
+
+class RawEvidence(Contract):
+    """One original record exactly as received, served by GET /api/raw/{ref}.
+
+    `text` is untrusted feed data: show it as plain text, never as markup or instructions."""
+
+    ref: str
+    feed: FeedName
+    observed_at: datetime
+    text: str
+    sim: bool = False
 
 
 class CycleResult(Contract):
@@ -327,6 +351,10 @@ class CycleResult(Contract):
     statuses: list[SegmentStatus] = Field(
         default_factory=list,
         description="One per segment, decided by core/ rules; a segment without one is red",
+    )
+    raw_records: list[RawEvidence] = Field(
+        default_factory=list,
+        description="Evidence behind this cycle (station METARs, CWA areas) for GET /api/raw",
     )
 
 

@@ -131,6 +131,7 @@ class WorkerRuntime:
             previous_or_none(self.store),
             source_kind=self.settings.skycheck_source,
             replay_date=replay_date,
+            data_dir=self.settings.data_dir,
             wall_clock=self.wall_clock,
         )
         self.store.put(result)

@@ -224,7 +224,8 @@ def evaluate_segment(
     omitted argument must never mean "every feed is fresh".
     This boundary independently checks assigned METARs so an omitted/failed
     adapter cannot fall through to green. ``hazards_checked=True`` certifies
-    complete successful METAR/CWA/G-AIRMET processing, including empty products.
+    complete successful METAR/CWA processing, including empty products. G-AIRMET has
+    no thunderstorm hazard; it is covered only by feed freshness (ADR 0007).
     A TS/VCTS in an assigned station's METAR is always red TS_WITHIN_20.
     Traffic is an explicit code-computed component, never assumed clear here.
 

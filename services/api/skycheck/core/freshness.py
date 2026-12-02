@@ -333,7 +333,15 @@ def missing_status(
         color="red",
         weather_color="red",
         traffic_color="red",
-        hits=[_no_data(f"{segment.segment_id}: {reason}", source=th.SPEC)],
+        hits=[
+            _no_data(f"{segment.segment_id}: {reason}", source=th.SPEC),
+            RuleHit(
+                rule_id="NO_PREDICTION",
+                color="yellow",
+                message="no forecast model yet",
+                threshold_source=th.SPEC,
+            ),
+        ],
         p_below_limits=None,
         stations=stations,
         missing_stations=stations,

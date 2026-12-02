@@ -513,3 +513,22 @@ def test_top_bar_and_map_agree_on_traffic(kind: str, served_age: int) -> None:
     assert fresh["max_age_s"] == limit
     assert fresh["stale"] is (served_age > limit)
     assert {st.traffic_color == "red" for st in corridor.statuses} == {fresh["stale"]}
+
+
+def test_raw_serves_the_original_record_from_the_latest_cycle() -> None:
+    wc, store = worker()
+    assert wc.post("/internal/cycle").status_code == 200
+    client = api(store)
+    latest = store.latest()
+    assert latest is not None
+    station = next(s for s in latest.stations if s.raw_ref and not s.missing)
+    res = client.get(f"/api/raw/{station.raw_ref}")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ref"] == station.raw_ref and body["feed"] == "metar"
+    assert body["text"] == station.raw_text and body["sim"] is False
+    assert client.get("/api/raw/metar:KXXX:nope").status_code == 404
+
+
+def test_raw_is_503_before_the_first_cycle() -> None:
+    assert api(MemoryCycleStore()).get("/api/raw/metar:KLAL:x").status_code == 503

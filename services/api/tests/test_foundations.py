@@ -158,8 +158,39 @@ def test_segment_missing_station_forces_red_and_needs_stations() -> None:
         message="no data from KBOW",
         threshold_source="SkyCheck spec",
     )
-    ok = _status(color="red", weather_color="red", hits=[hit], missing_stations=["KBOW"])
+    ok = _status(color="red", weather_color="red", hits=[hit], missing_stations=["KTPA"])
     assert ok.color == "red"
+
+
+def test_missing_stations_need_no_data_red_weather_and_subset() -> None:
+    no_data = contracts.RuleHit(
+        rule_id="NO_DATA",
+        color="red",
+        message="no data from KTPA",
+        threshold_source="SkyCheck spec",
+    )
+    red_other = contracts.RuleHit(
+        rule_id="VIS_LT_3", color="red", message="vis", threshold_source="SkyCheck spec"
+    )
+    with pytest.raises(ValidationError, match="subset"):
+        _status(color="red", weather_color="red", hits=[no_data], missing_stations=["KBOW"])
+    with pytest.raises(ValidationError, match="NO_DATA"):
+        _status(color="red", weather_color="red", hits=[red_other], missing_stations=["KTPA"])
+    with pytest.raises(ValidationError, match="weather_color"):
+        _status(color="red", traffic_color="red", hits=[no_data], missing_stations=["KTPA"])
+
+
+def test_no_prediction_needs_its_hit() -> None:
+    no_pred = contracts.RuleHit(
+        rule_id="NO_PREDICTION",
+        color="yellow",
+        message="no forecast model yet",
+        threshold_source="SkyCheck spec",
+    )
+    with pytest.raises(ValidationError, match="NO_PREDICTION"):
+        _status(color="yellow", weather_color="yellow", p_below_limits=None)
+    ok = _status(color="yellow", weather_color="yellow", p_below_limits=None, hits=[no_pred])
+    assert ok.p_below_limits is None
 
 
 def _req(**kw: object) -> contracts.DecisionRequest:
@@ -224,3 +255,13 @@ def test_hashing_is_canonical() -> None:
     a = contracts.AlternativeChoice(departure_at=T0, destination="TPA")
     b = contracts.AlternativeChoice(destination="TPA", departure_at=T0)
     assert sha256_of(a) == sha256_of(b) and len(sha256_of(a)) == 64
+
+
+def test_one_canonical_json_for_hashing_and_the_llm_cache() -> None:
+    from skycheck import hashing
+    from skycheck.llm import gemini
+
+    assert gemini.canonical_json is hashing.canonical_json
+    assert hashing.canonical_json({"b": 1, "a": "é"}) == '{"a":"é","b":1}'
+    with pytest.raises(ValueError):
+        hashing.canonical_json({"x": float("nan")})

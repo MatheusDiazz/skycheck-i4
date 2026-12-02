@@ -8,6 +8,8 @@ explicit: a feed that raises or fails is `ok=False` and every station it feeds i
 Colors are decided only by `core/` (safety rule 1): `core/freshness.py` gives the red
 NO_DATA hits and `core/rules.py` composes them with the weather rules. A segment whose
 pipeline raises is red NO_DATA; nothing falls through to green (ADR 0005).
+Thunderstorm-within-20 is measured by `core/hazards.py` from CWA areas and METAR TS
+stations against the committed segment lines (ADR 0007).
 
     uv run python -m skycheck.cycle --once     # one local cycle, written to the CycleStore
 """
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, get_args
@@ -28,12 +31,15 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
+    RawEvidence,
     SegmentInfo,
     SegmentStatus,
     StationObs,
 )
 from skycheck.core import thresholds as th
 from skycheck.core.freshness import missing_status, segment_freshness, traffic_hits
+from skycheck.core.geo import Coordinate
+from skycheck.core.hazards import problem_hits, thunderstorm_distance
 from skycheck.core.rules import combine, evaluate_segment
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, Source
@@ -55,6 +61,81 @@ def load_segments(data_dir: Path) -> list[SegmentInfo]:
         )
         for seg_id, entry in doc["segments"].items()
     ]
+
+
+@dataclass(frozen=True)
+class CorridorGeometry:
+    """Committed segment lines and station points (GeoJSON lon, lat) for hazard distances.
+
+    A segment or station absent here is never "far away": the hazard check reports it as
+    unknown, which is red NO_DATA (rule 2)."""
+
+    lines: dict[str, list[Coordinate]] = field(default_factory=dict)
+    station_locations: dict[str, Coordinate] = field(default_factory=dict)
+
+
+def load_geometry(data_dir: Path) -> CorridorGeometry:
+    """Segment lines from segments.geojson; station points from waypoints.json, where a
+    station is the waypoint whose ident is the ICAO id without its leading K."""
+    corridor = data_dir / "corridor"
+    lines: dict[str, list[Coordinate]] = {}
+    for feature in json.loads((corridor / "segments.geojson").read_text())["features"]:
+        geometry = feature.get("geometry") or {}
+        if geometry.get("type") == "LineString":
+            coords = [(float(x), float(y)) for x, y in geometry["coordinates"]]
+            lines[str(feature["properties"]["id"])] = coords
+    locations: dict[str, Coordinate] = {}
+    for wp in json.loads((corridor / "waypoints.json").read_text())["waypoints"]:
+        icao = f"K{wp['ident']}"
+        if icao in wp.get("stations", []):
+            locations[icao] = (float(wp["lon"]), float(wp["lat"]))
+    return CorridorGeometry(lines=lines, station_locations=locations)
+
+
+def cwa_features(result: FeedResult) -> list[tuple[str, object]] | None:
+    """(raw_ref, parsed feature) per CWA record; None when the feed failed (unknown).
+
+    A record that is not valid JSON is passed on as its text so the hazard check reports
+    it as unmeasurable (NO_DATA) instead of silently dropping it."""
+    if not result.ok:
+        return None
+    out: list[tuple[str, object]] = []
+    for rec in result.records:
+        try:
+            out.append((rec.ref, json.loads(rec.payload)))
+        except ValueError:
+            out.append((rec.ref, rec.payload))
+    return out
+
+
+def raw_evidence(stations: list[StationObs], cwa: FeedResult) -> list[RawEvidence]:
+    """The original records a dispatcher may open from Segment detail: each station's
+    METAR used this cycle and every CWA area (as received)."""
+    out: dict[str, RawEvidence] = {}
+    for obs in stations:
+        if obs.raw_ref and obs.raw_text is not None and obs.observed_at is not None:
+            out.setdefault(
+                obs.raw_ref,
+                RawEvidence(
+                    ref=obs.raw_ref, feed="metar", observed_at=obs.observed_at, text=obs.raw_text
+                ),
+            )
+    if cwa.ok:
+        for rec in cwa.records:
+            out.setdefault(
+                rec.ref,
+                RawEvidence(ref=rec.ref, feed="cwa", observed_at=rec.observed_at, text=rec.payload),
+            )
+    return list(out.values())
+
+
+def _safe_raw_evidence(stations: list[StationObs], cwa: FeedResult) -> list[RawEvidence]:
+    """Evidence is for display only: a failure here must not suppress the cycle's colors."""
+    try:
+        return raw_evidence(stations, cwa)
+    except Exception:
+        LOG.exception("building raw evidence failed; serving the cycle without it")
+        return []
 
 
 def assigned_stations(segments: list[SegmentInfo]) -> list[str]:
@@ -203,11 +284,24 @@ def segment_status(
     *,
     at: datetime,
     source: str = "live",
+    geometry: CorridorGeometry | None = None,
+    cwa: list[tuple[str, object]] | None = None,
 ) -> SegmentStatus:
-    """One segment's status at cycle time `at`. Any exception -> red NO_DATA (rule 2)."""
+    """One segment's status at cycle time `at`. Any exception -> red NO_DATA (rule 2).
+
+    `cwa` is None when the CWA feed failed; `geometry` None means no segment line is
+    known. Either makes the thunderstorm check incomplete, so red NO_DATA."""
     try:
         fresh = segment_freshness(segment, stations, feeds, at=at, source=source)
         traffic = traffic_hits(feeds, at=at, source=source)
+        geometry = geometry or CorridorGeometry()
+        storm = thunderstorm_distance(
+            geometry.lines.get(segment.segment_id),
+            cwa_features=cwa,
+            stations=stations,
+            station_locations=geometry.station_locations,
+            at=at,
+        )
         status = evaluate_segment(
             segment,
             stations,
@@ -215,9 +309,11 @@ def segment_status(
             data_at=at,
             traffic_color=combine(traffic),
             p_below_limits=None,  # M5 adds the weather model
-            hazards_checked=False,  # TS-within-20 (METAR + CWA + G-AIRMET) not wired yet
-            thunderstorm_distance_mi=None,
-            freshness_hits=fresh.hits,
+            # A measured storm keeps its real TS_WITHIN_20 reason even when coverage is
+            # incomplete; the incompleteness is still red NO_DATA via problem_hits.
+            hazards_checked=storm.checked or storm.distance_mi is not None,
+            thunderstorm_distance_mi=storm.distance_mi,
+            freshness_hits=[*fresh.hits, *problem_hits(storm)],
         )
         missing = sorted(set(status.missing_stations) | set(fresh.missing_stations))
         # Re-validate through the contract: it re-checks color == worst(components, hits).
@@ -243,6 +339,7 @@ def run_cycle(
     replay_date: str | None = None,
     data_dir: Path | None = None,
     wall_clock: Clock | None = None,
+    geometry: CorridorGeometry | None = None,
 ) -> CycleResult:
     """`source_kind` is required: it picks the freshness limits (replay traffic gets the
     ADR 0006 allowance). A LiveSource is always judged live, whatever the caller says."""
@@ -253,14 +350,18 @@ def run_cycle(
     written_at = (wall_clock or clock).now()
     if segments is None:
         segments = load_segments(data_dir or get_settings().data_dir)
+    if geometry is None:
+        geometry = load_geometry(data_dir or get_settings().data_dir)
     results = {feed: _fetch(source, feed, now) for feed in FEEDS}
     fetched_by = clock.now()
     feeds = [
         _feed_status(feed, results[feed], previous, now, fetched_by, source_kind) for feed in FEEDS
     ]
     stations = [_station_obs(icao, results["metar"], now) for icao in assigned_stations(segments)]
+    cwa = cwa_features(results["cwa"])
     statuses = [
-        segment_status(seg, stations, feeds, at=now, source=source_kind) for seg in segments
+        segment_status(seg, stations, feeds, at=now, source=source_kind, geometry=geometry, cwa=cwa)
+        for seg in segments
     ]
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
@@ -273,6 +374,7 @@ def run_cycle(
         stations=stations,
         segments=segments,
         statuses=statuses,
+        raw_records=_safe_raw_evidence(stations, results["cwa"]),
     )
 
 

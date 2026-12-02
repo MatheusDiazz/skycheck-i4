@@ -12,7 +12,13 @@ import pytest
 from skycheck.clock import FixedClock
 from skycheck.config import REPO_ROOT
 from skycheck.contracts import FeedName
-from skycheck.cycle import assigned_stations, load_segments, run_cycle
+from skycheck.cycle import (
+    CorridorGeometry,
+    assigned_stations,
+    load_geometry,
+    load_segments,
+    run_cycle,
+)
 from skycheck.ingest import aviationweather
 from skycheck.ingest.obs import parse_visibility_mi
 from skycheck.ingest.source import FeedResult, RawRecord
@@ -40,6 +46,7 @@ def metar(icao: str, at: datetime = NOW, **over: Any) -> RawRecord:
 class FakeSource:
     def __init__(self, stations: list[str] | None = None) -> None:
         self.metar_records = [metar(s) for s in (STATIONS if stations is None else stations)]
+        self.cwa_records: list[RawRecord] = []  # empty answer = no CWA issued
         self.failing: dict[str, str] = {}
         self.raising: set[str] = set()
         self.fetched_at: datetime | None = None
@@ -49,7 +56,12 @@ class FakeSource:
             raise RuntimeError("boom")
         if feed in self.failing:
             return FeedResult(feed, ok=False, fetched_at=at, error=self.failing[feed])
-        recs = self.metar_records if feed == "metar" else [RawRecord(feed, f"{feed}:x", at, "{}")]
+        if feed == "metar":
+            recs = self.metar_records
+        elif feed == "cwa":
+            recs = self.cwa_records
+        else:
+            recs = [RawRecord(feed, f"{feed}:x", at, "{}")]
         return FeedResult(feed, ok=True, fetched_at=self.fetched_at or at, records=recs)
 
     def disable(self, name: str) -> None: ...
@@ -281,9 +293,9 @@ def test_every_segment_gets_a_status_and_none_is_green_before_m5() -> None:
         assert st.missing_stations == []
         assert st.traffic_color == "yellow"
         assert any(h.rule_id == "TRAFFIC_COVERAGE_GAP" for h in st.hits)
-        # TS-within-20 is not wired yet: unchecked hazards are red NO_DATA (unknown = red)
-        assert st.weather_color == "red"
-        assert any("proximity has not been checked" in h.message for h in st.hits)
+        # All feeds fine, no TS anywhere: best is yellow (BKN025 ceiling, NO_PREDICTION)
+        assert st.weather_color == "yellow"
+        assert not any(h.rule_id in {"NO_DATA", "TS_WITHIN_20"} for h in st.hits)
 
 
 def test_borrowed_flag_and_stations_flow_into_status() -> None:
@@ -399,7 +411,8 @@ def test_segment_pipeline_exception_is_red_no_data(monkeypatch: pytest.MonkeyPat
     res = cycle(FakeSource())
     st = _status(res, "LAL-TPA")
     assert (st.color, st.weather_color, st.traffic_color) == ("red", "red", "red")
-    assert [h.rule_id for h in st.hits] == ["NO_DATA"] and "RuntimeError" in st.hits[0].message
+    assert [h.rule_id for h in st.hits] == ["NO_DATA", "NO_PREDICTION"]
+    assert "RuntimeError" in st.hits[0].message
     assert sorted(st.missing_stations) == ["KLAL", "KTPA"] and st.p_below_limits is None
     assert _status(res, "ISM-MCO").hits != st.hits  # other segments still evaluated
 
@@ -542,3 +555,150 @@ def test_feed_status_carries_the_effective_limit(kind: str, traffic_limit: int) 
     assert by["traffic"].max_age_s == traffic_limit
     assert by["metar"].max_age_s == 900 and by["metar"].limit_text == "15 min"
     assert ("allowance" in (by["traffic"].limit_text or "")) == (kind == "replay")
+
+
+# ------------------------------------------------------------ thunderstorm within 20 mi
+def cwa_polygon(lon: float, lat: float, half: float = 0.05, ref: str = "cwa:t") -> RawRecord:
+    ring = [
+        [lon - half, lat - half],
+        [lon + half, lat - half],
+        [lon + half, lat + half],
+        [lon - half, lat + half],
+        [lon - half, lat - half],
+    ]
+    body = {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]}}
+    return RawRecord("cwa", ref, NOW, json.dumps({**body, "properties": {}}))
+
+
+def _ts_hit(st: Any) -> bool:
+    return any(h.rule_id == "TS_WITHIN_20" and h.color == "red" for h in st.hits)
+
+
+def test_committed_geometry_covers_every_segment_and_station() -> None:
+    geo = load_geometry(DATA)
+    assert {s.segment_id for s in SEGMENTS} <= set(geo.lines)
+    assert set(STATIONS) <= set(geo.station_locations)
+
+
+def test_cwa_over_tampa_reds_lal_tpa_but_not_the_east_coast() -> None:
+    src = FakeSource()
+    src.cwa_records = [cwa_polygon(-82.45, 27.97)]  # just east of KTPA, on the segment
+    res = cycle(src)
+    assert _ts_hit(_status(res, "LAL-TPA")) and _status(res, "LAL-TPA").color == "red"
+    for seg in ("MCO-MLB", "MCO-TIX", "ISM-MCO"):
+        assert not _ts_hit(_status(res, seg)), seg
+        assert _status(res, seg).color == "yellow"
+
+
+def test_metar_ts_at_a_non_assigned_station_reds_segments_within_20_mi() -> None:
+    src = FakeSource()
+    # KGIF is assigned to LAL-STX/ISM-STX only; LAL-TPA's line ends at Lakeland ~13 mi away
+    src.metar_records = [metar(s, wxString="+TSRA") if s == "KGIF" else metar(s) for s in STATIONS]
+    res = cycle(src)
+    assert _ts_hit(_status(res, "LAL-TPA"))
+    assert not _ts_hit(_status(res, "MCO-MLB"))
+
+
+def test_unmeasurable_cwa_reds_every_segment() -> None:
+    src = FakeSource()
+    src.cwa_records = [RawRecord("cwa", "cwa:bad", NOW, "not json")]
+    for st in cycle(src).statuses:
+        assert st.color == "red"
+        assert any(h.rule_id == "NO_DATA" and "cwa:bad" in h.message for h in st.hits)
+
+
+def test_segment_without_a_line_is_red_no_data() -> None:
+    res = run_cycle(
+        FakeSource(), FixedClock(NOW), SEGMENTS, source_kind="live", geometry=CorridorGeometry()
+    )
+    for st in res.statuses:
+        assert st.color == "red"
+        assert any("segment geometry is unknown" in h.message for h in st.hits)
+
+
+def test_failed_cwa_feed_is_both_feed_and_thunderstorm_no_data() -> None:
+    src = FakeSource()
+    src.failing["cwa"] = "HTTP 503"
+    for st in cycle(src).statuses:
+        assert any("CWA thunderstorm areas are unavailable" in h.message for h in st.hits)
+
+
+def test_recorded_fixture_day_checks_thunderstorms() -> None:
+    """The committed recording at 08:00Z: every feed answers, so the hazard check is
+    complete and no segment carries an "incomplete thunderstorm check" NO_DATA."""
+    from skycheck.ingest.sources import ReplaySource
+
+    res = run_cycle(
+        ReplaySource(DATA / "fixtures" / "recordings"),
+        FixedClock(NOW),
+        SEGMENTS,
+        source_kind="replay",
+        data_dir=DATA,
+    )
+    cwa = next(f for f in res.feeds if f.feed == "cwa")
+    assert cwa.ok
+    for st in res.statuses:
+        assert not any("thunderstorm check incomplete" in h.message for h in st.hits)
+        assert not any("proximity has not been checked" in h.message for h in st.hits)
+
+
+def test_cycle_keeps_raw_evidence_for_station_metars_and_cwa() -> None:
+    src = FakeSource()
+    src.cwa_records = [cwa_polygon(-82.45, 27.97, ref="cwa:abc")]
+    res = cycle(src)
+    by_ref = {r.ref: r for r in res.raw_records}
+    assert by_ref["cwa:abc"].feed == "cwa" and '"Polygon"' in by_ref["cwa:abc"].text
+    for obs in res.stations:
+        assert by_ref[obs.raw_ref].text == obs.raw_text and by_ref[obs.raw_ref].feed == "metar"
+
+
+def test_failed_cwa_feed_has_no_cwa_evidence() -> None:
+    src = FakeSource()
+    src.failing["cwa"] = "down"
+    assert all(r.feed == "metar" for r in cycle(src).raw_records)
+
+
+def _cwa_raw(features: list[Any]) -> Any:
+    from skycheck.ingest.raw import RawFetch
+
+    body = json.dumps({"type": "FeatureCollection", "features": features})
+    return RawFetch(feed="cwa", url="u", fetched_at=NOW, ok=True, payload=body)
+
+
+def _cwa_status(features: list[Any]) -> Any:
+    from skycheck.ingest.aviationweather import parse_cwa
+
+    class _Src(FakeSource):
+        def fetch(self, feed: FeedName, at: datetime) -> FeedResult:
+            if feed == "cwa":
+                return parse_cwa(_cwa_raw(features))
+            return super().fetch(feed, at)
+
+    return _status(cycle(_Src()), "LAL-TPA")
+
+
+_FAR = json.loads(cwa_polygon(-80.6, 28.1).payload)
+
+
+def test_cwa_with_null_properties_is_measured_end_to_end() -> None:
+    over_lal_tpa = {**json.loads(cwa_polygon(-82.45, 27.97).payload), "properties": None}
+    st = _cwa_status([over_lal_tpa, _FAR])
+    assert st.color == "red" and _ts_hit(st)
+
+
+@pytest.mark.parametrize("bad", ["text", 7, None, ["x"]])
+def test_non_object_cwa_entry_fails_the_feed_end_to_end(bad: Any) -> None:
+    st = _cwa_status([bad, _FAR])
+    assert st.color == "red"
+    assert any(h.rule_id == "NO_DATA" and "cwa feed failed" in h.message for h in st.hits)
+
+
+def test_raw_evidence_failure_does_not_suppress_the_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    def boom(*_: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cycle_mod, "raw_evidence", boom)
+    res = cycle(FakeSource())
+    assert res.raw_records == [] and len(res.statuses) == len(res.segments)
