@@ -224,6 +224,26 @@
             "title": "Feeds",
             "type": "array"
           },
+          "flights": {
+            "description": "The day's SIM flights, each colored at its own segment ETAs (core/)",
+            "items": {
+              "$ref": "#/components/schemas/Flight"
+            },
+            "title": "Flights",
+            "type": "array"
+          },
+          "flights_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the schedule could not be built: an empty `flights` then means failure, not an empty day",
+            "title": "Flights Error"
+          },
           "generated_at": {
             "format": "date-time",
             "title": "Generated At",
@@ -760,15 +780,15 @@
         "properties": {
           "cruise_alt_ft": {
             "description": "FDOT plan p.3",
-            "maximum": 3000,
-            "minimum": 1000,
+            "maximum": 3000.0,
+            "minimum": 1000.0,
             "title": "Cruise Alt Ft",
             "type": "integer"
           },
           "cruise_mph": {
             "description": "FDOT plan p.3",
-            "maximum": 200,
-            "minimum": 120,
+            "maximum": 200.0,
+            "minimum": 120.0,
             "title": "Cruise Mph",
             "type": "number"
           },
@@ -1606,6 +1626,73 @@
           }
         },
         "summary": "Corridor",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/flights": {
+      "get": {
+        "operationId": "flights_api_flights_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Flight"
+                  },
+                  "title": "Response Flights Api Flights Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Flights",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/flights/{flight_id}": {
+      "get": {
+        "operationId": "flight_api_flights__flight_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_id",
+            "required": true,
+            "schema": {
+              "title": "Flight Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Flight"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flight",
         "tags": [
           "public"
         ]

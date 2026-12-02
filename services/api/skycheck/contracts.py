@@ -356,6 +356,15 @@ class CycleResult(Contract):
         default_factory=list,
         description="Evidence behind this cycle (station METARs, CWA areas) for GET /api/raw",
     )
+    flights: list[Flight] = Field(
+        default_factory=list,
+        description="The day's SIM flights, each colored at its own segment ETAs (core/)",
+    )
+    flights_error: str | None = Field(
+        default=None,
+        description="Set when the schedule could not be built: an empty `flights` then means "
+        "failure, not an empty day",
+    )
 
 
 class CycleSummary(Contract):

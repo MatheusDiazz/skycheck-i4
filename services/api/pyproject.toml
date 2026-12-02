@@ -13,6 +13,7 @@ dependencies = [
   "google-genai>=1.0",
   "google-cloud-storage>=2.18",
   "apscheduler>=3.10,<4",
+  "tzdata>=2026.6",
 ]
 
 [dependency-groups]

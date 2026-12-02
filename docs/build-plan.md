@@ -90,11 +90,11 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 
 ## M3: Flight queue (simulated) (spec step 3)
 
-- [ ] `sim/schedule.py`: a seeded day of `SIM-1xx` flights across the 4 routes, sized from the plan's demand numbers (p. 39). Speed 120–200 mph, altitude 1,000–3,000 ft.
-- [ ] `core/timing.py`: enter and exit time for each flight over each segment.
-- [ ] A flight's status is the worst segment color **at that flight's ETAs** (not "now").
+- [x] `sim/schedule.py`: a seeded day of `SIM-1xx` flights across the 4 routes, sized from the plan's demand numbers (p. 39). Speed 120–200 mph, altitude 1,000–3,000 ft.
+- [x] `core/timing.py`: enter and exit time for each flight over each segment.
+- [x] A flight's status is the worst segment color **at that flight's ETAs** (not "now").
 - [ ] FE: a queue in departure order. Each card has a `SIM` tag, a status chip and the departure time. Clicking a card zooms the map to the route and loads the flight panel.
-- [ ] Tests: timing math against hand-calculated cases. A flight's colors are computed at its own segment ETAs. Testing that a flight 40 min out uses *predictions* is an M5 criterion.
+- [x] Tests: timing math against hand-calculated cases. A flight's colors are computed at its own segment ETAs. Testing that a flight 40 min out uses *predictions* is an M5 criterion.
 
 ## M4: Briefing + decisions (spec step 4) ← **fallback-demo gate**
 
