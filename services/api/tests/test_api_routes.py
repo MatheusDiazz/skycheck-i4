@@ -375,6 +375,7 @@ def test_dead_worker_turns_served_traffic_then_everything_red() -> None:
         assert not any("metar data is" in h.message for h in st.hits)
 
     late = _served(mem, written + timedelta(minutes=16))
+    assert all(f.stale for f in late.feeds if f.feed != "airspace")  # feeds re-aged too
     for st in late.statuses:
         assert st.weather_color == "red" and st.traffic_color == "red"
         assert any("metar data is" in h.message for h in st.hits)

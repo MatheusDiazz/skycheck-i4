@@ -133,6 +133,7 @@ def create_app(
             result = latest_or_503()
             wall_now = clock.now()
             try:
+                feeds = reage(result, wall_now)
                 since_written = max(timedelta(0), wall_now - result.written_at)
                 # The committed corridor, not the stored list: a segment missing from a
                 # bad or old stored result is served red, never silently dropped.
@@ -140,7 +141,7 @@ def create_app(
                 statuses = serve_statuses(
                     segments,
                     result.statuses,
-                    reage(result, wall_now),
+                    feeds,
                     stations=result.stations,
                     data_now=result.valid_at + since_written,
                     valid_at=result.valid_at,
@@ -149,7 +150,10 @@ def create_app(
             except Exception as exc:  # never fall back to the stored colors (rule 2)
                 LOG.exception("serving statuses failed")
                 raise HTTPException(503, detail="segment statuses unavailable") from exc
-            return result.model_copy(update={"segments": segments, "statuses": statuses})
+            # Feeds are re-aged too, so the payload never says "fresh" next to red segments.
+            return result.model_copy(
+                update={"segments": segments, "statuses": statuses, "feeds": feeds}
+            )
 
         def freshness() -> list[FeedStatus]:
             # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).
