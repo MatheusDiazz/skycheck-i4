@@ -1,6 +1,6 @@
 # 0009: Straight-line traffic prediction and CPA conflict check
 
-- **Status:** proposed (needs `safety-reviewer`)
+- **Status:** proposed (safety review round 1 BLOCK fixed; re-review needed)
 - **Date:** 2026-12-02
 - **Lane / author:** DATA
 
@@ -27,11 +27,21 @@ Step 2 (`ml/trajectory_model.py`) will be combined with it, and the more cautiou
 - **Entry/exit weight:** when the SIM position is within 3 mi (`ENTRY_EXIT_RADIUS`) of a
   corridor entry/exit point, the lateral zone is 1.5x wider (`ENTRY_EXIT_WIDEN`), for both the
   red and the near zone. Points are passed in as (lon, lat) data.
-- **CPA search:** both paths sampled every 1 s over [now+2, now+10] min while the SIM flight
-  is airborne. SIM legs are straight lines between waypoints at constant speed and altitude
+- **CPA search:** both paths sampled every 1 s over [max(now, last observation), now+10] min
+  while the SIM flight is airborne. The scan starts at `now`, not now+2: a crossing at +1 min,
+  or traffic already in the zone and moving away, is caught. The 2 min lookahead only sets the
+  published predicted points. SIM legs are straight lines between waypoints at constant speed and altitude
   (linear interpolation of lat/lon; fine for corridor-length legs). Reported: worst severity
   in the window, `t_first` (minutes of warning = t_first - now), and the closest sample at that
   severity (`t_cpa`, horizontal mi, vertical ft).
+- **SIM altitude:** cruise altitude is only trusted mid-route. Within `ENTRY_EXIT_RADIUS`
+  (3 mi) of the SIM's first or last waypoint (climb-out, descent) the SIM altitude is treated
+  as unknown: traffic from the ground up to cruise + allowance (near zone: + 2x) is vertically
+  in zone. Chosen over a climb/descent band because we have no verified climb profile.
+- **Unmeasurable samples are red:** a non-finite or out-of-range distance or altitude
+  difference counts as in zone, never as no conflict.
+- **Caller contract:** pass `max_age_s=thresholds.feed_max_age_s("traffic", source)`;
+  `SimPath.departure_at` is the actual or approved departure, not the scheduled one.
 - **Combining predictors:** `combine_predictions(straight, learned)` keeps, per
   (icao24, SIM flight), the worse severity; a pair seen by only one predictor is kept; ties
   keep the earlier warning. Property tests check it never lowers severity.

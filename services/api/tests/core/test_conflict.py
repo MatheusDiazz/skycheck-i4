@@ -257,7 +257,7 @@ def test_parallel_far_is_green() -> None:
 
 def test_diverging_is_green() -> None:
     # same start, opposite directions: 8 mi apart at t=2 already, 2 + 0.6 near limit
-    assert run(track(0, 0, -120, 0), sim()) is None
+    assert run(track(-10, 0, -120, 0), sim()) is None
 
 
 def test_same_point_stationary_traffic() -> None:
@@ -272,20 +272,21 @@ def test_sim_not_airborne_in_window_has_no_conflict() -> None:
     late = sim(dep=NOW + timedelta(minutes=30))
     assert run(track(10, 0, 0, 0), late) is None
     landed = sim(length_mi=2)  # lands after 1 min, before the 2..10 min window
-    assert run(track(1, 0, 0, 0), landed) is None
+    assert run(track(6, 0, 0, 0), landed) is None
 
 
 # ------------------------------------------------------------------ vertical
 
 
 def _stationary(alt: float | None, t_ref: datetime) -> Prediction:
-    lat, lon = at(10, 0)
+    lat, lon = at(20, 0)
     return Prediction(TrafficPath("abc123", t_ref, lat, lon, alt, 0.0, 0.0, 0.0), ())
 
 
 def test_vertical_exactly_500_ft_is_in_zone() -> None:
-    # t_ref after the window: allowance is 0, so the boundary is exactly 500 ft
-    t_ref = NOW + timedelta(minutes=11)
+    # t_ref at the window end: allowance is 0 at the only sample (SIM 20 mi along),
+    # so the boundary is exactly 500 ft
+    t_ref = NOW + timedelta(minutes=10)
     on = check_pair(_stationary(2500, t_ref), sim(alt=2000), NOW)
     assert on is not None and on.color == "red" and on.vertical_ft == 500
     over = check_pair(_stationary(2500.5, t_ref), sim(alt=2000), NOW)
@@ -467,3 +468,55 @@ def test_adding_a_sim_never_lowers_worst_severity(
     two = check_conflicts(tracks, [sim(), sim(north_mi=2, flight="SIM-2")], NOW)
     assert SEVERITY[two.worst] >= SEVERITY[one.worst]
     assert len(two.unpredictable) == len(one.unpredictable)
+
+
+# ------------------------------------------------------------------ review fixes
+
+
+def test_crossing_at_one_minute_is_red() -> None:
+    # SIM at 2 mi/min is 2 mi east at +1 min; traffic reaches that point at +1 min too
+    c = run(track(2, -2, 0, 120), sim())
+    assert c is not None and c.color == "red"
+    assert c.t_first < NOW + timedelta(minutes=2)
+    assert c.minutes_of_warning < 2
+
+
+def test_traffic_in_zone_now_and_moving_away_is_red() -> None:
+    # 0.5 mi ahead of the departing SIM now, flying away north at 120 mph: gone by +2 min
+    c = run(track(0.5, 0, 0, 120), sim())
+    assert c is not None and c.color == "red"
+    assert c.minutes_of_warning == 0
+
+
+def test_climb_out_altitude_unknown_near_first_waypoint() -> None:
+    # SIM departs at +3 min with cruise 3000 ft; traffic hovers 1 mi from the vertiport at 1200 ft
+    s = sim(alt=3000, dep=NOW + timedelta(minutes=3))
+    c = run(track(1, 0, 0, 0, alt=1200), s)
+    assert c is not None and c.color == "red"
+    # but traffic above cruise + allowance is not in zone
+    assert run(track(1, 0, 0, 0, alt=9000), s) is None
+
+
+def test_descent_altitude_unknown_near_last_waypoint() -> None:
+    # SIM lands at the end of a 10 mi leg; traffic hovers at the vertiport at 800 ft
+    s = SimPath("S", (at(0, 0), at(10, 0)), NOW, 120, 3000)
+    c = run(track(10, 0, 0, 0, alt=800), s)
+    assert c is not None and c.color == "red"
+
+
+def test_mid_route_still_uses_cruise_altitude() -> None:
+    s = sim(alt=3000)  # 60 mi route; traffic hovers 30 mi along at 1200 ft
+    assert run(track(10, 0, 0, 0, alt=1200), s) is None
+
+
+def test_non_finite_distance_counts_as_red() -> None:
+    pred = Prediction(TrafficPath("x", NOW, float("nan"), LON0, 2000, 0.0, 0.0, 0.0), ())
+    c = check_pair(pred, sim(), NOW)
+    assert c is not None and c.color == "red"
+    assert c.hit.observed is None
+    nan_alt = Prediction(TrafficPath("x", NOW, LAT0, LON0, float("nan"), 0.0, 0.0, 0.0), ())
+    c2 = check_pair(nan_alt, sim(), NOW)
+    assert c2 is not None and c2.color == "red"
+    wild = Prediction(TrafficPath("x", NOW, LAT0, LON0, 2000, 1e9, 0.0, 0.0), ())
+    c3 = check_pair(wild, sim(), NOW)
+    assert c3 is not None and c3.color == "red"

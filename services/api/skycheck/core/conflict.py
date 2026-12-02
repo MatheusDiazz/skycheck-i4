@@ -23,7 +23,10 @@ radius). Vertical allowance: `PRED_VERT_GROWTH * minutes since t_last`, added to
 vertical zone half-height; unused when the altitude is unknown, which is in-zone anyway.
 
 Check: for each (traffic path, SIM path) pair, sample every `CPA_SAMPLE_STEP` over
-[now + 2 min, now + 10 min] (TRAFFIC_LOOKAHEAD_MIN/MAX) while the SIM flight is airborne:
+[max(now, last observation), now + 10 min] while the SIM flight is airborne. The 2 min
+`TRAFFIC_LOOKAHEAD_MIN` only sets where the published predicted points start; the scan
+begins at `now`, so a crossing in the next minute, or traffic already in the zone and
+moving away, is still caught:
     lateral d = haversine(traffic, sim)
     lateral zone L = ALERT_LATERAL (* ENTRY_EXIT_WIDEN when the SIM position is within
                      ENTRY_EXIT_RADIUS of an entry/exit point)
@@ -31,6 +34,19 @@ Check: for each (traffic path, SIM path) pair, sample every `CPA_SAMPLE_STEP` ov
     TRAFFIC_NEAR (yellow):  d <= F*L + radius and  vertical within F * zone,
                             F = TRAFFIC_NEAR_FACTOR
     vertical in zone: altitude unknown, or |dz| <= ALERT_VERTICAL (+ vertical allowance).
+    Within ENTRY_EXIT_RADIUS of the SIM's first or last waypoint (climb-out, descent) the
+    SIM altitude is unknown: traffic from the ground up to cruise altitude + allowance
+    is in the vertical zone.
+    A sample that cannot be measured (non-finite or out-of-range position/distance) is
+    red: never "no conflict".
+
+Caller contract
+---------------
+- Pass `max_age_s=th.feed_max_age_s("traffic", source)` (live vs replay limit). The
+  default is the strict live `TRAFFIC_MAX_AGE`; a replay caller that forgets it only
+  gets more tracks reported as unpredictable (cautious).
+- `SimPath.departure_at` must be the actual or approved departure, not the scheduled
+  one. A held or delayed flight must be re-checked with its new time.
 The worst severity over the window wins; the reported CPA is the closest sample (smallest
 d) among the samples at that severity. Minutes of warning = first sample at that severity
 minus now.
@@ -46,7 +62,7 @@ from typing import Literal
 
 from skycheck.contracts import SEVERITY, Color, PredictedPoint, RuleHit, TrackPoint
 from skycheck.core import thresholds as th
-from skycheck.core.geo import EARTH_RADIUS_MI, Coordinate, haversine_mi
+from skycheck.core.geo import EARTH_RADIUS_MI, Coordinate, GeometryError, haversine_mi
 
 _MI_PER_DEG_LAT = EARTH_RADIUS_MI * math.pi / 180
 
@@ -259,6 +275,32 @@ def _near_entry_exit(sim: SimPosition, points: Sequence[Coordinate]) -> bool:
     return any(haversine_mi((sim.lon, sim.lat), p) <= th.ENTRY_EXIT_RADIUS.value for p in points)
 
 
+def _near_ends(sim: SimPath, sp: SimPosition) -> bool:
+    """True within ENTRY_EXIT_RADIUS of the first or last waypoint (climb-out / descent)."""
+    r = th.ENTRY_EXIT_RADIUS.value
+    return any(
+        haversine_mi((sp.lon, sp.lat), (w[1], w[0])) <= r
+        for w in (sim.waypoints[0], sim.waypoints[-1])
+    )
+
+
+def _vert_ok(
+    alt: float | None,
+    dz: float | None,
+    ends: bool,
+    sim_alt: float,
+    vz: float,
+    factor: float,
+) -> bool:
+    """Vertically in zone? Unknown traffic altitude is in. Near the SIM's first/last
+    waypoint any altitude from the ground up to cruise + factor * zone is in."""
+    if alt is None or dz is None:
+        return True
+    if ends and 0.0 <= alt <= sim_alt + factor * vz:
+        return True
+    return dz <= factor * vz
+
+
 def _hit(color: Color, d: float, dz: float | None, zone: float, radius: float) -> RuleHit:
     red = color == "red"
     limit = zone if red else zone * th.TRAFFIC_NEAR_FACTOR.value
@@ -270,7 +312,7 @@ def _hit(color: Color, d: float, dz: float | None, zone: float, radius: float) -
             f"traffic {d:.2f} mi from SIM flight, zone {limit:.2f} mi "
             f"+ {radius:.2f} mi uncertainty, {vert}"
         ),
-        observed=round(d, 3),
+        observed=round(d, 3) if math.isfinite(d) else None,
         threshold=round(limit, 3),
         threshold_source=th.ALERT_LATERAL.source,
         fact_ids=[],
@@ -285,7 +327,10 @@ def check_pair(
 ) -> Conflict | None:
     """Closest-approach check of one predicted track against one SIM path."""
     path = pred.path
-    lo = now + timedelta(minutes=th.TRAFFIC_LOOKAHEAD_MIN.value)
+    # Scan from `now` (or the last observation, if later) so a crossing in the next minute
+    # or traffic already inside the zone is never skipped. The 2..10 min lookahead only
+    # sets the published predicted points.
+    lo = max(now, path.t_ref)
     hi = now + timedelta(minutes=th.TRAFFIC_LOOKAHEAD_MAX.value)
     step = timedelta(seconds=th.CPA_SAMPLE_STEP.value)
     zone = th.ALERT_LATERAL.value
@@ -299,20 +344,33 @@ def check_pair(
         sp = sim_position_at(sim, t)
         if sp is not None:
             lat, lon, alt = path.position_at(t)
-            d = haversine_mi((lon, lat), (sp.lon, sp.lat))
-            dz = None if alt is None else abs(alt - sp.alt_ft)
             radius = path.radius_mi(t)
             lz = zone * (th.ENTRY_EXIT_WIDEN.value if _near_entry_exit(sp, entry_exit) else 1.0)
             vz = vzone + (0.0 if alt is None else path.vertical_allowance_ft(t))
+            try:
+                d = haversine_mi((lon, lat), (sp.lon, sp.lat))
+            except GeometryError:
+                d = math.nan  # unusable position: treated as in zone below
+            dz = None if alt is None else abs(alt - sp.alt_ft)
+            # Near the first or last waypoint the SIM is climbing or descending, so its
+            # altitude is unknown: any traffic altitude from the ground up to cruise
+            # (+ allowance) is vertically in zone.
+            ends = _near_ends(sim, sp)
+
             sev = 0
-            if d <= lz + radius and (dz is None or dz <= vz):
+            if not math.isfinite(d) or (dz is not None and not math.isfinite(dz)):
+                sev = 2  # cannot measure: never "no conflict"
+            elif d <= lz + radius and _vert_ok(alt, dz, ends, sp.alt_ft, vz, 1.0):
                 sev = 2
-            elif d <= near * lz + radius and (dz is None or dz <= near * vz):
+            elif d <= near * lz + radius and _vert_ok(alt, dz, ends, sp.alt_ft, vz, near):
                 sev = 1
             if sev:
                 if sev > best_sev:
                     best_sev, first, best = sev, t, None
-                if sev == best_sev and (best is None or d < best[0]):
+                closer = best is None or (
+                    math.isfinite(d) and (not math.isfinite(best[0]) or d < best[0])
+                )
+                if sev == best_sev and closer:
                     best = (d, t, dz, radius, lz)
         t += step
     if best is None or first is None:
