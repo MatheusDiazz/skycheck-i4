@@ -258,6 +258,46 @@ export function CorridorMap() {
     map.on("dragend", stopPanning);
     window.addEventListener("mouseup", stopPanning);
     window.addEventListener("touchend", stopPanning);
+
+    // MapLibre pans with the primary button. Give the secondary button the same movement
+    // without enabling MapLibre's rotate handler or intercepting clicks on map controls.
+    const rightPanEvents = new AbortController();
+    const { signal } = rightPanEvents;
+    let rightPan: { pointerId: number; x: number; y: number; dragging: boolean } | undefined;
+    const stopRightPan = () => {
+      if (!rightPan) return;
+      rightPan = undefined;
+      stopPanning();
+    };
+    mapEl.addEventListener("pointerdown", (event) => {
+      if (event.button !== 2 || event.pointerType !== "mouse" || !(event.target instanceof HTMLCanvasElement)) return;
+      map.stop();
+      rightPan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+    }, { signal });
+    window.addEventListener("pointermove", (event) => {
+      if (!rightPan || event.pointerId !== rightPan.pointerId) return;
+      if (!(event.buttons & 2)) {
+        stopRightPan();
+        return;
+      }
+      const dx = event.clientX - rightPan.x;
+      const dy = event.clientY - rightPan.y;
+      if (!rightPan.dragging && Math.hypot(dx, dy) < CLICK_TOLERANCE_PX) return;
+      rightPan.dragging = true;
+      rightPan.x = event.clientX;
+      rightPan.y = event.clientY;
+      mapEl.classList.add("is-panning");
+      map.panBy([-dx, -dy], { duration: 0 });
+    }, { signal });
+    const endRightPan = (event: PointerEvent) => {
+      if (event.pointerId === rightPan?.pointerId) stopRightPan();
+    };
+    window.addEventListener("pointerup", endRightPan, { signal });
+    window.addEventListener("pointercancel", endRightPan, { signal });
+    window.addEventListener("blur", stopRightPan, { signal });
+    mapEl.addEventListener("contextmenu", (event) => {
+      if (event.target instanceof HTMLCanvasElement) event.preventDefault();
+    }, { signal });
     // The browser must work with no internet: if the remote style does not load in time
     // (or errors), swap in a local style. Overlays are re-installed on every style.load.
     let styleLoaded = false;
@@ -497,6 +537,7 @@ export function CorridorMap() {
           });
     ro?.observe(el);
     return () => {
+      rightPanEvents.abort();
       ro?.disconnect();
       window.removeEventListener("mouseup", stopPanning);
       window.removeEventListener("touchend", stopPanning);

@@ -398,7 +398,7 @@ test("left rail and segment detail share one slim scrollbar style", async ({ pag
   expect(rail.overflow).toBe("auto");
 });
 
-test("map cursor: grabbing only while panning; right-drag leaves cursor and camera alone", async ({ page }) => {
+test("either mouse button pans without tilting, and grabbing starts only on movement", async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1440, height: 800 });
   await mockBackend(page);
@@ -411,15 +411,20 @@ test("map cursor: grabbing only while panning; right-drag leaves cursor and came
   await page.mouse.move(x, y);
   expect(await canvasCursor(page)).toBe("grab");
 
-  // Right press and drag: no grabbing cursor, no camera change.
+  // Right press alone keeps the camera and cursor in place.
   const before = await cam(page);
   await page.mouse.down({ button: "right" });
   expect(await canvasCursor(page)).toBe("grab");
-  await page.mouse.move(x + 150, y + 90, { steps: 8 });
-  expect(await canvasCursor(page)).toBe("grab");
-  await page.mouse.up({ button: "right" });
-  await page.keyboard.press("Escape"); // dismiss a native context menu, if any
   expect(await cam(page)).toEqual(before);
+  await page.mouse.move(x + 150, y + 90, { steps: 8 });
+  expect(await canvasCursor(page)).toBe("grabbing");
+  await page.mouse.up({ button: "right" });
+  expect(await canvasCursor(page)).toBe("grab");
+  const afterRightPan = await cam(page);
+  expect(afterRightPan).not.toEqual(before);
+  expect(afterRightPan.bearing).toBe(0);
+  expect(afterRightPan.pitch).toBe(0);
+  await expect(page.getByTestId("segment-detail")).toHaveCount(0);
 
   // Left press without moving: still a click, not a pan.
   await page.mouse.move(x, y);
@@ -430,5 +435,5 @@ test("map cursor: grabbing only while panning; right-drag leaves cursor and came
   expect(await canvasCursor(page)).toBe("grabbing");
   await page.mouse.up();
   expect(await canvasCursor(page)).toBe("grab");
-  expect(await cam(page)).not.toEqual(before);
+  expect(await cam(page)).not.toEqual(afterRightPan);
 });
