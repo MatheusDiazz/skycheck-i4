@@ -210,7 +210,7 @@ export function CorridorMap() {
       map.addLayer({ id: "troutes-line", type: "line", source: "troutes", paint: { "line-color": "#6b4e16", "line-width": 2, "line-dasharray": [4, 2] } }, "segments-line-green");
       map.addLayer({ id: "storm-fill", type: "fill", source: "storm_areas", paint: { "fill-color": "#d1006f", "fill-opacity": 0.25, "fill-outline-color": "#7a0040" } }, "segments-line-green");
       map.addLayer({ id: "storm-stations", type: "circle", source: "storm_stations", paint: { "circle-radius": 9, "circle-color": "#d1006f", "circle-opacity": 0.6, "circle-stroke-color": "#7a0040", "circle-stroke-width": 2 } });
-      map.addLayer({ id: "traffic-circles", type: "fill", source: "traffic_circles", paint: { "fill-color": "#444", "fill-opacity": 0.15 } });
+      map.addLayer({ id: "traffic-circles", type: "line", source: "traffic_circles", paint: { "line-color": "#444", "line-width": 1, "line-opacity": 0.35 } });
       map.addLayer({ id: "traffic-paths", type: "line", source: "traffic_paths", paint: { "line-color": "#444", "line-width": 2, "line-opacity": 0.6, "line-dasharray": [1, 2] } });
       map.addImage("plane", planeImage("#222"), { pixelRatio: 2 });
       map.addImage("plane-sim", planeImage("#0b5cad"), { pixelRatio: 2 });
