@@ -102,11 +102,17 @@ const accuracy = {
       set_size: 1234,
       targets_met: false,
       test_period: "2026-06-01 to 2026-10-31",
-      notes: ["model alone does not meet the ship rule; the product uses max(model, observation rules)"],
+      notes: ["model alone does not meet the ship rule; the product uses max(model, observation rules)", "Evaluation uses a chronological test split."],
       metrics: [
         { name: "missed_danger_rate", label: "Missed danger (said OK, was below limits)", unit: "ratio", better: "lower", value: 0.123, target: 0.05, baseline: 0.2, baseline_label: "persistence", met: false },
         { name: "auc", label: "AUC", unit: "ratio", better: "higher", value: 0.9, target: 0.8, baseline: null, baseline_label: null, met: true },
+        { name: "holdouts", label: "Holdout groups", unit: "count", better: "higher", value: 3, target: null, baseline: null, baseline_label: null, met: null },
       ],
+    },
+    {
+      id: "traffic", title: "Staged traffic alerts", file: "traffic.json",
+      generated_at: null, model: null, provider: null, set_size: 8,
+      targets_met: true, test_period: "June replay", metrics: [], notes: [],
     },
   ],
 };
@@ -228,6 +234,19 @@ test("accuracy tab lists missed danger first with set size and notes", async ({ 
   await expect(rows.first()).toContainText("✗ not met");
   await expect(rows.nth(1)).toContainText("✓ met");
   await expect(card.getByTestId("eval-note")).toContainText("max(model, observation rules)");
+  const extra = card.getByText("Holdout groups");
+  await expect(extra).toBeHidden();
+  await card.getByText("More metrics").click();
+  await expect(extra).toBeVisible();
+  await card.getByText("Method and limitations").click();
+  await expect(card.getByText("Evaluation uses a chronological test split.")).toBeVisible();
+  const traffic = page.getByRole("button", { name: "Conflict alerts" });
+  await traffic.click();
+  await expect(traffic).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("eval-card")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Staged traffic alerts" })).toBeVisible();
+  await page.getByRole("button", { name: "Weather forecasts" }).click();
+  await expect(extra).toBeHidden();
   await page.screenshot({ path: "test-results/m9-accuracy.png" });
 });
 
