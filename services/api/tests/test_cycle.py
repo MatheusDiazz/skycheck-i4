@@ -702,3 +702,15 @@ def test_raw_evidence_failure_does_not_suppress_the_cycle(monkeypatch: pytest.Mo
     monkeypatch.setattr(cycle_mod, "raw_evidence", boom)
     res = cycle(FakeSource())
     assert res.raw_records == [] and len(res.statuses) == len(res.segments)
+
+
+@pytest.mark.parametrize("cover", ["OVC", "BKN", "VV"])
+def test_ceiling_layer_without_height_is_no_data(cover: str) -> None:
+    """Pins the ingest/rules coupling: a BKN/OVC/VV with no base is a missing sky
+    condition (NO_DATA), never "no ceiling"."""
+    src = FakeSource()
+    src.metar_records = [
+        metar(s, clouds=[{"cover": cover}]) if s == "KTPA" else metar(s) for s in STATIONS
+    ]
+    st = _status(cycle(src), "LAL-TPA")
+    assert st.color == "red" and st.missing_stations == ["KTPA"]
