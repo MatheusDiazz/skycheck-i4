@@ -233,6 +233,10 @@ code { font-family: var(--mono); font-size: 0.95em; }
 }
 .maplibregl-ctrl-group { box-shadow: var(--shadow) !important; border: 1px solid var(--border); border-radius: var(--radius-sm) !important; }
 .maplibregl-ctrl-attrib { font-size: 11px; }
+/* Cursor: grab at rest, grabbing only while the map is really panning (.is-panning is set from
+   MapLibre's dragstart). Neutralizes MapLibre's :active rule, which fires on any press. */
+.map .maplibregl-canvas-container.maplibregl-interactive:active { cursor: grab; }
+.map.is-panning .maplibregl-canvas-container, .map.is-panning .maplibregl-canvas { cursor: grabbing !important; }
 .maplibregl-ctrl-group .map-reset-btn { display: grid; place-items: center; color: var(--ink-2); }
 .maplibregl-ctrl-group .map-reset-btn:hover { color: var(--ink); background-color: var(--surface-3); }
 
@@ -244,6 +248,11 @@ code { font-family: var(--mono); font-size: 0.95em; }
 }
 .traffic-banner > strong { color: var(--red-solid); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.05em; }
 .traffic-banner .log-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 18px; }
+
+/* One slim scrollbar style for the left rail and the segment detail: thin, a mid-gray thumb that
+   darkens while the pointer is over the panel, no track. Wheel, touch and keyboard scrolling unchanged. */
+.map-rail, .seg-detail { scrollbar-width: thin; scrollbar-color: #97a3b4 transparent; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.map-rail:hover, .seg-detail:hover { scrollbar-color: #67758b transparent; }
 
 /* Left rail: when, what is drawn, and the key + segment list. Stacked, so nothing overlaps. */
 .map-rail {
@@ -316,7 +325,21 @@ code { font-family: var(--mono); font-size: 0.95em; }
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop);
   padding: 14px 16px 16px; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin;
 }
-.seg-head { display: flex; align-items: center; gap: 10px; }
+/* Sticky header: stretched to the panel edges (negative margins undo the panel padding) on a solid
+   surface with a divider, so scrolled content passes cleanly under it. */
+.seg-head {
+  /* top = -(panel padding-top): sticky offsets count from inside the scroll container's padding. */
+  position: sticky; top: -14px; z-index: 2; display: flex; align-items: center; gap: 10px;
+  margin: -14px -16px 0; padding: 12px 16px 10px; background: var(--surface);
+  border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0;
+}
+.seg-detail .seg-close {
+  width: 36px; min-height: 36px; border-radius: 6px; font-size: 22px; font-weight: 400;
+  color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong);
+}
+.seg-detail .seg-close:hover { color: var(--ink); background: var(--surface-3); border-color: #8f9bad; }
+.seg-detail .seg-close:active { background: var(--border); }
+.seg-detail .seg-close:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .seg-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
 .eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .seg-title h2 { font-family: var(--mono); font-size: 22px; }
@@ -576,6 +599,8 @@ pre[data-testid="raw-payload"], pre[data-testid="pirep-raw"] {
   .map { order: 3; position: relative; inset: auto; height: 58vh; min-height: 320px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); }
   .map-error { order: 3; position: static; transform: none; align-self: flex-start; }
   .seg-detail { order: 4; position: static; width: auto; max-height: none; overflow: visible; box-shadow: var(--shadow); }
+  /* The page scrolls here: the header sticks just under the sticky prototype banner. */
+  .seg-head { top: var(--banner-h, 0px); }
   .rail-stack { order: 5; }
   .layer-panel { order: 6; }
   .user-picker select { min-width: 0; }

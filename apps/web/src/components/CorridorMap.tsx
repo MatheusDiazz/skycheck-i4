@@ -250,6 +250,14 @@ export function CorridorMap() {
     map.on("mousedown", () => (dragged = false));
     map.on("touchstart", () => (dragged = false));
     map.on("dragstart", () => (dragged = true));
+    // Grabbing cursor only while the map is really panning (MapLibre's own :active rule would show
+    // it on any press, right-click included). The class goes on the drag start and off on release.
+    const mapEl = map.getContainer();
+    const stopPanning = () => mapEl.classList.remove("is-panning");
+    map.on("dragstart", () => mapEl.classList.add("is-panning"));
+    map.on("dragend", stopPanning);
+    window.addEventListener("mouseup", stopPanning);
+    window.addEventListener("touchend", stopPanning);
     // The browser must work with no internet: if the remote style does not load in time
     // (or errors), swap in a local style. Overlays are re-installed on every style.load.
     let styleLoaded = false;
@@ -490,6 +498,8 @@ export function CorridorMap() {
     ro?.observe(el);
     return () => {
       ro?.disconnect();
+      window.removeEventListener("mouseup", stopPanning);
+      window.removeEventListener("touchend", stopPanning);
       clearTimeout(timer);
       mapRef.current = null;
       map.remove();

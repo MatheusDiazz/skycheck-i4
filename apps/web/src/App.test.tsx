@@ -6,6 +6,9 @@ vi.mock("maplibre-gl", () => {
   class Map {
     keyboard = { disableRotation() {} };
     touchZoomRotate = { disableRotation() {} };
+    getContainer() {
+      return document.createElement("div");
+    }
     addControl() {}
     on() {}
     remove() {}

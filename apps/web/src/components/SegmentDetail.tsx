@@ -139,6 +139,7 @@ export function SegmentDetail({
 
   return (
     <aside className="seg-detail" data-testid="segment-detail" aria-label={`Segment ${segmentId} detail`}>
+      {/* Sticky: the title, status and close button stay in view while the details scroll. */}
       <header className="seg-head">
         <div className="seg-title">
           <span className="eyebrow">Segment</span>
@@ -148,8 +149,8 @@ export function SegmentDetail({
           <span aria-hidden="true">{COLOR_ICON[v.color]} </span>
           {v.label}
         </span>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close segment detail">
-          ×
+        <button type="button" className="icon-btn seg-close" onClick={onClose} aria-label="Close segment details" title="Close segment details">
+          <span aria-hidden="true">×</span>
         </button>
       </header>
       <dl className="seg-meta">
