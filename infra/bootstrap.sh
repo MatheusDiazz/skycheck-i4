@@ -140,31 +140,39 @@ if [[ "$WITH_SQL" == "1" ]]; then
   # accepts --password on the command line (visible in ps and shell history; --prompt-for-password
   # exists only on `set-password`, not `create`). Here the bearer token and JSON body go to curl
   # as a config file on stdin (`-K -`), so neither appears in any process argv.
-  create_sql_user() { # name password
-    printf '+ curl -K - POST sqladmin v1 projects/%s/instances/%s/users  (token + password via stdin, not shown)\n' \
-      "$GCP_PROJECT" "$SQL_INSTANCE"
+  sql_user_call() { # method path-suffix name password : create (POST) or reset password (PUT)
+    printf '+ curl -K - %s sqladmin v1 projects/%s/instances/%s/users  (token + password via stdin, not shown)\n' \
+      "$1" "$GCP_PROJECT" "$SQL_INSTANCE"
     if [[ "$DRY_RUN" == "1" ]]; then return 0; fi
     local token
     token="$(gcloud auth print-access-token)"
     printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"name\\":\\"%s\\",\\"password\\":\\"%s\\"}"\n' \
-      "$token" "$1" "$2" |
-      curl --fail-with-body -sS -X POST -K - \
-        "https://sqladmin.googleapis.com/v1/projects/${GCP_PROJECT}/instances/${SQL_INSTANCE}/users" >/dev/null
+      "$token" "$3" "$4" |
+      curl --fail-with-body -sS -X "$1" -K - \
+        "https://sqladmin.googleapis.com/v1/projects/${GCP_PROJECT}/instances/${SQL_INSTANCE}/users${2}" >/dev/null
   }
+  create_sql_user() { sql_user_call POST "" "$1" "$2"; }
+  reset_sql_user() { sql_user_call PUT "?name=$1" "$1" "$2"; }
   sql_user_exists() {
     [[ -n "$(gcloud sql users list --instance="$SQL_INSTANCE" --project="$GCP_PROJECT" \
       --filter='name=skycheck' --format='value(name)' 2>/dev/null)" ]]
   }
+  # Keep the SQL user and the database-url secret in sync: whenever the password changes, a new
+  # secret version is written in the same step. Deploys pin the latest version.
   if [[ "$DRY_RUN" != "1" ]] && sql_user_exists; then
-    say "sql user skycheck exists"
+    if [[ -n "$(secret_latest_version database-url)" ]]; then
+      say "sql user skycheck exists and database-url has a version: in sync, nothing to do"
+    else
+      say "sql user skycheck exists but database-url has no version: resetting the password"
+      DB_PASSWORD="$(openssl rand -hex 16)"
+      reset_sql_user skycheck "$DB_PASSWORD"
+      add_secret_version database-url "postgresql+pg8000://skycheck:${DB_PASSWORD}@/skycheck"
+    fi
   else
     DB_PASSWORD="$(openssl rand -hex 16)"
     create_sql_user skycheck "$DB_PASSWORD"
-    if [[ "$DRY_RUN" == "1" || -z "$(secret_latest_version database-url)" ]]; then
-      # Assumption (confirm with the store lane): SQLAlchemy URL used with cloud-sql-python-connector.
-      DB_URL="postgresql+pg8000://skycheck:${DB_PASSWORD}@/skycheck"
-      add_secret_version database-url "$DB_URL"
-    fi
+    # Assumption (confirm with the store lane): SQLAlchemy URL used with cloud-sql-python-connector.
+    add_secret_version database-url "postgresql+pg8000://skycheck:${DB_PASSWORD}@/skycheck"
   fi
 else
   say "-- Cloud SQL skipped (pass --with-sql to create $SQL_INSTANCE; the app falls back to SQLite)"

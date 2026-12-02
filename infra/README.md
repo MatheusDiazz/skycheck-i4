@@ -109,9 +109,28 @@ printf '%s' "$NEW_KEY" | gcloud secrets versions add gemini-api-key --data-file=
 
 Services mount **pinned version numbers** (`GEMINI_API_KEY=gemini-api-key:3`). `deploy.sh` resolves the latest
 version at deploy time. A secret with no version is skipped with a warning.
-`ADSBLOL_API_KEY` (AGENTS.md section 10) is not created yet; add it to `SECRETS` in `infra/lib.sh` if you use adsb.lol.
+`adsblol-api-key` (`ADSBLOL_API_KEY`) is created too. The public API mounts only `GEMINI_API_KEY` and `DATABASE_URL`; the worker and recorder get all five. With `--with-sql`, bootstrap creates the `skycheck` SQL user and writes `database-url` in the same step (a user without a secret version gets its password reset and a new version), so the two stay in sync. Re-run `deploy.sh --only services,job` afterwards to pin the new version.
 
-## 3. Deploy
+## 3. First real deploy: what a human runs and approves, in order
+
+Nothing below has been run by an agent. Approve each step after reading its `--dry-run` output.
+
+```bash
+export GCP_PROJECT=<project-id> GCP_REGION=us-east1
+gcloud auth login && gcloud config set project "$GCP_PROJECT"     # interactive
+# 1. billing linked + budget alert (section 1)
+# 2. creates APIs, bucket, service accounts, secrets, IAM, Cloud SQL (costs money)
+./infra/bootstrap.sh --dry-run --with-sql --with-ci
+GEMINI_API_KEY=... OPENSKY_CLIENT_ID=... OPENSKY_CLIENT_SECRET=... ./infra/bootstrap.sh --with-sql --with-ci
+# 3. deploys 2 services (skycheck-api becomes PUBLIC), recorder job, Scheduler, Firebase
+./infra/deploy.sh --dry-run --with-sql
+SKYCHECK_REPLAY_DATE=<recorded day> ./infra/deploy.sh --with-sql
+# 4. judging only (costs money while on): ./infra/deploy.sh --only services --with-sql --judging
+```
+
+Then run the checks under "Verify". Before step 3, run `/security-review` once.
+
+## 3a. Deploy
 
 ```bash
 ./infra/deploy.sh --dry-run
@@ -131,7 +150,7 @@ What gets deployed:
 - Job `skycheck-recorder`: runs as `skycheck-worker`, same image, `python -m skycheck.ingest.recorder --duration 600 --traffic-interval 60 --weather-interval 300 --out gs://$GCP_PROJECT-skycheck/recordings`, task timeout 15 min, no retries.
 - Scheduler `skycheck-cycle` (`*/5 * * * *`, OIDC, audience = worker URL) and `skycheck-recorder` (`*/10 * * * *`, OAuth token from `skycheck-scheduler` to `https://run.googleapis.com/v2/projects/P/locations/R/jobs/skycheck-recorder:run`).
 - Firebase Hosting from `apps/web/dist`.
-- Env on all three: `GCP_PROJECT`, `GCP_REGION`, `GCS_BUCKET`, `SKYCHECK_SOURCE` (default `live`; override with the env var), `LLM_PROVIDER=gemini`, `DATA_DIR=/app/data`. The wheel is installed into site-packages, so `DATA_DIR` is required; `Settings.data_dir` would otherwise point to the wrong place.
+- Env on all three: `GCP_PROJECT`, `GCP_REGION`, `GCS_BUCKET`, `SKYCHECK_SOURCE` (default `replay`, the demo-day mode; `SKYCHECK_SOURCE=live` overrides; `SKYCHECK_REPLAY_DATE` / `SKYCHECK_REPLAY_START` are passed through when set), `LLM_PROVIDER=gemini`, `DATA_DIR=/app/data`. The wheel is installed into site-packages, so `DATA_DIR` is required; `Settings.data_dir` would otherwise point to the wrong place.
 
 ### Verify (definition of done)
 

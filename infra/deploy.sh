@@ -42,7 +42,8 @@ source "$HERE/lib.sh"
 want() { [[ ",$ONLY," == *",$1,"* ]]; }
 
 REGISTRY="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${AR_REPO}"
-SOURCE_MODE="${SKYCHECK_SOURCE:-live}"
+# The demo day runs in replay mode (AGENTS.md section 6). Use SKYCHECK_SOURCE=live to override.
+SOURCE_MODE="${SKYCHECK_SOURCE:-replay}"
 say "== SkyCheck deploy: project=$GCP_PROJECT region=$GCP_REGION steps=$ONLY dry_run=$DRY_RUN judging=$JUDGING sql=$WITH_SQL"
 
 # ---------------------------------------------------------------- image
@@ -90,6 +91,9 @@ if want services || want job; then
 fi
 
 COMMON_ENV="GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCS_BUCKET=${BUCKET},SKYCHECK_SOURCE=${SOURCE_MODE},LLM_PROVIDER=gemini,DATA_DIR=/app/data,SKYCHECK_STORE=gcs"
+# Optional replay pinning (api/runtime.py reads these); default = the newest recorded day.
+[[ -n "${SKYCHECK_REPLAY_DATE:-}" ]] && COMMON_ENV+=",SKYCHECK_REPLAY_DATE=${SKYCHECK_REPLAY_DATE}"
+[[ -n "${SKYCHECK_REPLAY_START:-}" ]] && COMMON_ENV+=",SKYCHECK_REPLAY_START=${SKYCHECK_REPLAY_START}"
 SQL_ARGS=()
 if [[ "$WITH_SQL" == "1" ]]; then
   COMMON_ENV+=",CLOUDSQL_INSTANCE=${GCP_PROJECT}:${GCP_REGION}:${SQL_INSTANCE}"

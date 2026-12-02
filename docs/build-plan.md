@@ -115,7 +115,7 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
   - plain approve on red gives 4xx;
   - an override confirmed by a non-supervisor gives 4xx;
   - a stale `shown_snapshot_sha256` gives 409.
-- [ ] Infra: the API deploy uses `--set-secrets` (only the Gemini key and the DB URL), and a dry-run test checks that there is no `OPENSKY_` on the API. The bootstrap keeps the SQL user and the `database-url` secret in sync.
+- [x] Infra: the API deploy uses `--set-secrets` (only the Gemini key and the DB URL), and a dry-run test checks that there is no `OPENSKY_` on the API. The bootstrap keeps the SQL user and the `database-url` secret in sync.
 
 ## M5: Weather prediction model (spec step 5)
 

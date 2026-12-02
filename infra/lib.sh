@@ -27,6 +27,7 @@ SECRETS=(
   "gemini-api-key:GEMINI_API_KEY"
   "opensky-client-id:OPENSKY_CLIENT_ID"
   "opensky-client-secret:OPENSKY_CLIENT_SECRET"
+  "adsblol-api-key:ADSBLOL_API_KEY"
   "database-url:DATABASE_URL"
 )
 
