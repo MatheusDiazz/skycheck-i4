@@ -74,17 +74,17 @@ Closed 2026-11-26. Two safety reviews were done (BLOCK, then PASS WITH NOTES). T
 - [x] `core/freshness.py`: a METAR older than 90 min or a missing station gives `NO_DATA` → red. Wired into the cycle (ADR 0005).
 - [x] `core/thresholds.py`: every cut-off has a `source`. The VFR/MVFR ones are marked `CONFIRM`.
 - [x] `core/rules.py` follows the color table in the README exactly. `combine()` takes the max severity. Every hit has a human message, e.g. *"visibility 2 mi, minimum 3 mi"*.
-- [ ] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) and G-AIRMET polygons near the segment, measured by `core/geo.py` (haversine or shapely).
-- [ ] Clicking a segment opens **Segment detail**: the rules that fired, the raw reports (`GET /api/raw/{ref}`) and the station list, with a *borrowed station* flag for SunTrax.
-- [ ] Freshness tests: a METAR with missing or `M` visibility or sky fields is NO_DATA; **one** stale station of several on a segment is NO_DATA. Before M5, `p_below_limits` is `None`, so the best a segment can get is yellow `NO_PREDICTION`. The UI labels this "no forecast model yet".
-- [ ] Tests: a table-driven test for every row of the color table and the boundary values (exactly 3 mi, exactly 1,000 ft, and so on). A Hypothesis test that adding any AI hit never lowers severity. Unplugging each feed turns every affected segment red.
+- [x] "Thunderstorm within 20 mi" uses METAR present weather plus CWA (`hazard=ts`) and G-AIRMET polygons near the segment, measured by `core/geo.py` (haversine or shapely). *`core/hazards.py`, ADR 0007. G-AIRMET has no TS hazard, so only its feed freshness counts.*
+- [ ] Clicking a segment opens **Segment detail**: the rules that fired, the raw reports (`GET /api/raw/{ref}`) and the station list, with a *borrowed station* flag for SunTrax. *API done (`GET /api/raw/{ref}`, `CycleResult.raw_records`); the FE panel is still open. Render raw text as plain text only.*
+- [ ] Freshness tests: a METAR with missing or `M` visibility or sky fields is NO_DATA; **one** stale station of several on a segment is NO_DATA. Before M5, `p_below_limits` is `None`, so the best a segment can get is yellow `NO_PREDICTION`. The UI labels this "no forecast model yet". *Backend tests are done (`test_cycle.py`); the UI label is still open.*
+- [x] Tests: a table-driven test for every row of the color table and the boundary values (exactly 3 mi, exactly 1,000 ft, and so on). A Hypothesis test that adding any AI hit never lowers severity. Unplugging each feed turns every affected segment red.
 
-- [ ] From the M0 review (rule 2):
+- [x] From the M0 review (rule 2):
   - The `SegmentStatus` validator also requires a `NO_DATA` hit and `weather_color=red` when `missing_stations` is set, `missing_stations ⊆ stations`, and a `NO_PREDICTION` hit when `p_below_limits` is None.
   - The cycle treats an upstream METAR answer that contains only non-assigned stations as missing.
   - A test keeps `aviationweather.STATIONS` equal to the stations in `data/corridor/stations.json`.
   - The docstrings say that ingest `missing_stations` means absent or disabled, while freshness (90 min, `M` fields) is decided in `core/freshness.py`.
-- [ ] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
+- [x] `Threshold.source` becomes a `Literal` of the allowed labels. There is one canonical JSON (`skycheck.hashing`, and the LLM cache uses the same one).
 
 - [x] From the M1 review: `/api/corridor` re-ages the stored result (`core/freshness.serve_statuses`, ADR 0005). When `wall_now - written_at` passes `FEED_FETCH_MAX_AGE`, every segment is served as red `NO_DATA` (a dead worker must never freeze colors on screen). The 90-min METAR rule uses replay time at the cycle (ADR 0002).
 
