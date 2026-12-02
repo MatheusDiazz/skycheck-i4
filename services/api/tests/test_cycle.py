@@ -691,3 +691,14 @@ def test_non_object_cwa_entry_fails_the_feed_end_to_end(bad: Any) -> None:
     st = _cwa_status([bad, _FAR])
     assert st.color == "red"
     assert any(h.rule_id == "NO_DATA" and "cwa feed failed" in h.message for h in st.hits)
+
+
+def test_raw_evidence_failure_does_not_suppress_the_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    import skycheck.cycle as cycle_mod
+
+    def boom(*_: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cycle_mod, "raw_evidence", boom)
+    res = cycle(FakeSource())
+    assert res.raw_records == [] and len(res.statuses) == len(res.segments)

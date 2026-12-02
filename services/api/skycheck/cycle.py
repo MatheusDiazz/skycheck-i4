@@ -129,6 +129,15 @@ def raw_evidence(stations: list[StationObs], cwa: FeedResult) -> list[RawEvidenc
     return list(out.values())
 
 
+def _safe_raw_evidence(stations: list[StationObs], cwa: FeedResult) -> list[RawEvidence]:
+    """Evidence is for display only: a failure here must not suppress the cycle's colors."""
+    try:
+        return raw_evidence(stations, cwa)
+    except Exception:
+        LOG.exception("building raw evidence failed; serving the cycle without it")
+        return []
+
+
 def assigned_stations(segments: list[SegmentInfo]) -> list[str]:
     seen: dict[str, None] = {}
     for seg in segments:
@@ -365,7 +374,7 @@ def run_cycle(
         stations=stations,
         segments=segments,
         statuses=statuses,
-        raw_records=raw_evidence(stations, results["cwa"]),
+        raw_records=_safe_raw_evidence(stations, results["cwa"]),
     )
 
 
