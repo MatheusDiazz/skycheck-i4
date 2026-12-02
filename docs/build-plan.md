@@ -1,44 +1,10 @@
 # SkyCheck I-4 build plan (hackathon prototype)
 
-**Assumptions:** 4 people (lanes **FE** front end, **DATA**, **MODELS**, **LLM** = LLM & safety), each driving AI agents. Gemini API. Google Cloud hosting.
+**Demo priority.** Start with the weather go/no-go flow in local replay (M0–M4). Use it as the fallback demo while finishing traffic and the other flows. The hosted demo uses Google Cloud and all LLM calls use Gemini.
 
-**Strategy from the spec:** build the **weather half end to end first** (M0–M4). A working go/no-go is already a complete demo. Traffic comes after that. **The order matters; there is no schedule.** Never start milestone N+1 on `main` while milestone N's demo path is broken.
+Use the current branch and checkout for the work. Read `AGENTS.md`, choose the acceptance criteria that unblock the demo, and tick each one in the commit that verifies it.
 
-Agents: before you start a milestone, read `AGENTS.md`. Tick the boxes (`- [x]`) in this file in the same PR that meets them.
-
----
-
-## Lane plan by milestone
-
-There is no schedule. Work moves milestone by milestone. A milestone is done when every lane's slice is merged and its acceptance criteria below are ticked on `main`.
-
-| Milestone | DATA + infra | FE | MODELS | LLM |
-|---|---|---|---|---|
-| **M0** Foundations | contracts/clock/source; corridor GeoJSON; **live recorder**; GCP bootstrap + deploy scripts | web scaffold | IEM METAR history; pick the **demo day** | `gemini.py` + MockProvider |
-| **M1** Skeleton | `GET /api/corridor`, 5-min cycle | map, banner, feed ages | – | – |
-| **M2** Weather colors | METAR/TAF ingest, `freshness.py` (NO_DATA), M0/M1 review items | segment colors, Segment detail panel | `rules.py`, `thresholds.py`, TS-within-20 in `geo.py`, Hypothesis tests | *ahead:* M4 `facts.py` + `checker.py` on the mock |
-| **M3** Flight queue | `sim/schedule.py`, `timing.py`, status at ETAs | flight queue with SIM tags | *ahead:* M5 features + persistence baseline | *ahead:* briefing prompt + 30 cases |
-| **M4** Briefing + decisions | decision store + snapshot hash, 409, supervisor roster, hold/weather alerts, **Cloud Run deploy** | briefing panel, Approve/Hold/override, decision log | *ahead:* M5 | `briefing.py`, checker fallback, evals pass |
-| **Gate** | **After M4: weather go/no-go works end to end on GCP in replay mode. This is the fallback demo.** | | | |
-| **M5** Weather model | wire `p_below_limits` into the cycle | time slider, % chance | XGBoost model, eval JSON, artifact to GCS, `weather_model.py` | *ahead:* M8 PIREP reader + 50 labeled |
-| **M6** Traffic | `opensky.py`, airspace/T-route layers, traffic ADR | layer toggles, traffic + SIM icons | trajectory data prep from recordings | *ahead:* M8 injection set + guard |
-| **M7** Conflicts | `conflict.py` straight-line + CPA | predicted paths, alerts + Seen | `trajectory_model.py`, traffic eval | finish M8 |
-| **M8** PIREP + injection | – | PIREP flags in the UI | – | owns M8 |
-| **M9** Replay, Accuracy, Export, Alternatives, Q&A | `alternatives.py`, feed/station disable switches, replay from GCS | Replay badge, Accuracy tab, PDF export, alternatives UI | Accuracy JSON | `qa.py` |
-| **M10** Hardening | offline fallback, deploy hardening | polish | final numbers | safety audit, rehearsal ×3 |
-
-**Order rules:**
-- `main` moves one milestone at a time. Nothing from M(N+1) merges while M(N)'s demo path is broken.
-- Each milestone has a milestone branch (`m<N>/<slug>`, e.g. `m2/weather-colors`) cut from `main`. Lane PRs go into it, and one squash-merged PR takes it into `main` (AGENTS.md §8).
-- A lane may work *ahead* (marked above) on its own branch and PR it into that milestone's branch when that milestone comes up.
-- A lane that finishes its slice helps the current bottleneck (tests, pairing on `core/`). It does not start features outside the spec.
-- One owner each for `contracts.py` and `cycle.py` (DATA lane). Other lanes ask for contract changes; they go in a `contract:` PR.
-
----
-
-## M0: Foundations (all lanes)
-
-The goal is to let four lanes work in parallel without stepping on each other.
+## M0: Foundations
 
 - [x] Monorepo layout as in `AGENTS.md` §3. `services/api` uses `uv` and `apps/web` uses `pnpm`.
 - [x] `contracts.py` with the types in `AGENTS.md` §4. `GET /openapi.json` serves them. `pnpm gen:api` generates `apps/web/src/api/types.ts`.

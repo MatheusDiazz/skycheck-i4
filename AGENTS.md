@@ -1,6 +1,6 @@
 # AGENTS.md: instructions for AI coding agents on SkyCheck I-4
 
-You are building the **first prototype of SkyCheck I-4** for a **hackathon (4 people, each driving AI agents; work is planned by milestone, not by day)**. SkyCheck is a go/no-go weather briefer and corridor conflict monitor for an air-taxi dispatcher on Florida's I-4 corridor. Read this whole file before you change anything.
+You are building the **first prototype of SkyCheck I-4** for a **hackathon**. SkyCheck is a go/no-go weather briefer and corridor conflict monitor for an air-taxi dispatcher on Florida's I-4 corridor. Read this whole file before you change anything.
 
 **Sources of truth, in order:**
 1. This file: the rules and contracts.
@@ -78,25 +78,25 @@ pnpm gen:api                       # regenerate src/api/types.ts from the API's 
 # evals (from repo root)
 uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
 
-# weather model (models lane, from repo root)
+# weather model (from repo root)
 uv run --project services/api python -m models.weather.train      # -> models/artifacts/weather-v1*
 uv run --project services/api python -m models.weather.evaluate   # -> evals/results/weather.json
 
-# trajectory model #3 (models lane, from repo root)
+# trajectory model #3 (from repo root)
 uv run --project services/api python -m models.trajectory.train      # -> models/artifacts/trajectory-v1*
 uv run --project services/api python -m models.trajectory.evaluate   # -> evals/results/traffic_model.json
 
-# demo-day replay pack (data lane, from repo root; see ADR 0003)
+# demo-day replay pack (from repo root; see ADR 0003)
 uv run --project services/api python scripts/build_demo_day.py build --tracks <tracks.json.gz>
 SKYCHECK_REPLAY_DATE=2026-06-18 ...   # replays data/fixtures/demo-day/recordings
 # switch the replay day from the UI picker or: curl -X POST :8000/api/replay -H 'content-type: application/json' -d '{"date":"2026-06-18","speed":1}'
 # (stored in the cycle store, applied at the worker's next cycle; set WORKER_URL=http://localhost:8001 to apply it at once; ADR 0010)
 
-# staged close-call traffic eval (models lane, from services/api; ADR 0009)
+# staged close-call traffic eval (from services/api; ADR 0009)
 uv run python -m evals.run traffic             # -> evals/results/traffic.json (demo day only)
 SKYCHECK_LOCAL_RECORDINGS=<repo>/data/recordings uv run python -m evals.run traffic   # + local recorder days
 
-# history + demo day (models lane)
+# history + demo day
 uv run python ../../scripts/fetch_history.py               # from services/api: IEM METARs + PIREPs → data/raw/iem/
 uv run --project services/api python -m models.demo_day.screen [--fixture YYYY-MM-DD]   # from repo root
 ```
@@ -105,17 +105,7 @@ If a command here does not exist yet, creating it is part of your task. Update t
 
 **Pinned on purpose:** TypeScript stays on ~5.9, because `openapi-typescript` crashes on TS 7. `maplibre-gl` 6 has no default export, so use named imports.
 
-## 3. Repository layout and lane ownership
-
-The work is split into **four lanes** that match the team roles. Each lane owns some directories. Work outside your lane only through a contract change (section 4) or a small, clearly described PR.
-
-| Lane | Owns | Subagent |
-|---|---|---|
-| **frontend** | `apps/web/**` | `frontend-builder` |
-| **data** | `services/api/skycheck/ingest/**`, `sim/**`, `store/**`, `data/**`, `scripts/**`, `infra/**` | `data-engineer`, `gcp-infra` |
-| **models** | `models/**`, `services/api/skycheck/ml/**`, `evals/weather*`, `evals/traffic*`, Accuracy tab data | `ml-engineer` |
-| **llm-safety** | `services/api/skycheck/llm/**`, `evals/pirep*`, `evals/injection*`, `evals/briefing*` | `llm-safety-engineer` |
-| *shared* | `services/api/skycheck/core/**`, `contracts.py`, `api/**`, `AGENTS.md`, `docs/**` | any lane; review by `safety-reviewer` required |
+## 3. Repository layout
 
 ```
 services/api/skycheck/
@@ -134,7 +124,7 @@ services/api/skycheck/
 
 ## 4. Shared contracts
 
-Contracts live in `services/api/skycheck/contracts.py`. The front end consumes **generated** types (`pnpm gen:api` uses openapi-typescript). Never hand-write duplicate types in TS. To change a contract: edit `contracts.py`, regenerate the TS types, fix both sides in the **same PR**, and give the PR a `contract:` prefix.
+Contracts live in `services/api/skycheck/contracts.py`. The front end consumes **generated** types (`pnpm gen:api` uses openapi-typescript). Never hand-write duplicate types in TS. To change a contract: edit `contracts.py`, regenerate the TS types, fix both sides in the **same commit**, and give the commit a `contract:` prefix.
 
 Starting point (M0 makes it real; refine it, but keep these names):
 
@@ -226,7 +216,7 @@ class Decision(BaseModel):
     snapshot: dict; snapshot_sha256: str
 ```
 
-**Corridor geometry** (lane `data`, file `data/corridor/`). These are the default waypoints. Refine them from the FDOT plan maps (pp. 9–10, 29–32) and record changes in an ADR.
+**Corridor geometry** (`data/corridor/`). These are the default waypoints. Refine them from the FDOT plan maps (pp. 9–10, 29–32) and record changes in an ADR.
 
 | Waypoint | Ident | Station(s) |
 |---|---|---|
@@ -275,26 +265,21 @@ Verified details are in `docs/data-sources.md#gemini-api`.
 
 - [ ] Tests are written first or alongside the code: unit tests for `core/`, contract tests for the API, Vitest for UI logic, and one Playwright test per user-visible flow in the milestone.
 - [ ] `uv run pytest -m "not network"`, ruff, mypy, `pnpm test`, `pnpm lint` and `pnpm typecheck` all pass.
-- [ ] No safety rule broken. If you touched `core/`, `llm/`, `contracts.py` or decisions, the **`safety-reviewer`** must review your diff, and you fix what it finds. A lane subagent cannot start other subagents, so it reports "safety review needed" and the orchestrating session runs the review.
+- [ ] No safety rule broken. If you touched `core/`, `llm/`, `contracts.py` or decisions, the **`safety-reviewer`** must review your diff, and you fix what it finds.
 - [ ] The acceptance criteria for the milestone in `docs/build-plan.md` are met and ticked there.
 - [ ] Docs are updated: this file's commands, `docs/data-sources.md`, and an ADR for any decision.
 - [ ] A commit has been made at the checkpoint (section 8).
 
 ## 8. Git workflow
 
-- `main` must always run, because it is the demo. Each milestone has one **milestone branch** `m<N>/<slug>` (e.g. `m2/weather-colors`), cut from `main` and pushed to `origin` when the milestone starts. Do the work on lane branches named `<lane>/<milestone>-<slug>`, e.g. `data/m2-metar-ingest`, cut from the **milestone branch** (`git checkout -b data/m2-metar-ingest origin/m2/weather-colors`). Use one **git worktree** per lane or agent, so that parallel agents never share a working tree.
-- **Commit at every checkpoint:** a test passing, a sub-feature working, or before a risky refactor. Keep commits small. Use Conventional Commits: `feat(core): add NO_DATA freshness rule`. Prefixes: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `contract`, `infra`, `eval`.
-- **Lane PRs go into the milestone branch, never into `main`.** Push the lane branch under the same name (`git push -u origin data/m2-metar-ingest`) and run `gh pr create --base m2/weather-colors`. Merge it with a merge commit so each lane's history stays visible. Pull the milestone branch into your lane branch before you open the PR if it has moved.
-- **One PR per milestone goes into `main`:** milestone branch → `main`, opened when every lane slice is merged, all checks pass and `safety-reviewer` has passed `git diff main...m<N>/<slug>`. It lists the criteria met and the evidence. Squash-merge. Only the repo owner merges to `main`. CI (Cloud Build or GitHub Actions) runs the offline tests on every PR.
-- **Working ahead** (build plan, marked *ahead*): branch from the current milestone branch and keep the branch until that later milestone's branch exists. Then rebase or merge it onto that branch and PR into it.
+- Work directly on the current branch in the existing checkout. Commit verified checkpoints there using Conventional Commits, such as `fix(api): handle missing METAR`.
+- Keep the current branch runnable for the demo. Use local replay to verify each change before moving on.
 - Never commit `.env`, keys, service-account JSON or large raw data. Raw data goes to GCS, and `scripts/fetch_history.py` downloads it.
-- Never force-push `main`. Never rewrite another lane's history.
 
 ## 9. How agents should work here
 
-- **Start each task** by reading the milestone in `docs/build-plan.md`. State which acceptance criteria you are targeting, then plan.
-- **Use the lane subagents** in `.claude/agents/` (Claude Code) for focused work in their area. Use **`safety-reviewer`** before merging anything that touches the safety path. Use read-only exploration subagents for wide searches, so your own context stays small.
-- **Parallelize across lanes, not within a file.** Two agents must not edit the same file at the same time. Contracts first, then fan out.
+- Start with the relevant acceptance criteria in `docs/build-plan.md`. Work across the web app, API, models and data as needed to finish the demo flow.
+- Prioritize a local replay smoke test of the map, a SIM flight, its briefing and the hold flow. Fix blockers on that path first. Use the weather-only sequence in the demo script if traffic is unavailable.
 - **Ask a human** when the spec is unclear, when a public data source's terms or access are unclear, or before anything that costs money or is public (a GCP resource, a deploy, a GitHub visibility change). Do not invent FAA rules. Mark uncertain thresholds `CONFIRM`.
 - **Do not** add features outside the spec. Do not add auth beyond the simple name + role picker the demo needs. Do not swap the stack. Do not make any LLM other than Gemini.
 - When you finish, report what you did, what you verified (with command output) and what is left.
