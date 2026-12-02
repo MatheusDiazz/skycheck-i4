@@ -7,7 +7,8 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   server: {
-    proxy: { "/api": "http://localhost:8000" },
+    // SKYCHECK_API_PROXY lets a second checkout talk to its own API (e.g. http://localhost:8010).
+    proxy: { "/api": process.env.SKYCHECK_API_PROXY ?? "http://localhost:8000" },
   },
   test: {
     environment: "jsdom",

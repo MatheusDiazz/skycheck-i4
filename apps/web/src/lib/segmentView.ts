@@ -5,8 +5,23 @@ import { formatAge } from "./feedAge";
 export const COLOR_HEX: Record<Color, string> = { green: "#009e73", yellow: "#f0b400", red: "#d55e00" };
 export const COLOR_LABEL: Record<Color, string> = { green: "GO", yellow: "CAUTION", red: "NO-GO" };
 export const COLOR_ICON: Record<Color, string> = { green: "●", yellow: "◆", red: "▲" };
-/** Line dash arrays: solid / dashed / dotted. */
-export const COLOR_DASH: Record<Color, number[]> = { green: [1], yellow: [3, 2], red: [1, 1.5] };
+/** Status text on light surfaces (AA on white): map labels and the legend use these. */
+export const COLOR_TEXT_HEX: Record<Color, string> = { green: "#00613f", yellow: "#7a5200", red: "#a8300a" };
+
+/**
+ * Corridor line style, shared by the map layers and the legend swatches so they never drift.
+ * Each segment draws: a thin white casing, a faint solid "track" in the status color (so a
+ * dashed or dotted line still reads as one continuous corridor), then the status pattern.
+ * Dash lengths are in line widths (MapLibre units): green solid, yellow dashed, red dotted
+ * (zero-length dashes with round caps draw as dots).
+ */
+export const LINE_WIDTH: Record<Color, number> = { green: 4, yellow: 4, red: 4.5 };
+export const COLOR_DASH: Record<Color, number[] | null> = { green: null, yellow: [2.2, 1.4], red: [0, 2] };
+export const LINE_CAP: Record<Color, "butt" | "round"> = { green: "round", yellow: "butt", red: "round" };
+export const CASING_WIDTH = 8;
+export const TRACK_OPACITY = 0.3;
+/** Selection rim: 1.5 px of blue each side of the casing. */
+export const SELECT_RIM_WIDTH = CASING_WIDTH + 3;
 
 export interface SegmentView {
   id: string;

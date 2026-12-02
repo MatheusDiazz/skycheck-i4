@@ -4,6 +4,8 @@ import { vi } from "vitest";
 
 vi.mock("maplibre-gl", () => {
   class Map {
+    keyboard = { disableRotation() {} };
+    touchZoomRotate = { disableRotation() {} };
     addControl() {}
     on() {}
     remove() {}

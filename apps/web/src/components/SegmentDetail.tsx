@@ -6,8 +6,10 @@ import { PirepItems } from "./PirepList";
 import { pirepsForSegment } from "../lib/pirepView";
 import { formatLocalTime } from "../lib/feedAge";
 import { predictionText } from "../lib/horizon";
+import type { Color } from "../api";
 import {
   COLOR_ICON,
+  COLOR_LABEL,
   borrowedLabel,
   HIT_CATEGORY_LABEL,
   formatValue,
@@ -33,7 +35,21 @@ function RawViewer({ refId }: { refId: string }) {
   );
 }
 
-export function HitList({ status, facts }: { status: SegmentStatus | null; facts: Fact[] }) {
+/** Small status chip for the weather / traffic parts of a segment's color. */
+function PartChip({ color }: { color: Color }) {
+  return (
+    <span className={`color-chip chip-sm color-${color}`}>
+      <span aria-hidden="true">{COLOR_ICON[color]} </span>
+      {COLOR_LABEL[color]}
+    </span>
+  );
+}
+
+/**
+ * A segment's reasons. `aligned` lays observed / threshold / source out as labeled columns
+ * (segment detail); without it, the compact one-line form used in the flight panel.
+ */
+export function HitList({ status, facts, aligned = false }: { status: SegmentStatus | null; facts: Fact[]; aligned?: boolean }) {
   if ((status?.hits ?? []).length === 0) return <p className="muted">None.</p>;
   return (
     <ul className="hit-list" data-testid="hits">
@@ -49,6 +65,24 @@ export function HitList({ status, facts }: { status: SegmentStatus | null; facts
               <span className={`hit-cat hit-cat-${cat}`}>{HIT_CATEGORY_LABEL[cat]}</span>
             </div>
             <div className="hit-message">{h.message}</div>
+            {aligned ? (
+              <dl className="hit-grid">
+                <div>
+                  <dt>Observed</dt>
+                  <dd>{formatValue(h.observed)}</dd>
+                </div>
+                <div>
+                  <dt>Threshold</dt>
+                  <dd>{formatValue(h.threshold)}</dd>
+                </div>
+                <div className="hit-grid-source">
+                  <dt>Threshold source</dt>
+                  <dd>
+                    <ThresholdSource source={h.threshold_source} />
+                  </dd>
+                </div>
+              </dl>
+            ) : (
             <div className="hit-values">
               <span>
                 observed <strong>{formatValue(h.observed)}</strong>
@@ -60,6 +94,7 @@ export function HitList({ status, facts }: { status: SegmentStatus | null; facts
               · <span>source </span>
               <ThresholdSource source={h.threshold_source} />
             </div>
+            )}
             {refs.length > 0 && (
               <div className="hit-raw">
                 {refs.map((r) => (
@@ -117,15 +152,34 @@ export function SegmentDetail({
           ×
         </button>
       </header>
-      <p className="seg-sub">
-        {atLabel && <span data-testid="segment-at">at {atLabel}</span>}
-        {v.status && (
-          <span>
-            {atLabel ? " · " : ""}valid {formatLocalTime(v.status.valid_at)} · weather {v.status.weather_color} · traffic{" "}
-            {v.status.traffic_color}
-          </span>
+      <dl className="seg-meta">
+        {atLabel && (
+          <div>
+            <dt>Shown for</dt>
+            <dd data-testid="segment-at">{atLabel}</dd>
+          </div>
         )}
-      </p>
+        {v.status && (
+          <>
+            <div>
+              <dt>Valid</dt>
+              <dd>{formatLocalTime(v.status.valid_at)}</dd>
+            </div>
+            <div>
+              <dt>Weather</dt>
+              <dd>
+                <PartChip color={v.status.weather_color} />
+              </dd>
+            </div>
+            <div>
+              <dt>Traffic</dt>
+              <dd>
+                <PartChip color={v.status.traffic_color} />
+              </dd>
+            </div>
+          </>
+        )}
+      </dl>
       {v.noData && <p className="callout callout-red">No data: no status for this segment, treated as red.</p>}
 
       {borrowed && (
@@ -136,7 +190,7 @@ export function SegmentDetail({
 
       <section className="seg-block">
         <h3>Why {v.label}</h3>
-        <HitList status={v.status} facts={facts} />
+        <HitList status={v.status} facts={facts} aligned />
         {v.status && (
           <p className="seg-forecast" data-testid={noForecast(v.status) ? "no-forecast" : "prediction"}>
             {predictionText(v.status, facts)}
@@ -156,23 +210,24 @@ export function SegmentDetail({
               <li key={id} data-missing={isMissing} className={isMissing ? "station station-missing" : "station"}>
                 <strong className="station-id">{id}</strong>{" "}
                 {isMissing ? (
-                  <span className="err">▲ missing</span>
+                  <span className="err station-gap">▲ missing</span>
                 ) : (
-                  <span className="station-obs">
-                    <span className="obs-time">
-                      {obs?.observed_at && <>{formatLocalTime(obs.observed_at)}, </>}
-                      {age}
-                    </span>{" "}
-                    · <span className="obs-m">vis {obs?.visibility_mi ?? "n/a"} mi</span> ·{" "}
+                  <>
                     <span className="obs-m">
-                      ceiling{" "}
+                      <span className="obs-k">vis</span> {obs?.visibility_mi ?? "n/a"} mi
+                    </span>{" "}
+                    <span className="obs-m">
+                      <span className="obs-k">ceiling</span>{" "}
                       {obs?.ceiling_ft == null ? (obs?.sky_reported ? "none" : "n/a") : `${obs.ceiling_ft} ft`}
                     </span>{" "}
-                    ·{" "}
                     <span className="obs-m">
-                      wx {obs?.present_weather?.length ? obs.present_weather.join(" ") : "none"}
+                      <span className="obs-k">wx</span> {obs?.present_weather?.length ? obs.present_weather.join(" ") : "none"}
+                    </span>{" "}
+                    <span className="obs-time">
+                      {obs?.observed_at && <>{formatLocalTime(obs.observed_at)} · </>}
+                      {age}
                     </span>
-                  </span>
+                  </>
                 )}
               </li>
             );

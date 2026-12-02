@@ -5,6 +5,7 @@ import {
   NavigationControl,
   type FilterSpecification,
   type GeoJSONSource,
+  type IControl,
   type StyleSpecification,
 } from "maplibre-gl";
 import { useLayer } from "../hooks/useLayer";
@@ -12,7 +13,20 @@ import { allCoords, offRouteStations, segmentIds, splitCorridor, ROUTES } from "
 import { useCycle } from "../hooks/useCycle";
 import { useFlights } from "../hooks/useFlights";
 import { flightSegmentIds } from "../lib/flightView";
-import { COLOR_DASH, COLOR_HEX, COLOR_LABEL, colorFeatures } from "../lib/segmentView";
+import {
+  CASING_WIDTH,
+  COLOR_DASH,
+  COLOR_HEX,
+  COLOR_ICON,
+  COLOR_LABEL,
+  COLOR_TEXT_HEX,
+  LINE_CAP,
+  LINE_WIDTH,
+  SELECT_RIM_WIDTH,
+  TRACK_OPACITY,
+  colorFeatures,
+} from "../lib/segmentView";
+import { fitPadding } from "../lib/mapView";
 import { useUi } from "../store/ui";
 import { SegmentList } from "./SegmentList";
 import { TimeSlider } from "./TimeSlider";
@@ -37,6 +51,8 @@ export const isOffline = (): boolean =>
 /** [lng, lat]: central Florida, about 28.2 N, 81.6 W. */
 export const MAP_CENTER: [number, number] = [-81.6, 28.2];
 export const MAP_ZOOM = 8;
+/** A press that moves less than this many pixels is a click; more is a drag (pan). */
+export const CLICK_TOLERANCE_PX = 5;
 
 const INK = "#0d1a2c"; // route nodes and labels
 const SELECT = "#2b63d9"; // segment selection only; never a status color
@@ -50,6 +66,7 @@ const byIcao = (icaos: string[]): FilterSpecification => ["in", ["get", "icao"],
 const CORRIDOR_LAYERS = [
   "segments-selected",
   "segments-casing",
+  "segments-track",
   "segments-line-green",
   "segments-line-yellow",
   "segments-line-red",
@@ -62,7 +79,6 @@ const CORRIDOR_LAYERS = [
   "segments-label-selected",
 ];
 const COLORS: Color[] = ["green", "yellow", "red"];
-const WIDTH: Record<Color, number> = { green: 4, yellow: 5, red: 7 };
 const FONT = ["Noto Sans Regular"];
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -98,6 +114,71 @@ function planeImage(fill: string): ImageData {
   return g.getImageData(0, 0, 40, 40);
 }
 
+const PATTERN: Record<Color, string> = { green: "solid", yellow: "dashed", red: "dotted" };
+
+/** Legend sample drawn from the same constants as the map layers (track + status pattern). */
+function StatusSwatch({ color }: { color: Color }) {
+  const w = LINE_WIDTH[color];
+  const dash = COLOR_DASH[color];
+  return (
+    <svg width="40" height="14" aria-hidden="true" className="status-swatch">
+      <line x1="5" y1="7" x2="35" y2="7" stroke={COLOR_HEX[color]} strokeOpacity={TRACK_OPACITY} strokeWidth={w} strokeLinecap="round" />
+      <line
+        x1="5"
+        y1="7"
+        x2="35"
+        y2="7"
+        stroke={COLOR_HEX[color]}
+        strokeWidth={w}
+        strokeLinecap={LINE_CAP[color]}
+        strokeDasharray={dash ? dash.map((d) => d * w).join(" ") : undefined}
+      />
+    </svg>
+  );
+}
+
+/** Pixels of the map hidden by the open left rail and segment detail (0 when they sit outside it). */
+function panelCover(mapEl: HTMLElement): { left: number; right: number } {
+  const stage = mapEl.parentElement;
+  const m = mapEl.getBoundingClientRect();
+  const covered = (sel: string, side: "left" | "right"): number => {
+    const el = stage?.querySelector<HTMLElement>(sel);
+    if (!el || getComputedStyle(el).position !== "absolute") return 0;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.bottom <= m.top || r.top >= m.bottom) return 0;
+    return Math.max(0, side === "left" ? r.right - m.left : m.right - r.left);
+  };
+  return { left: covered('[data-testid="map-rail"]', "left"), right: covered('[data-testid="segment-detail"]', "right") };
+}
+
+/** "Reset map view" button, in its own group under the zoom buttons. */
+class ResetViewControl implements IControl {
+  private el: HTMLDivElement | null = null;
+  constructor(private readonly onReset: () => void) {}
+  onAdd(): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "map-reset-btn";
+    b.title = "Reset map view: whole corridor, north up";
+    b.setAttribute("aria-label", "Reset map view");
+    b.dataset.testid = "reset-view";
+    // A "fit to frame" glyph: four corners around a dot.
+    b.innerHTML =
+      '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M2.5 6.5v-4h4M11.5 2.5h4v4M15.5 11.5v4h-4M6.5 15.5h-4v-4"/><circle cx="9" cy="9" r="1.6" fill="currentColor" stroke="none"/></svg>';
+    b.addEventListener("click", this.onReset);
+    el.appendChild(b);
+    this.el = el;
+    return el;
+  }
+  onRemove(): void {
+    this.el?.remove();
+    this.el = null;
+  }
+}
+
 export function CorridorMap() {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
@@ -110,6 +191,7 @@ export function CorridorMap() {
   const troutes = useLayer("troutes", layers.troutes);
   const { segments, airports, routeNodes, stationPoints } = useMemo(() => splitCorridor(corridor.data), [corridor.data]);
   const fitted = useRef(false);
+  const corridorBounds = useRef<LngLatBounds | null>(null);
   const ids = segmentIds(corridor.data);
   const cycleNow = useCycle();
   const horizon = useUi((s) => s.horizonMin);
@@ -140,11 +222,34 @@ export function CorridorMap() {
       center: MAP_CENTER,
       zoom: MAP_ZOOM,
       attributionControl: { compact: false },
+      // North-up and flat: no rotation or pitch from mouse, keyboard or touch. Zoom and pan stay.
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      rollEnabled: false,
+      maxPitch: 0,
+      clickTolerance: CLICK_TOLERANCE_PX,
     });
+    map.keyboard.disableRotation();
+    map.touchZoomRotate.disableRotation();
     mapRef.current = map;
     // Dev/test only: lets Playwright project a segment to pixels and read the camera.
     if (import.meta.env.DEV) (window as unknown as { __skycheckMap?: Map }).__skycheckMap = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    // Whole corridor, north up, clear of open panels. Selection, layers and time are untouched.
+    const resetView = () => {
+      const b = corridorBounds.current;
+      if (!b) return;
+      const el = map.getContainer();
+      const padding = fitPadding({ width: el.clientWidth, height: el.clientHeight }, panelCover(el));
+      map.fitBounds(b, { padding, bearing: 0, pitch: 0, duration: 450 });
+    };
+    map.addControl(new ResetViewControl(resetView), "top-right");
+    // A press that turned into a drag never selects, even if it ends back where it started.
+    let dragged = false;
+    map.on("mousedown", () => (dragged = false));
+    map.on("touchstart", () => (dragged = false));
+    map.on("dragstart", () => (dragged = true));
     // The browser must work with no internet: if the remote style does not load in time
     // (or errors), swap in a local style. Overlays are re-installed on every style.load.
     let styleLoaded = false;
@@ -175,22 +280,36 @@ export function CorridorMap() {
         source: "segments",
         filter: NONE,
         layout: lineLayout,
-        paint: { "line-color": SELECT, "line-width": 14 },
+        paint: { "line-color": SELECT, "line-width": SELECT_RIM_WIDTH },
       });
       map.addLayer({
         id: "segments-casing",
         type: "line",
         source: "segments",
         layout: lineLayout,
-        paint: { "line-color": "#ffffff", "line-width": 10 },
+        paint: { "line-color": "#ffffff", "line-width": CASING_WIDTH, "line-opacity": 0.92 },
+      });
+      // A faint solid track in the status color, so gaps in a dashed or dotted line still read as one route.
+      map.addLayer({
+        id: "segments-track",
+        type: "line",
+        source: "segments",
+        layout: lineLayout,
+        paint: {
+          "line-color": ["match", ["get", "state"], "green", COLOR_HEX.green, "yellow", COLOR_HEX.yellow, COLOR_HEX.red],
+          "line-width": ["match", ["get", "state"], "green", LINE_WIDTH.green, "yellow", LINE_WIDTH.yellow, LINE_WIDTH.red],
+          "line-opacity": TRACK_OPACITY,
+        },
       });
       for (const c of COLORS) {
+        const dash = COLOR_DASH[c];
         map.addLayer({
           id: `segments-line-${c}`,
           type: "line",
           source: "segments",
           filter: ["==", ["get", "state"], c],
-          paint: { "line-color": COLOR_HEX[c], "line-width": WIDTH[c], "line-dasharray": COLOR_DASH[c] },
+          layout: { "line-cap": LINE_CAP[c], "line-join": "round" },
+          paint: { "line-color": COLOR_HEX[c], "line-width": LINE_WIDTH[c], ...(dash ? { "line-dasharray": dash } : {}) },
         });
       }
       // Wide invisible line: a generous click target for every segment.
@@ -202,6 +321,7 @@ export function CorridorMap() {
         paint: { "line-color": "#000000", "line-width": 28, "line-opacity": 0 },
       });
       map.on("click", "segments-hit", (e) => {
+        if (dragged) return;
         const id = e.features?.[0]?.properties?.id;
         if (id) useUi.getState().selectSegment(String(id));
       });
@@ -256,10 +376,17 @@ export function CorridorMap() {
           "text-field": ["get", "label"],
           "text-font": FONT,
           "text-size": 11,
-          "text-offset": [0, -1.3],
-          "text-padding": 6,
+          "text-offset": [0, -1.15],
+          "text-padding": 8,
+          "text-letter-spacing": 0.02,
         },
-        paint: { "text-color": "#3d4b5f", "text-halo-color": "#fff", "text-halo-width": 2 },
+        // Status-colored text (the dark, AA-contrast shade) ties each label to its line.
+        paint: {
+          "text-color": ["match", ["get", "state"], "green", COLOR_TEXT_HEX.green, "yellow", COLOR_TEXT_HEX.yellow, COLOR_TEXT_HEX.red],
+          "text-halo-color": "#fff",
+          "text-halo-width": 2,
+          "text-halo-blur": 0.5,
+        },
       });
       map.addLayer({
         id: "stations-label",
@@ -307,7 +434,8 @@ export function CorridorMap() {
           "text-field": ["get", "label"],
           "text-font": FONT,
           "text-size": 12,
-          "text-offset": [0, -1.4],
+          "text-offset": [0, -1.25],
+          "text-letter-spacing": 0.02,
         },
         paint: { "text-color": INK, "text-halo-color": "#fff", "text-halo-width": 2.5 },
       });
@@ -318,13 +446,16 @@ export function CorridorMap() {
       map.addSource("traffic_circles", { type: "geojson", data: EMPTY });
       map.addSource("traffic_paths", { type: "geojson", data: EMPTY });
       map.addSource("traffic_points", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "airspace-fill", type: "fill", source: "airspace", paint: { "fill-color": ["match", ["get", "CLASS"], "B", "#1f5fbf", "C", "#8e44ad", "D", "#2a9d8f", "E", "#999999", "#cccccc"], "fill-opacity": 0.12 } }, "segments-line-green");
-      map.addLayer({ id: "airspace-line", type: "line", source: "airspace", paint: { "line-color": ["match", ["get", "CLASS"], "B", "#1f5fbf", "C", "#8e44ad", "D", "#2a9d8f", "E", "#777777", "#aaaaaa"], "line-width": 1.5, "line-dasharray": [2, 2] } }, "segments-line-green");
-      map.addLayer({ id: "troutes-line", type: "line", source: "troutes", paint: { "line-color": "#6b4e16", "line-width": 2, "line-dasharray": [4, 2] } }, "segments-line-green");
-      map.addLayer({ id: "storm-fill", type: "fill", source: "storm_areas", paint: { "fill-color": "#d1006f", "fill-opacity": 0.25, "fill-outline-color": "#7a0040" } }, "segments-line-green");
-      map.addLayer({ id: "storm-stations", type: "circle", source: "storm_stations", paint: { "circle-radius": 9, "circle-color": "#d1006f", "circle-opacity": 0.6, "circle-stroke-color": "#7a0040", "circle-stroke-width": 2 } });
-      map.addLayer({ id: "traffic-circles", type: "fill", source: "traffic_circles", paint: { "fill-color": "#444", "fill-opacity": 0.15 } });
-      map.addLayer({ id: "traffic-paths", type: "line", source: "traffic_paths", paint: { "line-color": "#444", "line-width": 2, "line-opacity": 0.6, "line-dasharray": [1, 2] } });
+      // Context layers sit under the whole corridor (casing, track, lines, labels), so stacked fills never
+      // hide a status; storm markers sit above the lines but under the waypoints; aircraft stay on top.
+      const BELOW_CORRIDOR = "flight-highlight";
+      map.addLayer({ id: "airspace-fill", type: "fill", source: "airspace", paint: { "fill-color": ["match", ["get", "CLASS"], "B", "#1f5fbf", "C", "#8e44ad", "D", "#2a9d8f", "E", "#999999", "#cccccc"], "fill-opacity": 0.12 } }, BELOW_CORRIDOR);
+      map.addLayer({ id: "airspace-line", type: "line", source: "airspace", paint: { "line-color": ["match", ["get", "CLASS"], "B", "#1f5fbf", "C", "#8e44ad", "D", "#2a9d8f", "E", "#777777", "#aaaaaa"], "line-width": 1.5, "line-dasharray": [2, 2] } }, BELOW_CORRIDOR);
+      map.addLayer({ id: "troutes-line", type: "line", source: "troutes", paint: { "line-color": "#6b4e16", "line-width": 2, "line-dasharray": [4, 2] } }, BELOW_CORRIDOR);
+      map.addLayer({ id: "storm-fill", type: "fill", source: "storm_areas", paint: { "fill-color": "#d1006f", "fill-opacity": 0.25, "fill-outline-color": "#7a0040" } }, BELOW_CORRIDOR);
+      map.addLayer({ id: "storm-stations", type: "circle", source: "storm_stations", paint: { "circle-radius": 9, "circle-color": "#d1006f", "circle-opacity": 0.6, "circle-stroke-color": "#7a0040", "circle-stroke-width": 2 } }, "route-nodes-circle");
+      map.addLayer({ id: "traffic-circles", type: "fill", source: "traffic_circles", paint: { "fill-color": "#444", "fill-opacity": 0.15 } }, BELOW_CORRIDOR);
+      map.addLayer({ id: "traffic-paths", type: "line", source: "traffic_paths", paint: { "line-color": "#444", "line-width": 2, "line-opacity": 0.6, "line-dasharray": [1, 2] } }, BELOW_CORRIDOR);
       map.addImage("plane", planeImage("#222"), { pixelRatio: 2 });
       map.addImage("plane-sim", planeImage("#0b5cad"), { pixelRatio: 2 });
       map.addLayer({
@@ -376,15 +507,16 @@ export function CorridorMap() {
     set("route_nodes", routeNodes);
     set("stations", stationPoints);
     set("entry_exit", entryExit.data ?? EMPTY);
+    const coords = allCoords([segments, airports, entryExit.data]);
+    if (coords.length === 0) return;
+    const b = new LngLatBounds(coords[0], coords[0]);
+    coords.forEach((c) => b.extend(c));
+    corridorBounds.current = b;
     // Fit the whole corridor once. Background refreshes and style fallbacks keep the user's view.
     if (fitted.current) return;
-    const coords = allCoords([segments, airports, entryExit.data]);
-    if (coords.length > 0) {
-      const b = new LngLatBounds(coords[0], coords[0]);
-      coords.forEach((c) => b.extend(c));
-      map.fitBounds(b, { padding: 60, duration: 0 });
-      fitted.current = true;
-    }
+    const el = map.getContainer();
+    map.fitBounds(b, { padding: fitPadding({ width: el.clientWidth, height: el.clientHeight }, panelCover(el)), duration: 0 });
+    fitted.current = true;
   }, [ready, styleGen, colored, segments, airports, routeNodes, stationPoints, entryExit.data]);
 
   // Segment selection: rim, label priority and its supporting stations.
@@ -475,44 +607,62 @@ export function CorridorMap() {
         )}
         <TimeSlider cycle={cycleNow.data} />
         <LayerPanel cycle={cycleNow.data} aircraft={aircraft} />
-        <div className="legend" data-testid="legend" aria-label="Routes">
-          <h2 className="rail-title">Routes</h2>
-          <ul className="route-list">
-            {ROUTES.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-          <h2 className="rail-title">Segments</h2>
-          <SegmentList ids={ids} cycle={cycle.data} />
-          <div className="legend-note">
-            {COLORS.map((c) => COLOR_LABEL[c]).join(" / ")}: solid / dashed / dotted. No status = red NO DATA.
-          </div>
-          <ul className="legend-symbols" aria-label="Map symbols">
-            <li>
-              <svg width="26" height="12" aria-hidden="true">
-                <line x1="4" y1="6" x2="22" y2="6" stroke={SELECT} strokeWidth="10" strokeLinecap="round" />
-                <line x1="4" y1="6" x2="22" y2="6" stroke="#fff" strokeWidth="7" strokeLinecap="round" />
-                <line x1="4" y1="6" x2="22" y2="6" stroke={INK} strokeWidth="3" strokeLinecap="round" />
-              </svg>
-              Selected segment
-            </li>
-            <li>
-              <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="5" fill={INK} stroke="#fff" strokeWidth="2" /></svg>
-              Route waypoint
-            </li>
-            <li>
-              <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="4" fill="#fff" stroke={STATION} strokeWidth="2" /></svg>
-              Supporting weather station (selected segment)
-            </li>
-            <li>
-              <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="2.6" fill="#fff" stroke={ENTRY} strokeWidth="1.2" /></svg>
-              Corridor entry/exit point
-            </li>
-          </ul>
-          <div className="legend-note">STX: SunTrax, approximate location; borrows KLAL/KGIF/KBOW</div>
-          <div className="legend-note">
-            <SourcesInUse statuses={cycle.data?.statuses} />
-          </div>
+        {/* testid "legend" covers routes, segments and the key, as before. */}
+        <div className="rail-stack" data-testid="legend">
+          <section className="rail-card" aria-label="Routes and segments">
+            <h2 className="rail-title">Routes</h2>
+            <ul className="route-list">
+              {ROUTES.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+            <h2 className="rail-title">Segments</h2>
+            <SegmentList ids={ids} cycle={cycle.data} />
+          </section>
+          <section className="rail-card legend-card" aria-labelledby="legend-title">
+            <h2 className="rail-title" id="legend-title">
+              Legend
+            </h2>
+            <ul className="legend-symbols legend-lines" aria-label="Segment status lines">
+              {COLORS.map((c) => (
+                <li key={c}>
+                  <StatusSwatch color={c} />
+                  <span className="legend-status" style={{ color: COLOR_TEXT_HEX[c] }}>
+                    <span aria-hidden="true">{COLOR_ICON[c]} </span>
+                    {COLOR_LABEL[c]}
+                  </span>
+                  <span className="legend-pattern">{PATTERN[c]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="legend-note">No status = red NO DATA (dotted).</p>
+            <ul className="legend-symbols" aria-label="Map symbols">
+              <li>
+                <svg width="40" height="14" aria-hidden="true">
+                  <line x1="7" y1="7" x2="33" y2="7" stroke={SELECT} strokeWidth={SELECT_RIM_WIDTH} strokeLinecap="round" />
+                  <line x1="7" y1="7" x2="33" y2="7" stroke="#fff" strokeWidth={CASING_WIDTH} strokeLinecap="round" />
+                  <line x1="7" y1="7" x2="33" y2="7" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+                </svg>
+                Selected segment
+              </li>
+              <li>
+                <svg width="40" height="14" aria-hidden="true"><circle cx="20" cy="7" r="5" fill={INK} stroke="#fff" strokeWidth="2" /></svg>
+                Route waypoint
+              </li>
+              <li>
+                <svg width="40" height="14" aria-hidden="true"><circle cx="20" cy="7" r="4" fill="#fff" stroke={STATION} strokeWidth="2" /></svg>
+                Supporting weather station (selected segment)
+              </li>
+              <li>
+                <svg width="40" height="14" aria-hidden="true"><circle cx="20" cy="7" r="2.6" fill="#fff" stroke={ENTRY} strokeWidth="1.2" /></svg>
+                Corridor entry/exit point
+              </li>
+            </ul>
+            <p className="legend-note">STX: SunTrax, approximate location; borrows KLAL/KGIF/KBOW</p>
+            <div className="legend-note">
+              <SourcesInUse statuses={cycle.data?.statuses} />
+            </div>
+          </section>
         </div>
       </div>
       {selected && (

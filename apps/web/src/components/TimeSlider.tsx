@@ -19,6 +19,9 @@ export function TimeSlider({ cycle }: { cycle: CycleResult | undefined }) {
   };
   return (
     <div className="time-slider" data-testid="time-slider">
+      <h2 className="rail-title">
+        Time shown
+      </h2>
       <div role="radiogroup" aria-label="Forecast time">
         {HORIZONS.map((h) => (
           <button

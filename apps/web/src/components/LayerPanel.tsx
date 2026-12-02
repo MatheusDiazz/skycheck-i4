@@ -10,16 +10,19 @@ export function LayerPanel({ cycle, aircraft }: { cycle: CycleResult | undefined
   const horizon = useUi((s) => s.horizonMin);
   return (
     <div className="layer-panel" aria-label="Map layers" data-testid="layer-panel">
-      <strong>Layers</strong>
+      <h2 className="rail-title">Layers</h2>
       {ORDER.map((k) => (
-        <label key={k}>
-          <input type="checkbox" checked={layers[k]} onChange={() => toggle(k)} /> {LAYER_LABELS[k]}
-          {k === "traffic" && cycle?.traffic_label && (
-            <span className="muted" data-testid="traffic-label">
-              {" "}
-              ({cycle.traffic_label})
-            </span>
-          )}
+        <label key={k} className="layer-row">
+          <input type="checkbox" checked={layers[k]} onChange={() => toggle(k)} />
+          <span className="layer-name">
+            {LAYER_LABELS[k]}
+            {k === "traffic" && cycle?.traffic_label && (
+              <span className="muted" data-testid="traffic-label">
+                {" "}
+                ({cycle.traffic_label})
+              </span>
+            )}
+          </span>
         </label>
       ))}
       {layers.traffic && predictionOnlyAtNow(horizon) && (

@@ -24,6 +24,12 @@ export const FeedHealth = forwardRef<HTMLHeadingElement, { chips: FeedChip[]; on
     const red = chips.filter((c) => c.red).length;
     return (
       <section className="feed-view" aria-labelledby="feed-view-heading" data-testid="feed-health">
+        <button type="button" className="back-btn" onClick={onBack} data-testid="feed-back">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10 3.5 5.5 8l4.5 4.5" />
+          </svg>
+          Back to Monitor
+        </button>
         <header className="feed-view-head">
           <div>
             <h2 id="feed-view-heading" ref={headingRef} tabIndex={-1}>
@@ -40,9 +46,6 @@ export const FeedHealth = forwardRef<HTMLHeadingElement, { chips: FeedChip[]; on
               A stale or missing feed turns the segments that depend on it red.
             </p>
           </div>
-          <button type="button" onClick={onBack}>
-            ← Back to monitor
-          </button>
         </header>
         <p className="muted">
           Age is measured on the data clock (replay time in replay mode) from each feed&apos;s last successful
@@ -50,6 +53,13 @@ export const FeedHealth = forwardRef<HTMLHeadingElement, { chips: FeedChip[]; on
           marks the feed stale; the limits themselves are not sent to the browser.
         </p>
         <table className="feed-table" data-testid="feed-table">
+          <colgroup>
+            <col className="col-feed" />
+            <col className="col-state" />
+            <col className="col-age" />
+            <col className="col-updated" />
+            <col />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">Feed</th>
