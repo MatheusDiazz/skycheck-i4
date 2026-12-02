@@ -76,3 +76,23 @@ export function colorFeatures(
     }),
   };
 }
+
+export type HitCategory = "data" | "weather" | "forecast" | "traffic";
+/** Short tag shown next to a reason. Labels only: the color always comes from the API's hit. */
+export const HIT_CATEGORY_LABEL: Record<HitCategory, string> = {
+  data: "Missing data",
+  weather: "Weather",
+  forecast: "Forecast",
+  traffic: "Traffic",
+};
+
+/**
+ * Sorts a rule hit into what kind of reason it is, so missing or stale inputs read differently
+ * from an observed hazard. Unknown rule ids fall back to "weather" (shown as-is, never hidden).
+ */
+export function hitCategory(ruleId: string): HitCategory {
+  if (ruleId === "NO_DATA" || ruleId === "NO_PREDICTION" || ruleId === "TRAFFIC_COVERAGE_GAP") return "data";
+  if (ruleId.startsWith("TRAFFIC_")) return "traffic";
+  if (ruleId.startsWith("P_BELOW_")) return "forecast";
+  return "weather";
+}

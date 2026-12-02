@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CycleResult, SegmentStatus } from "../api";
-import { borrowedLabel, noForecast, rawRefsForHit, segmentView, stationAge } from "./segmentView";
+import { borrowedLabel, hitCategory, noForecast, rawRefsForHit, segmentView, stationAge } from "./segmentView";
 
 const status = (over: Partial<SegmentStatus> = {}): SegmentStatus => ({
   segment_id: "LAL-TPA",
@@ -57,5 +57,19 @@ describe("helpers", () => {
     ] as never;
     const hit = { fact_ids: ["a", "b", "c", "zz"] } as never;
     expect(rawRefsForHit(hit, facts)).toEqual(["r1"]);
+  });
+});
+
+describe("hitCategory", () => {
+  it("keeps missing or stale inputs apart from observed hazards", () => {
+    expect(hitCategory("NO_DATA")).toBe("data");
+    expect(hitCategory("NO_PREDICTION")).toBe("data");
+    expect(hitCategory("TRAFFIC_COVERAGE_GAP")).toBe("data");
+    expect(hitCategory("TRAFFIC_IN_ZONE")).toBe("traffic");
+    expect(hitCategory("TRAFFIC_NEAR")).toBe("traffic");
+    expect(hitCategory("P_BELOW_GT_60")).toBe("forecast");
+    expect(hitCategory("VIS_LT_3")).toBe("weather");
+    expect(hitCategory("TS_WITHIN_20")).toBe("weather");
+    expect(hitCategory("SOMETHING_NEW")).toBe("weather");
   });
 });

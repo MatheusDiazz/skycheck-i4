@@ -31,7 +31,7 @@ export function FlightPanel({
         <h2>
           {f.id} <span className="sim-tag">SIM</span> {cardRouteLabel(f)}
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close flight panel">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close flight panel">
           ×
         </button>
       </header>
@@ -55,24 +55,26 @@ export function FlightPanel({
         error={briefing.isError}
         extraFacts={allFacts}
       />
-      <h3>{alt ? "Status on the approved alternative" : "Status at this flight's ETAs"}</h3>
-      <p className="muted">Not the status now.</p>
-      <ol data-testid="eta-list">
-        {etaRows(detail).map((r) => (
-          <li key={r.segmentId} data-testid="eta-row">
-            <strong>{r.segmentId}</strong> · {formatLocalTime(r.enterAt)} to {formatLocalTime(r.exitAt)}{" "}
-            <span className={`color-chip color-${r.color}`}>
-              <span aria-hidden="true">{COLOR_ICON[r.color]} </span>
-              {r.label}
-            </span>
-            {r.status === null && r.fromAlternative ? null : r.status === null ? (
-              <p className="err">No data: no status at this ETA, treated as red.</p>
-            ) : (
-              <HitList status={r.status} facts={allFacts} />
-            )}
-          </li>
-        ))}
-      </ol>
+      <section className="eta-block" aria-label="Status at ETA">
+        <h3>{alt ? "Status on the approved alternative" : "Status at this flight's ETAs"}</h3>
+        <p className="eta-note">Not the status now.</p>
+        <ol className="eta-list" data-testid="eta-list">
+          {etaRows(detail).map((r) => (
+            <li key={r.segmentId} data-testid="eta-row" className="eta-row">
+              <strong className="eta-seg">{r.segmentId}</strong> · {formatLocalTime(r.enterAt)} to {formatLocalTime(r.exitAt)}{" "}
+              <span className={`color-chip color-${r.color}`}>
+                <span aria-hidden="true">{COLOR_ICON[r.color]} </span>
+                {r.label}
+              </span>
+              {r.status === null && r.fromAlternative ? null : r.status === null ? (
+                <p className="err">No data: no status at this ETA, treated as red.</p>
+              ) : (
+                <HitList status={r.status} facts={allFacts} />
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
       <QuestionBox key={`q-${f.id}`} flightId={f.id} extraFacts={allFacts} />
       {f.state === "scheduled" && f.status !== "green" && <AlternativesPanel key={`a-${f.id}`} flightId={f.id} />}
       <DecisionControls flightId={f.id} view={briefing.data} />

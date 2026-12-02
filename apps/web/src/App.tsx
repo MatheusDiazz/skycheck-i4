@@ -10,7 +10,7 @@ import { useFlights } from "./hooks/useFlights";
 import { useCycle } from "./hooks/useCycle";
 import { LOST_MESSAGE } from "./lib/liveness";
 import { useUi } from "./store/ui";
-import { ReplayBadge } from "./components/ReplayControls";
+import { TrafficBanner } from "./components/TrafficBanner";
 import { AccuracyTab } from "./components/AccuracyTab";
 import { FeedHealth } from "./components/FeedHealth";
 import { useFreshness } from "./hooks/useFreshness";
@@ -34,30 +34,30 @@ export function App() {
   return (
     <div className="app">
       <PrototypeBanner />
-      <ReplayBadge />
-      <TopBar />
+      <TopBar>
+        <nav className="view-tabs" role="tablist" aria-label="Screens">
+          <button type="button" role="tab" className="nav-tab" aria-selected={view === "monitor"} data-testid="tab-monitor" onClick={() => setView("monitor")}>
+            Monitor
+          </button>
+          <button type="button" role="tab" className="nav-tab" aria-selected={view === "accuracy"} data-testid="tab-accuracy" onClick={() => setView("accuracy")}>
+            Accuracy
+          </button>
+          <button type="button" role="tab" className="nav-tab" aria-selected={view === "feeds"} data-testid="tab-feeds" onClick={() => setView("feeds")}>
+            Feed health
+            {feedsRed > 0 && (
+              <span className="tab-count nav-count">
+                {feedsRed}
+                <span className="sr-only"> need attention</span>
+              </span>
+            )}
+          </button>
+        </nav>
+      </TopBar>
       {lost && (
         <div className="conn-lost" role="alert" data-testid="connection-lost">
           {LOST_MESSAGE}
         </div>
       )}
-      <nav className="view-tabs" role="tablist" aria-label="Screens">
-        <button type="button" role="tab" aria-selected={view === "monitor"} data-testid="tab-monitor" onClick={() => setView("monitor")}>
-          Monitor
-        </button>
-        <button type="button" role="tab" aria-selected={view === "accuracy"} data-testid="tab-accuracy" onClick={() => setView("accuracy")}>
-          Accuracy
-        </button>
-        <button type="button" role="tab" aria-selected={view === "feeds"} data-testid="tab-feeds" onClick={() => setView("feeds")}>
-          Feed health
-          {feedsRed > 0 && (
-            <span className="tab-count">
-              {feedsRed}
-              <span className="sr-only"> need attention</span>
-            </span>
-          )}
-        </button>
-      </nav>
       {view === "accuracy" && (
         <main className="main main-accuracy">
           <AccuracyTab />
@@ -71,7 +71,11 @@ export function App() {
       {/* The monitor stays mounted while another tab is open: map position and selection survive. */}
       <main className="main" hidden={view !== "monitor"} data-testid="monitor">
         <section className="map-pane" aria-label="Corridor map">
-          <CorridorMap />
+          {/* Alerts get their own strip above the map, so a long list never covers the segment detail. */}
+          <TrafficBanner />
+          <div className="map-stage">
+            <CorridorMap />
+          </div>
         </section>
         <aside className="side-pane" aria-label="Flights and decisions">
           <div className={`side-queue${selected ? " compact" : ""}`} data-testid="side-queue">

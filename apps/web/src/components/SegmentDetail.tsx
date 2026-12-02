@@ -9,7 +9,9 @@ import { predictionText } from "../lib/horizon";
 import {
   COLOR_ICON,
   borrowedLabel,
+  HIT_CATEGORY_LABEL,
   formatValue,
+  hitCategory,
   noForecast,
   rawRefsForHit,
   segmentView,
@@ -21,10 +23,10 @@ function RawViewer({ refId }: { refId: string }) {
   const q = useRaw(open ? refId : null);
   return (
     <span className="raw">
-      <button type="button" className="link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button type="button" className="raw-link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         raw {refId}
       </button>
-      {open && q.isPending && <span> loading…</span>}
+      {open && q.isPending && <span className="muted"> loading…</span>}
       {open && q.isError && <span className="err"> raw report unavailable</span>}
       {open && q.data && <pre data-testid="raw-payload">{q.data.payload}</pre>}
     </span>
@@ -34,22 +36,37 @@ function RawViewer({ refId }: { refId: string }) {
 export function HitList({ status, facts }: { status: SegmentStatus | null; facts: Fact[] }) {
   if ((status?.hits ?? []).length === 0) return <p className="muted">None.</p>;
   return (
-    <ul data-testid="hits">
+    <ul className="hit-list" data-testid="hits">
       {status?.hits?.map((h, i) => {
         const refs = rawRefsForHit(h, facts);
+        const cat = hitCategory(h.rule_id);
         return (
-          <li key={`${h.rule_id}-${i}`}>
-            <span className={`color-chip color-${h.color}`}>
-              {COLOR_ICON[h.color]} {h.rule_id}
-            </span>{" "}
-            {h.message}
-            <div className="muted">
-              observed {formatValue(h.observed)} · threshold {formatValue(h.threshold)} · source{" "}
+          <li key={`${h.rule_id}-${i}`} className={`hit hit-${h.color} cat-${cat}`}>
+            <div className="hit-head">
+              <span className={`color-chip color-${h.color}`}>
+                {COLOR_ICON[h.color]} {h.rule_id}
+              </span>
+              <span className={`hit-cat hit-cat-${cat}`}>{HIT_CATEGORY_LABEL[cat]}</span>
+            </div>
+            <div className="hit-message">{h.message}</div>
+            <div className="hit-values">
+              <span>
+                observed <strong>{formatValue(h.observed)}</strong>
+              </span>{" "}
+              ·{" "}
+              <span>
+                threshold <strong>{formatValue(h.threshold)}</strong>
+              </span>{" "}
+              · <span>source </span>
               <ThresholdSource source={h.threshold_source} />
             </div>
-            {refs.map((r) => (
-              <RawViewer key={r} refId={r} />
-            ))}
+            {refs.length > 0 && (
+              <div className="hit-raw">
+                {refs.map((r) => (
+                  <RawViewer key={r} refId={r} />
+                ))}
+              </div>
+            )}
           </li>
         );
       })}
@@ -87,29 +104,29 @@ export function SegmentDetail({
 
   return (
     <aside className="seg-detail" data-testid="segment-detail" aria-label={`Segment ${segmentId} detail`}>
-      <header>
-        <h2>{segmentId}</h2>
-        <span className={`color-chip color-${v.color}`} data-testid="segment-chip">
+      <header className="seg-head">
+        <div className="seg-title">
+          <span className="eyebrow">Segment</span>
+          <h2>{segmentId}</h2>
+        </div>
+        <span className={`color-chip chip-lg color-${v.color}`} data-testid="segment-chip">
           <span aria-hidden="true">{COLOR_ICON[v.color]} </span>
           {v.label}
         </span>
-        {atLabel && (
-          <span className="muted" data-testid="segment-at">
-            at {atLabel}
-          </span>
-        )}
-        <button type="button" onClick={onClose} aria-label="Close segment detail">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close segment detail">
           ×
         </button>
       </header>
-
-      {v.status && (
-        <p className="muted">
-          Valid {formatLocalTime(v.status.valid_at)} · weather {v.status.weather_color} · traffic{" "}
-          {v.status.traffic_color}
-        </p>
-      )}
-      {v.noData && <p className="err">No data: no status for this segment, treated as red.</p>}
+      <p className="seg-sub">
+        {atLabel && <span data-testid="segment-at">at {atLabel}</span>}
+        {v.status && (
+          <span>
+            {atLabel ? " · " : ""}valid {formatLocalTime(v.status.valid_at)} · weather {v.status.weather_color} · traffic{" "}
+            {v.status.traffic_color}
+          </span>
+        )}
+      </p>
+      {v.noData && <p className="callout callout-red">No data: no status for this segment, treated as red.</p>}
 
       {borrowed && (
         <p className="borrowed" data-testid="borrowed-flag">
@@ -117,13 +134,56 @@ export function SegmentDetail({
         </p>
       )}
 
-      <h3>Rules that fired</h3>
-      <HitList status={v.status} facts={facts} />
+      <section className="seg-block">
+        <h3>Why {v.label}</h3>
+        <HitList status={v.status} facts={facts} />
+        {v.status && (
+          <p className="seg-forecast" data-testid={noForecast(v.status) ? "no-forecast" : "prediction"}>
+            {predictionText(v.status, facts)}
+            {noForecast(v.status) && !facts.some((f) => f.kind === "prediction") && ": this segment cannot be green."}
+          </p>
+        )}
+      </section>
+
+      <section className="seg-block">
+        <h3>Stations</h3>
+        <ul className="station-list" data-testid="stations">
+          {stationIds.map((id) => {
+            const obs = cycle?.stations?.find((s) => s.icao === id);
+            const isMissing = missing.includes(id) || !obs || obs.missing;
+            const age = stationAge(obs, fetchedAtMs, nowMs);
+            return (
+              <li key={id} data-missing={isMissing} className={isMissing ? "station station-missing" : "station"}>
+                <strong className="station-id">{id}</strong>{" "}
+                {isMissing ? (
+                  <span className="err">▲ missing</span>
+                ) : (
+                  <span className="station-obs">
+                    <span className="obs-time">
+                      {obs?.observed_at && <>{formatLocalTime(obs.observed_at)}, </>}
+                      {age}
+                    </span>{" "}
+                    · <span className="obs-m">vis {obs?.visibility_mi ?? "n/a"} mi</span> ·{" "}
+                    <span className="obs-m">
+                      ceiling{" "}
+                      {obs?.ceiling_ft == null ? (obs?.sky_reported ? "none" : "n/a") : `${obs.ceiling_ft} ft`}
+                    </span>{" "}
+                    ·{" "}
+                    <span className="obs-m">
+                      wx {obs?.present_weather?.length ? obs.present_weather.join(" ") : "none"}
+                    </span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       {trafficHits.length > 0 && (
-        <div data-testid="traffic-hits">
+        <section className="seg-block" data-testid="traffic-hits">
           <h3>Traffic</h3>
-          <ul>
+          <ul className="plain-list">
             {trafficHits.map((h, i) => (
               <li key={i}>
                 <span className={`color-chip color-${h.color}`}>
@@ -138,42 +198,13 @@ export function SegmentDetail({
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
 
-      <h3>PIREPs</h3>
-      <PirepItems pireps={segPireps} />
-
-      {v.status && (
-        <p className="muted" data-testid={noForecast(v.status) ? "no-forecast" : "prediction"}>
-          {predictionText(v.status, facts)}
-          {noForecast(v.status) && !facts.some((f) => f.kind === "prediction") && ": this segment cannot be green."}
-        </p>
-      )}
-
-      <h3>Stations</h3>
-      <ul data-testid="stations">
-        {stationIds.map((id) => {
-          const obs = cycle?.stations?.find((s) => s.icao === id);
-          const isMissing = missing.includes(id) || !obs || obs.missing;
-          const age = stationAge(obs, fetchedAtMs, nowMs);
-          return (
-            <li key={id} data-missing={isMissing}>
-              <strong>{id}</strong>{" "}
-              {isMissing ? (
-                <span className="err">▲ missing</span>
-              ) : (
-                <span>
-                  {obs?.observed_at && <>{formatLocalTime(obs.observed_at)}, </>}
-                  {age} · vis {obs?.visibility_mi ?? "n/a"} mi · ceiling{" "}
-                  {obs?.ceiling_ft == null ? (obs?.sky_reported ? "none" : "n/a") : `${obs.ceiling_ft} ft`} · wx{" "}
-                  {obs?.present_weather?.length ? obs.present_weather.join(" ") : "none"}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <section className="seg-block">
+        <h3>PIREPs</h3>
+        <PirepItems pireps={segPireps} />
+      </section>
     </aside>
   );
 }

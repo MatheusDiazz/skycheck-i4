@@ -21,7 +21,6 @@ import { SegmentDetail } from "./SegmentDetail";
 import type { Color } from "../api";
 import { SourcesInUse } from "./ThresholdSource";
 import { LayerPanel } from "./LayerPanel";
-import { TrafficBanner } from "./TrafficBanner";
 import { stormGeoJson, trafficGeoJson, visibleAircraft } from "../lib/traffic";
 
 /**
@@ -466,6 +465,56 @@ export function CorridorMap() {
           Map layers unavailable
         </div>
       )}
+      {/* One left rail: when (replay label, time), what is drawn (layers), and the key + segment list.
+          Stacked in normal flow so none of them can cover another. */}
+      <div className="map-rail" data-testid="map-rail">
+        {replay && (
+          <div className="replay-badge" data-testid="replay-badge">
+            {replay}
+          </div>
+        )}
+        <TimeSlider cycle={cycleNow.data} />
+        <LayerPanel cycle={cycleNow.data} aircraft={aircraft} />
+        <div className="legend" data-testid="legend" aria-label="Routes">
+          <h2 className="rail-title">Routes</h2>
+          <ul className="route-list">
+            {ROUTES.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <h2 className="rail-title">Segments</h2>
+          <SegmentList ids={ids} cycle={cycle.data} />
+          <div className="legend-note">
+            {COLORS.map((c) => COLOR_LABEL[c]).join(" / ")}: solid / dashed / dotted. No status = red NO DATA.
+          </div>
+          <ul className="legend-symbols" aria-label="Map symbols">
+            <li>
+              <svg width="26" height="12" aria-hidden="true">
+                <line x1="4" y1="6" x2="22" y2="6" stroke={SELECT} strokeWidth="10" strokeLinecap="round" />
+                <line x1="4" y1="6" x2="22" y2="6" stroke="#fff" strokeWidth="7" strokeLinecap="round" />
+                <line x1="4" y1="6" x2="22" y2="6" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+              </svg>
+              Selected segment
+            </li>
+            <li>
+              <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="5" fill={INK} stroke="#fff" strokeWidth="2" /></svg>
+              Route waypoint
+            </li>
+            <li>
+              <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="4" fill="#fff" stroke={STATION} strokeWidth="2" /></svg>
+              Supporting weather station (selected segment)
+            </li>
+            <li>
+              <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="2.6" fill="#fff" stroke={ENTRY} strokeWidth="1.2" /></svg>
+              Corridor entry/exit point
+            </li>
+          </ul>
+          <div className="legend-note">STX: SunTrax, approximate location; borrows KLAL/KGIF/KBOW</div>
+          <div className="legend-note">
+            <SourcesInUse statuses={cycle.data?.statuses} />
+          </div>
+        </div>
+      </div>
       {selected && (
         <SegmentDetail
           segmentId={selected}
@@ -475,53 +524,6 @@ export function CorridorMap() {
           atLabel={atLabel}
         />
       )}
-      <LayerPanel cycle={cycleNow.data} aircraft={aircraft} />
-      <TrafficBanner />
-      {replay && (
-        <div className="replay-badge" data-testid="replay-badge">
-          {replay}
-        </div>
-      )}
-      <TimeSlider cycle={cycleNow.data} />
-      <div className="legend" data-testid="legend" aria-label="Routes">
-        <strong>Routes</strong>
-        <ul>
-          {ROUTES.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-        <strong>Segments</strong>
-        <SegmentList ids={ids} cycle={cycle.data} />
-        <div className="legend-note">
-          {COLORS.map((c) => COLOR_LABEL[c]).join(" / ")}: solid / dashed / dotted. No status = red NO DATA.
-        </div>
-        <ul className="legend-symbols" aria-label="Map symbols">
-          <li>
-            <svg width="26" height="12" aria-hidden="true">
-              <line x1="4" y1="6" x2="22" y2="6" stroke={SELECT} strokeWidth="10" strokeLinecap="round" />
-              <line x1="4" y1="6" x2="22" y2="6" stroke="#fff" strokeWidth="7" strokeLinecap="round" />
-              <line x1="4" y1="6" x2="22" y2="6" stroke={INK} strokeWidth="3" strokeLinecap="round" />
-            </svg>
-            Selected segment
-          </li>
-          <li>
-            <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="5" fill={INK} stroke="#fff" strokeWidth="2" /></svg>
-            Route waypoint
-          </li>
-          <li>
-            <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="4" fill="#fff" stroke={STATION} strokeWidth="2" /></svg>
-            Supporting weather station (selected segment)
-          </li>
-          <li>
-            <svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="2.6" fill="#fff" stroke={ENTRY} strokeWidth="1.2" /></svg>
-            Corridor entry/exit point
-          </li>
-        </ul>
-        <div className="legend-note">STX: SunTrax, approximate location; borrows KLAL/KGIF/KBOW</div>
-        <div className="legend-note">
-          <SourcesInUse statuses={cycle.data?.statuses} />
-        </div>
-      </div>
     </>
   );
 }
