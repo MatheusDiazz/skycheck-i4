@@ -31,6 +31,7 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
+    Flight,
     RawEvidence,
     SegmentInfo,
     SegmentStatus,
@@ -44,6 +45,7 @@ from skycheck.core.rules import combine, evaluate_segment
 from skycheck.ingest.obs import latest_obs, missing_obs
 from skycheck.ingest.source import FeedResult, Source
 from skycheck.ingest.sources import LiveSource
+from skycheck.sim.schedule import build_flights, load_routes
 
 LOG = logging.getLogger(__name__)
 
@@ -329,6 +331,19 @@ def segment_status(
         return missing_status(segment, at, f"pipeline failed: {type(exc).__name__}")
 
 
+def _flights(
+    data_dir: Path, now: datetime, statuses: list[SegmentStatus]
+) -> tuple[list[Flight], str | None]:
+    """The day's SIM flights at their own ETAs. If the schedule cannot be built at all the
+    result says so (`flights_error`) instead of looking like an empty day; one bad flight is
+    red inside `build_flights`. Flights never change the segment colors."""
+    try:
+        return build_flights(now, load_routes(data_dir), statuses), None
+    except Exception as exc:
+        LOG.exception("building the SIM schedule failed")
+        return [], f"flight schedule failed: {type(exc).__name__}"
+
+
 def run_cycle(
     source: Source,
     clock: Clock,
@@ -363,6 +378,7 @@ def run_cycle(
         segment_status(seg, stations, feeds, at=now, source=source_kind, geometry=geometry, cwa=cwa)
         for seg in segments
     ]
+    flights, flights_error = _flights(data_dir or get_settings().data_dir, now, statuses)
     return CycleResult(
         cycle_id=f"{now:%Y%m%dT%H%M%S}Z",
         generated_at=now,
@@ -375,6 +391,8 @@ def run_cycle(
         segments=segments,
         statuses=statuses,
         raw_records=_safe_raw_evidence(stations, results["cwa"]),
+        flights=flights,
+        flights_error=flights_error,
     )
 
 

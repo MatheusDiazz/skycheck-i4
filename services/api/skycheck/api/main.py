@@ -22,10 +22,12 @@ from skycheck.contracts import (
     CycleSummary,
     FeedName,
     FeedStatus,
+    Flight,
     Health,
     RawEvidence,
     SwitchState,
 )
+from skycheck.core.flight_status import rederive
 from skycheck.core.freshness import serve_statuses
 from skycheck.cycle import load_segments, reage, summarize
 from skycheck.ingest.source import Source
@@ -149,7 +151,28 @@ def create_app(
             except Exception as exc:  # never fall back to the stored colors (rule 2)
                 LOG.exception("serving statuses failed")
                 raise HTTPException(503, detail="segment statuses unavailable") from exc
-            return result.model_copy(update={"segments": segments, "statuses": statuses})
+            # Flights are re-colored against the SERVED statuses and the data time now, so a
+            # dead worker turns them red too; a stored green is never trusted (rule 2).
+            data_now = result.valid_at + since_written
+            served = [rederive(f, statuses, data_now) for f in result.flights]
+            return result.model_copy(
+                update={"segments": segments, "statuses": statuses, "flights": served}
+            )
+
+        def served_flights() -> list[Flight]:
+            result = corridor()
+            if result.flights_error and not result.flights:  # a failure is not an empty day
+                raise HTTPException(503, detail=result.flights_error)
+            return result.flights
+
+        def flights() -> list[Flight]:
+            return sorted(served_flights(), key=lambda f: (f.departure_at, f.id))
+
+        def flight(flight_id: str) -> Flight:
+            for f in served_flights():
+                if f.id == flight_id:
+                    return f
+            raise HTTPException(404, detail=f"unknown flight {flight_id!r}")
 
         def freshness() -> list[FeedStatus]:
             # Wall time, not the replay clock: age = (valid_at - t) + (wall_now - written_at).
@@ -181,6 +204,8 @@ def create_app(
             raise HTTPException(404, detail="raw record not in the latest cycle")
 
         public.add_api_route("/corridor", corridor, methods=["GET"], response_model=CycleResult)
+        public.add_api_route("/flights", flights, methods=["GET"], response_model=list[Flight])
+        public.add_api_route("/flights/{flight_id}", flight, methods=["GET"], response_model=Flight)
         public.add_api_route("/raw/{ref}", raw, methods=["GET"], response_model=RawEvidence)
         public.add_api_route(
             "/freshness", freshness, methods=["GET"], response_model=list[FeedStatus]

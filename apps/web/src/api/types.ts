@@ -21,6 +21,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Flights */
+        get: operations["flights_api_flights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flights/{flight_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Flight */
+        get: operations["flight_api_flights__flight_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/freshness": {
         parameters: {
             query?: never;
@@ -202,6 +236,16 @@ export interface components {
             cycle_id: string;
             /** Feeds */
             feeds: components["schemas"]["FeedStatus"][];
+            /**
+             * Flights
+             * @description The day's SIM flights, each colored at its own segment ETAs (core/)
+             */
+            flights?: components["schemas"]["Flight"][];
+            /**
+             * Flights Error
+             * @description Set when the schedule could not be built: an empty `flights` then means failure, not an empty day
+             */
+            flights_error?: string | null;
             /**
              * Generated At
              * Format: date-time
@@ -819,6 +863,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CycleResult"];
+                };
+            };
+        };
+    };
+    flights_api_flights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Flight"][];
+                };
+            };
+        };
+    };
+    flight_api_flights__flight_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Flight"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

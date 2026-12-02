@@ -86,6 +86,14 @@ CRUISE_MPH_MAX = Threshold(200, "mph", FDOT_P3)
 CRUISE_ALT_MIN = Threshold(1000, "ft", FDOT_P3)
 CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)
 
+# --- SIM schedule size (ADR 0008) ---
+# FDOT plan p.39 (PDF p.21): 220K-1.4M AAM passenger trips in 2027 = ~600-3,800 a day across
+# the whole network. At an assumed 4 seats that is ~150-950 flights a day, far more than a
+# dispatcher queue can show, so the demo day is a modest slice. Not an FDOT figure.
+DEMO_FLIGHTS_PER_DAY = Threshold(40, "flights", TEAM)
+DEMO_FIRST_DEPARTURE_HOUR = Threshold(6, "hour", TEAM)  # local (America/New_York)
+DEMO_LAST_DEPARTURE_HOUR = Threshold(21, "hour", TEAM)
+
 
 _SECONDS_PER_UNIT = {"s": 1, "min": 60}
 

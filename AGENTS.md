@@ -72,7 +72,8 @@ SKYCHECK_ROLE=worker SKYCHECK_LOCAL_SCHEDULER=1 uv run uvicorn skycheck.api.main
 pnpm install
 pnpm dev
 pnpm test && pnpm lint && pnpm typecheck
-pnpm gen:api                       # regenerate src/api/types.ts from the API's OpenAPI
+pnpm gen:api                       # regenerate src/api/types.ts from services/api/openapi.json
+# after a contract change, first (from services/api): uv run python -m skycheck.api.export_openapi > openapi.json
 
 # evals (from repo root)
 uv run python -m evals.run all     # run from services/api; writes evals/results/*.json → Accuracy tab
