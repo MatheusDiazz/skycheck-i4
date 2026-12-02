@@ -37,11 +37,34 @@ html, body, #root { height: 100%; margin: 0; }
 .segment-list { list-style: none; margin: 4px 0; padding: 0; }
 .segment-list li { margin: 2px 0; }
 .segment-list button { cursor: pointer; }
-.seg-detail { position: absolute; top: 8px; right: 52px; width: 340px; max-height: calc(100% - 40px); overflow: auto; background: #fff; border: 1px solid #666; border-radius: 4px; padding: 8px 10px; z-index: 8; font-size: 13px; }
-.seg-detail header { display: flex; gap: 8px; align-items: center; }
-.seg-detail header h2 { margin: 0; font-size: 16px; flex: 1; }
-.seg-detail h3 { font-size: 13px; margin: 10px 0 4px; }
+.seg-detail { position: absolute; top: 8px; right: 52px; width: min(375px, calc(100% - 64px)); max-height: calc(100% - 42px); box-sizing: border-box; overflow: auto; overscroll-behavior: contain; background: #fff; border: 1px solid #b9c8d4; border-radius: 12px; padding: 12px; box-shadow: 0 2px 10px #16263724; z-index: 8; font-size: 13px; color: #162637; }
+.seg-detail header, .segment-rule-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.map-pane:has(.traffic-banner) .seg-detail { top: 48px; max-height: calc(100% - 82px); }
+.seg-detail header { align-items: center; }
+.segment-title { flex: 1; min-width: 0; }
+.seg-detail header h2 { margin: 0; font-size: 18px; }
+.seg-detail header button { min-width: 30px; min-height: 30px; border: 1px solid #bccbd6; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+.seg-detail h3 { font-size: 14px; margin: 12px 0 6px; }
 .seg-detail ul { padding-left: 16px; margin: 4px 0; }
+.segment-overview, .rule-comparison { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.segment-overview { background: #f3f7fa; padding: 8px; border-radius: 7px; margin: 10px 0; }
+.segment-overview > div { display: flex; align-items: center; gap: 6px; }
+.segment-overview dd, .rule-comparison dd { margin: 0; }
+.segment-rules { list-style: none; padding: 0; margin: 4px 0; }
+.segment-rule { border: 1px solid #dde6ed; border-radius: 8px; padding: 8px; }
+.segment-rule + .segment-rule { margin-top: 6px; }
+.segment-rule-heading { flex-wrap: wrap; align-items: center; }
+.segment-rule p { margin: 5px 0; line-height: 1.4; }
+.segment-rule .rule-uncertainty { padding: 5px 7px; border-inline-start: 2px solid #739bb1; background: #f3f7fa; }
+.rule-comparison { margin: 5px 0; }
+.rule-comparison dt { font-size: 11px; color: #435568; }
+.rule-comparison dd { font-weight: 650; font-variant-numeric: tabular-nums; }
+.rule-source { overflow-wrap: anywhere; }
+.seg-detail .segment-rules, .seg-detail .segment-stations { padding: 0; }
+.segment-evidence { border-top: 1px solid #e1e9ef; margin-top: 10px; }
+.segment-evidence p { margin: 4px 0; }
+.segment-stations { list-style: none; }
+.segment-stations li + li { margin-top: 6px; }
 .muted { color: #555; font-size: 12px; }
 .err { color: #a50026; font-weight: 600; }
 .badge { margin-left: 6px; padding: 0 5px; border: 1px solid #6b4e00; background: #fff3c4; color: #4a3500; border-radius: 3px; font-size: 11px; font-weight: 600; }

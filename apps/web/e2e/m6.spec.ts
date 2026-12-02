@@ -27,16 +27,20 @@ const cycle = {
   feeds,
   segments: [{ segment_id: "LAL-TPA", stations: ["KLAL"], borrowed_station: false }],
   stations: [],
-  facts: [],
+  facts: [{
+    id: "conflict-N123", kind: "traffic", text: "Predicted conflict for N123",
+    values: { uncertainty_radius_mi: 1.6, alert_lateral_mi: 1 },
+    source: "adsb.lol", observed_at: now, raw_ref: null, sim: false,
+  }],
   hazards: [],
   raw: [],
   horizons: [],
   statuses: [
     {
       segment_id: "LAL-TPA",
-      color: "yellow",
+      color: "red",
       weather_color: "green",
-      traffic_color: "yellow",
+      traffic_color: "red",
       borrowed_station: false,
       stations: ["KLAL"],
       missing_stations: [],
@@ -44,13 +48,13 @@ const cycle = {
       valid_at: now,
       hits: [
         {
-          rule_id: "TRAFFIC_NEAR",
-          color: "yellow",
-          message: "N123 within 1 mi",
-          observed: 0.8,
+          rule_id: "TRAFFIC_IN_ZONE",
+          color: "red",
+          message: "Aircraft N123 predicted 2.5 mi / 399 ft from SIM-106",
+          observed: 2.5,
           threshold: 1,
           threshold_source: "TEAM DEMO SETTING",
-          fact_ids: [],
+          fact_ids: ["conflict-N123"],
         },
       ],
     },
@@ -195,7 +199,12 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
 
   // Segment detail shows the traffic hit labeled as a team demo setting.
   await page.getByRole("button", { name: /Segment LAL-TPA/ }).click();
-  await expect(page.getByTestId("traffic-hits")).toContainText("team demo setting (not an FAA standard)");
+  const rules = page.getByTestId("segment-detail").getByTestId("hits");
+  await expect(rules.getByText("Predicted traffic conflict", { exact: true })).toHaveCount(1);
+  await expect(rules).toContainText("team demo setting (not an FAA standard)");
+  await expect(rules).toContainText("1 mi base zone plus 1.6 mi of position uncertainty");
+  await expect(page.getByTestId("segment-detail").getByRole("heading", { name: "Traffic", exact: true })).toHaveCount(0);
+  await page.getByTestId("segment-detail").screenshot({ path: "test-results/m6-segment-rules.png" });
 
   // Slider +1 h: notice, no real aircraft.
   await page.getByRole("radio", { name: "+1 h" }).click();
