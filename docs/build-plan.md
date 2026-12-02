@@ -100,6 +100,8 @@ M4 built on local/m2-m10 (2026-11-27). Safety review: BLOCK (decision path), fix
 
 Closed on local/m2-m10 (2026-11-27). The model alone does not beat persistence; the product uses max(model, observation rules), which does (ADR 0007).
 
+The [archived LAMP follow-up](weather-lamp-experiment.md) documents the failed forecast candidate and its hazard-onset diagnostics.
+
 ## M6: Traffic layer (spec step 6)
 
 - [x] `ingest/opensky.py`: states inside the corridor bounding box, with rate-limit handling. Coverage gaps become `traffic_color = yellow` ("gap in traffic coverage").
