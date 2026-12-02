@@ -161,8 +161,8 @@ def create_app(
 
         def served_flights() -> list[Flight]:
             result = corridor()
-            if result.flights_error and not result.flights:  # a failure is not an empty day
-                raise HTTPException(503, detail=result.flights_error)
+            if not result.flights:  # never an empty 200: no flights means a failure
+                raise HTTPException(503, detail=result.flights_error or "no flights in the cycle")
             return result.flights
 
         def flights() -> list[Flight]:

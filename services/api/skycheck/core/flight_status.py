@@ -44,11 +44,10 @@ def segment_color_at(
     color: Color = status.color
     if p_below_at is not None:
         for at in (timing.enter_at, timing.exit_at):
-            p = p_below_at(timing.segment_id, at)
-            if p is not None:
-                # An invalid p yields a red NO_DATA hit; a valid one may add yellow or red.
-                _, hits = prediction_hits(p)
-                color = worst(color, combine(hits))
+            # None is never neutral: a future leg must not inherit today's green. No
+            # prediction is yellow NO_PREDICTION; an invalid one is red NO_DATA.
+            _, hits = prediction_hits(p_below_at(timing.segment_id, at))
+            color = worst(color, combine(hits))
     return color
 
 
@@ -67,14 +66,13 @@ def flight_color(
 def flight_state(
     previous: FlightState, timings: Sequence[FlightSegmentTiming], now: datetime
 ) -> FlightState:
-    """scheduled/approved -> airborne after departure -> landed after the last exit.
-    `held` stays held until the flight lands (the human decides, rule 6)."""
-    if not timings:
+    """Only a human-`approved` flight moves with the clock: approved -> airborne after
+    departure -> landed after the last exit. `scheduled` and `held` never advance by
+    themselves (rule 6: no code path flies a flight the human has not approved)."""
+    if not timings or previous not in ("approved", "airborne"):
         return previous
     if now >= arrival_at(timings):
         return "landed"
-    if previous == "held":
-        return previous
     if now >= timings[0].enter_at:
         return "airborne"
     return previous

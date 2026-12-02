@@ -93,6 +93,9 @@ CRUISE_ALT_MAX = Threshold(3000, "ft", FDOT_P3)
 DEMO_FLIGHTS_PER_DAY = Threshold(40, "flights", TEAM)
 DEMO_FIRST_DEPARTURE_HOUR = Threshold(6, "hour", TEAM)  # local (America/New_York)
 DEMO_LAST_DEPARTURE_HOUR = Threshold(21, "hour", TEAM)
+# Share of the day's flights per route. TEAM DEMO SETTING: the plan gives no split, only
+# that Orlando-Space Coast, Orlando-Tampa and Orlando-SunTrax have the largest volumes.
+DEMO_ROUTE_WEIGHTS: dict[str, int] = {"ORL-TPA": 30, "ORL-SPC": 30, "ORL-STX": 25, "TPA-STX": 15}
 
 
 _SECONDS_PER_UNIT = {"s": 1, "min": 60}

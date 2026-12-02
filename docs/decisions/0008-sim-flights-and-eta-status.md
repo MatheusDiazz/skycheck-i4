@@ -32,14 +32,19 @@ segment. This can never be greener than the segment is now (rule 3), keeps
 `NO_PREDICTION` yellow, and a segment with no status, or two, is red (rule 2). The seam for
 M5 is `p_below_at(segment_id, valid_at) -> float | None`, called at each leg's enter and
 exit time; a probability can only raise the color (`worst`), and an invalid one is red
-`NO_DATA`. A flight whose timing or color computation raises is returned **red with no
+`NO_DATA`. **`None` is never neutral:** it adds a yellow `NO_PREDICTION` for that leg
+(`rules.prediction_hits(None)`), so after M5 a future leg cannot inherit the current
+status's green. A callback that raises makes the flight red. A flight whose timing or color computation raises is returned **red with no
 timings**, never dropped. If the whole schedule cannot be built, `CycleResult.flights_error`
-is set and `GET /api/flights` answers 503, not an empty list.
+is set, and `GET /api/flights` answers 503 for **any** empty list (with or without
+`flights_error`), never an empty 200. `load_routes` raises if consecutive legs of a route do
+not connect. Route weights live in `thresholds.DEMO_ROUTE_WEIGHTS` (TEAM DEMO SETTING).
 
 **Serving.** `GET /api/corridor`, `/api/flights` and `/api/flights/{id}` re-derive each
 flight's color and state from the **re-aged** statuses (`serve_statuses`), so a dead worker
 turns every flight red. A stored green is never trusted. State (`airborne`, `landed`) is
-derived from the data time; `held` stays held until landing. Approved and held come with M4.
+derived from the data time, but **only for an `approved` flight** (approved, airborne, landed).
+`scheduled` and `held` never advance on their own (rule 6). Approved and held come with M4.
 
 ## Consequences
 

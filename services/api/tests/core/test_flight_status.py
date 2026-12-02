@@ -96,8 +96,13 @@ def test_m5_seam_probability_can_only_raise() -> None:
     sts = [status("ISM-MCO", "green"), status("ISM-STX", "green"), status("LAL-STX", "green")]
     late_bad = lambda seg, at: 0.7 if seg == "LAL-STX" else 0.05  # noqa: E731
     assert flight_color(TIMINGS, sts, late_bad) == "red"
-    mild = lambda seg, at: 0.4 if at == TIMINGS[1].exit_at else None  # noqa: E731
+    mild = lambda seg, at: 0.4 if at == TIMINGS[1].exit_at else 0.05  # noqa: E731
     assert flight_color(TIMINGS, sts, mild) == "yellow"
+    # no prediction is never neutral: all-green statuses must not make a green flight
+    assert flight_color(TIMINGS, sts, lambda seg, at: None) == "yellow"
+    one_gap = lambda seg, at: None if at == TIMINGS[2].exit_at else 0.05  # noqa: E731
+    assert flight_color(TIMINGS, sts, one_gap) == "yellow"
+    assert flight_color(TIMINGS, sts, lambda seg, at: 0.05) == "green"
     # a rosy prediction never lowers an observed red
     red = [status("ISM-MCO", "red"), status("ISM-STX", "green"), status("LAL-STX", "green")]
     assert flight_color(TIMINGS, red, lambda seg, at: 0.0) == "red"
@@ -119,13 +124,34 @@ def test_prediction_never_lowers_the_flight_color(
     assert SEVERITY[with_p] >= SEVERITY[base]
 
 
-def test_state_follows_the_clock_and_hold_stays() -> None:
-    assert flight_state("scheduled", TIMINGS, T0 - timedelta(minutes=1)) == "scheduled"
-    assert flight_state("scheduled", TIMINGS, T0) == "airborne"
-    assert flight_state("approved", TIMINGS, T0 + timedelta(minutes=5)) == "airborne"
-    assert flight_state("held", TIMINGS, T0 + timedelta(minutes=5)) == "held"
-    assert flight_state("scheduled", TIMINGS, T0 + timedelta(minutes=40)) == "landed"
-    assert flight_state("held", TIMINGS, T0 + timedelta(minutes=41)) == "landed"
+def test_only_an_approved_flight_follows_the_clock() -> None:
+    before, mid, after = (
+        T0 - timedelta(minutes=1),
+        T0 + timedelta(minutes=5),
+        T0 + timedelta(hours=1),
+    )
+    assert flight_state("approved", TIMINGS, before) == "approved"
+    assert flight_state("approved", TIMINGS, T0) == "airborne"
+    assert flight_state("approved", TIMINGS, mid) == "airborne"
+    assert flight_state("airborne", TIMINGS, after) == "landed"
+    assert flight_state("approved", TIMINGS, after) == "landed"
+    # rule 6: nothing a human has not approved ever flies, whatever the clock says
+    for t in (before, mid, after):
+        assert flight_state("scheduled", TIMINGS, t) == "scheduled"
+        assert flight_state("held", TIMINGS, t) == "held"
+    assert flight_state("landed", TIMINGS, before) == "landed"
+
+
+def test_raising_prediction_callback_is_red_through_build_flight_and_rederive() -> None:
+    def boom(seg: str, at: datetime) -> float | None:
+        raise RuntimeError("model crashed")
+
+    sts = [status(t.segment_id, "green") for t in TIMINGS]
+    assert rederive(_flight("green"), sts, T0, boom).status == "red"
+    leg = Leg("ISM-MCO", (-81.0, 28.0), (-81.0, 28.1))
+    item = Scheduled(101, "ORL-STX", T0, 150.0, 2000)
+    f = build_flight(item, [leg], [status("ISM-MCO", "green")], T0, boom)
+    assert f.status == "red" and f.timings == [] and f.sim is True
 
 
 def _flight(color: Color = "green") -> Flight:

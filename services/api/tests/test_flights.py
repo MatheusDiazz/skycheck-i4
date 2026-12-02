@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -140,6 +143,29 @@ def test_stored_green_flight_is_not_trusted_when_statuses_say_red() -> None:
     mem.put(stored.model_copy(update={"flights": forged, "statuses": []}))
     body = _client(mem, wall + timedelta(seconds=30)).get("/api/flights").json()
     assert all(f["status"] == "red" for f in body)
+
+
+def test_empty_flights_without_an_error_is_still_503() -> None:
+    wall = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+    mem = _replay_store(wall)
+    stored = mem.latest()
+    assert stored is not None
+    mem.put(stored.model_copy(update={"flights": [], "flights_error": None}))
+    client = _client(mem, wall + timedelta(seconds=30))
+    assert client.get("/api/flights").status_code == 503
+    assert client.get("/api/flights/SIM-101").status_code == 503
+
+
+def test_load_routes_rejects_a_route_whose_legs_do_not_connect(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor"
+    shutil.copytree(REPO_ROOT / "data" / "corridor", corridor)
+    routes = json.loads((corridor / "routes.geojson").read_text())
+    for feat in routes["features"]:
+        if feat["properties"]["id"] == "ORL-TPA":
+            feat["properties"]["segments"][1]["forward"] = False  # flies ISM-STX backwards
+    (corridor / "routes.geojson").write_text(json.dumps(routes))
+    with pytest.raises(ValueError, match="does not connect"):
+        load_routes(tmp_path)
 
 
 def test_failed_schedule_is_503_not_an_empty_day() -> None:

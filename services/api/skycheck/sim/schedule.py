@@ -30,9 +30,7 @@ LOG = logging.getLogger(__name__)
 LOCAL_TZ = ZoneInfo("America/New_York")
 FIRST_ID = 101  # SIM-101, SIM-102, ...
 
-# Share of the day's flights per route (TEAM DEMO SETTING, ADR 0008). The plan's largest
-# 2027 volumes are Orlando-Space Coast, Orlando-Tampa and Orlando-SunTrax (p.39).
-ROUTE_WEIGHTS: dict[str, int] = {"ORL-TPA": 30, "ORL-SPC": 30, "ORL-STX": 25, "TPA-STX": 15}
+ROUTE_WEIGHTS = th.DEMO_ROUTE_WEIGHTS  # TEAM DEMO SETTING (ADR 0008)
 
 
 def local_day(at: datetime) -> date:
@@ -63,6 +61,11 @@ def load_routes(data_dir: Path) -> dict[str, list[Leg]]:
             a, b = ends[str(seg["id"])]
             first, second = (a, b) if seg["forward"] else (b, a)
             legs.append(Leg(str(seg["id"]), points[first], points[second]))
+        for prev, nxt in zip(legs, legs[1:], strict=False):
+            if prev.end != nxt.start:
+                raise ValueError(
+                    f"route {p['id']}: {prev.segment_id} does not connect to {nxt.segment_id}"
+                )
         routes[str(p["id"])] = legs
     return routes
 
