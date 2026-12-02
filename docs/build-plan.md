@@ -128,7 +128,7 @@ The [archived LAMP follow-up](weather-lamp-experiment.md) documents the failed f
 - [x] **Replay:** pick a recorded date and play it at up to 10×. The same screen shows a "REPLAY <date>" badge.
 - [x] **Pause to inspect:** freeze the current replay data in this browser, including any briefing already loaded. Resume to refresh the view and request a new briefing before making a decision.
 - [x] **Accuracy tab:** reads `evals/results/*.json` and shows each metric with its test date and set size. The missed-danger rate is shown first.
-- [x] **Export:** a one-page PDF with the decision, briefing, sources and snapshot hash.
+- [x] **Export:** a one-page PDF with the recorded decision and advisory side by side, a briefing with traceable sources, and the snapshot integrity check.
 - [x] **Suggest alternative:** `core/alternatives.py` searches departure-time shifts (±15/30/45/60 min) and the alternate destination TIX/MLB. It returns 1–2 options that pass every check. The operator chooses.
 - [x] **Ask a question:** `llm/qa.py` answers only from the current facts plus a code-computed what-if (e.g. re-running timing and rules for 3:30 departure). It has the same tagging and checker as the briefing.
 - [x] **Feed disable switch** (`/internal/feeds/{name}/disable`) for demo step 5.

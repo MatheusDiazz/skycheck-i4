@@ -305,6 +305,32 @@ def test_report_is_always_one_page(cycle: CycleResult) -> None:
     assert b"more facts" in pdf and b"Recomputed hash matches" in pdf
 
 
+def test_report_cites_stored_fact_ids_when_source_rows_are_omitted(cycle: CycleResult) -> None:
+    c, _, repo, _ = api(cycle)
+    flight, _ = yellow_flight_with_options(c)
+    fid = flight["flight"]["id"]
+    decide(c, fid, brief(c, fid), reason="reviewed")
+    decision = repo.list_decisions()[0]
+    snap = decision.snapshot
+    briefing = snap.briefing
+    assert briefing is not None
+    facts = [snap.facts[0].model_copy(update={"id": f"F-REFERENCE-{i:02}"}) for i in range(14)]
+    sentence = briefing.sentences[0].model_copy(update={"fact_ids": [f.id for f in facts]})
+    snap = snap.model_copy(
+        update={"facts": facts, "briefing": briefing.model_copy(update={"sentences": [sentence]})}
+    )
+    pdf = render_report(
+        decision.model_copy(update={"snapshot": snap, "snapshot_sha256": sha256_of(snap)}),
+        cycle.written_at,
+    )
+    assert b"[1, 2, 3, 4, 5]" in pdf
+    for index in range(1, 6):
+        assert f"[{index}] {facts[index - 1].id}".encode() in pdf
+    assert b"Stored fact IDs: F-REFERENCE-05" in pdf
+    assert b"F-REFERENCE-13" in pdf
+    assert b"more facts in the stored snapshot" in pdf
+
+
 # --- 5. request economy
 def test_replay_pings_the_worker_only_when_the_selection_changed(cycle: CycleResult) -> None:
     pings: list[int] = []
