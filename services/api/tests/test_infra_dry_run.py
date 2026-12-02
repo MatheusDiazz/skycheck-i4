@@ -96,6 +96,28 @@ def test_bootstrap_writes_database_url_secret_with_the_sql_user() -> None:
     assert "postgresql" not in out  # the URL (with the password) is never printed
 
 
+def test_api_bucket_writes_are_limited_to_the_replay_selection() -> None:
+    out = subprocess.run(  # noqa: S603
+        ["bash", str(REPO_ROOT / "infra" / "bootstrap.sh"), "--dry-run"],
+        env={"GCP_PROJECT": "demo-proj", "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    commands = [shlex.split(line[2:]) for line in out.splitlines() if line.startswith("+ ")]
+    binding = cmd(
+        commands,
+        "gs://demo-proj-skycheck",
+        "--member=serviceAccount:skycheck-api@demo-proj.iam.gserviceaccount.com",
+        "--role=roles/storage.objectUser",
+    )
+    assert flag(binding, "--condition") == (
+        "title=skycheck-api-replay-settings,"
+        "expression=resource.name == 'projects/_/buckets/demo-proj-skycheck/"
+        "objects/cycles/replay.json'"
+    )
+
+
 def test_image_ships_weather_model_and_demo_day_pack() -> None:
     api = REPO_ROOT / "services" / "api"
     dockerfile = (api / "Dockerfile").read_text()

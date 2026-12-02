@@ -83,7 +83,7 @@ prevention), secrets `gemini-api-key`, `opensky-client-id`, `opensky-client-secr
 
 | Service account | Roles |
 |---|---|
-| `skycheck-api` (public API only) | `secretmanager.secretAccessor` on `gemini-api-key` and `database-url` only (Q&A runs in the API); `storage.objectViewer` on the bucket (read-only, so a compromised API cannot rewrite replay evidence); `cloudsql.client` |
+| `skycheck-api` (public API only) | `secretmanager.secretAccessor` on `gemini-api-key` and `database-url` only (Q&A runs in the API); `storage.objectViewer` on the bucket and conditional `storage.objectUser` on `cycles/replay.json` for the replay picker; `cloudsql.client` |
 | `skycheck-worker` (worker service and recorder job) | `secretmanager.secretAccessor` on all secrets, `storage.objectUser` on the bucket, `cloudsql.client` |
 | `skycheck-scheduler` | `run.invoker` on the worker service and on the recorder job only (granted by `deploy.sh`, after they exist) |
 | `skycheck-build` (`--with-ci`) | `run.admin`, `artifactregistry.writer`, `logging.logWriter`, `secretmanager.viewer`, `firebasehosting.admin`, `cloudbuild.builds.builder`, `storage.objectViewer`; `iam.serviceAccountUser` on the three SAs above |

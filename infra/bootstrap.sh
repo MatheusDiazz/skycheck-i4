@@ -108,13 +108,17 @@ run gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
 run gcloud projects add-iam-policy-binding "$GCP_PROJECT" \
   --member="serviceAccount:$WORKER_SA" --role=roles/cloudsql.client --condition=None --quiet
 
-say "-- IAM for $API_SA (public API: bucket READ-ONLY, only ${API_SECRET_IDS[*]})"
+say "-- IAM for $API_SA (public API: bucket read plus replay settings write, only ${API_SECRET_IDS[*]})"
 for secret in "${API_SECRET_IDS[@]}"; do
   run gcloud secrets add-iam-policy-binding "$secret" --project="$GCP_PROJECT" \
     --member="serviceAccount:$API_SA" --role=roles/secretmanager.secretAccessor --quiet
 done
 run gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
   --member="serviceAccount:$API_SA" --role=roles/storage.objectViewer
+# POST /api/replay updates one control object. Cycle results and recordings remain read-only.
+run gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member="serviceAccount:$API_SA" --role=roles/storage.objectUser \
+  --condition="title=skycheck-api-replay-settings,expression=resource.name == 'projects/_/buckets/$BUCKET/objects/cycles/replay.json'"
 run gcloud projects add-iam-policy-binding "$GCP_PROJECT" \
   --member="serviceAccount:$API_SA" --role=roles/cloudsql.client --condition=None --quiet
 say "(roles/run.invoker for $SCHEDULER_SA is granted by deploy.sh, after the worker and recorder exist)"
