@@ -14,7 +14,10 @@ html, body, #root { height: 100%; margin: 0; }
 .indicator { font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: 4px; }
 .indicator-ok { color: #0b4f6c; }
 .indicator-red { color: #fff; background: #a50026; }
-.legend { position: absolute; left: 8px; bottom: 28px; background: #fffffff0; border: 1px solid #999; border-radius: 4px; padding: 6px 10px; font-size: 12px; z-index: 5; }
+.legend { position: absolute; left: 8px; bottom: 28px; background: #fffffff0; border: 1px solid #999; border-radius: 4px; padding: 6px 10px; font-size: 12px; z-index: 5; max-height: 40%; overflow: auto; }
+.legend, .layer-panel { box-sizing: border-box; overscroll-behavior: contain; }
+.legend > summary, .layer-panel > summary { cursor: pointer; font-weight: 700; }
+.legend[open] > summary, .layer-panel[open] > summary { margin-bottom: 4px; }
 .legend ul { margin: 4px 0; padding-left: 16px; }
 .legend-note { color: #555; max-width: 220px; }
 .map-error { position: absolute; top: 8px; left: 8px; background: #a50026; color: #fff; padding: 4px 8px; border-radius: 4px; z-index: 5; }

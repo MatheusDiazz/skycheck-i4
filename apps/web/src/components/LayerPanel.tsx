@@ -9,8 +9,8 @@ export function LayerPanel({ cycle, aircraft }: { cycle: CycleResult | undefined
   const toggle = useUi((s) => s.toggleLayer);
   const horizon = useUi((s) => s.horizonMin);
   return (
-    <div className="layer-panel" aria-label="Map layers" data-testid="layer-panel">
-      <strong>Layers</strong>
+    <details open className="layer-panel" aria-label="Map layers" data-testid="layer-panel">
+      <summary>Layers</summary>
       {ORDER.map((k) => (
         <label key={k}>
           <input type="checkbox" checked={layers[k]} onChange={() => toggle(k)} /> {LAYER_LABELS[k]}
@@ -39,6 +39,6 @@ export function LayerPanel({ cycle, aircraft }: { cycle: CycleResult | undefined
           ))}
         </ul>
       )}
-    </div>
+    </details>
   );
 }

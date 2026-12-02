@@ -337,8 +337,8 @@ export function CorridorMap() {
         </div>
       )}
       <TimeSlider cycle={cycleNow.data} />
-      <div className="legend" data-testid="legend" aria-label="Routes">
-        <strong>Routes</strong>
+      <details open className="legend" data-testid="legend" aria-label="Routes and segments">
+        <summary>Routes</summary>
         <ul>
           {ROUTES.map((r) => (
             <li key={r}>{r}</li>
@@ -353,7 +353,7 @@ export function CorridorMap() {
         <div className="legend-note">
           <SourcesInUse statuses={cycle.data?.statuses} />
         </div>
-      </div>
+      </details>
     </>
   );
 }

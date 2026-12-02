@@ -58,6 +58,19 @@ test("map shell: banner, legend, segments, fresh age label", async ({ page }) =>
   const list = page.getByTestId("segment-list");
   await expect(list.locator("li")).toHaveCount(segments.features.length);
   await expect(list).toContainText("LAL-TPA");
+  const routesToggle = legend.getByText("Routes", { exact: true });
+  await routesToggle.click();
+  await expect(list).toBeHidden();
+  await routesToggle.click();
+  await expect(list).toBeVisible();
+
+  const layers = page.getByTestId("layer-panel");
+  const corridorToggle = layers.getByRole("checkbox", { name: "Corridor", exact: true });
+  await expect(corridorToggle).toBeChecked();
+  await layers.getByText("Layers", { exact: true }).click();
+  await expect(corridorToggle).toBeHidden();
+  await layers.getByText("Layers", { exact: true }).click();
+  await expect(corridorToggle).toBeChecked();
 
   await expect(page.getByTestId("corridor-map").locator("canvas")).toBeVisible();
   await expect(page.getByTestId("corridor-map")).toHaveAttribute("data-ready", "true");
