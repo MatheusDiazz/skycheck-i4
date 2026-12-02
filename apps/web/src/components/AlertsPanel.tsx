@@ -15,6 +15,38 @@ const alertLabels: Record<Alert["kind"], string> = {
   hold_cleared: "Hold cleared",
 };
 
+function TrafficAlertSummary({ alert }: { alert: Alert }) {
+  // Alerts persist beyond their originating cycle. Match the stored conflict message
+  // and keep its original text available, including the zone and replay attribution.
+  const fields = /^aircraft (.+?) predicted (\d+(?:\.\d+)?) mi \/ (?:(\d+) ft|altitude unknown) from (SIM-\d+)(?: near (\S+) entry)? at ((?:[01]\d|2[0-3]):[0-5]\d)Z \(alert zone /.exec(alert.message);
+  if (!fields || fields[4] !== alert.flight_id) {
+    return (
+      <div>
+        {alert.message}
+        <div className="muted">{[alert.flight_id, alert.segment_id].filter(Boolean).join(" · ")}</div>
+      </div>
+    );
+  }
+  const [, aircraft, lateral, vertical, flight, entry, closest] = fields;
+  return (
+    <div className="traffic-alert-summary">
+      <strong>{flight} · Aircraft {aircraft}</strong>
+      {(alert.segment_id || entry) && (
+        <div className="muted">{[alert.segment_id, entry && `${entry} entry`].filter(Boolean).join(" · ")}</div>
+      )}
+      <dl className="traffic-alert-metrics">
+        <div><dt>Lateral separation</dt><dd>{lateral} mi</dd></div>
+        <div><dt>Vertical separation</dt><dd>{vertical ? `${vertical} ft` : "Unknown"}</dd></div>
+        <div><dt>Predicted closest pass</dt><dd>{closest} UTC</dd></div>
+      </dl>
+      <details className="flight-disclosure">
+        <summary>Alert details and source</summary>
+        <p>{alert.message}</p>
+      </details>
+    </div>
+  );
+}
+
 export function AlertRow({ alert }: { alert: Alert }) {
   const user = useUser((s) => s.user);
   const qc = useQueryClient();
@@ -31,9 +63,10 @@ export function AlertRow({ alert }: { alert: Alert }) {
         <span className="badge">{alertLabels[alert.kind]}</span>
         {alert.sim && <span className="sim-tag">SIM</span>}
       </div>
-      <div>{alert.message}</div>
+      {alert.kind === "traffic" ? <TrafficAlertSummary alert={alert} /> : <div>{alert.message}</div>}
       <div className="muted">
-        {[alert.flight_id, alert.segment_id].filter(Boolean).join(" · ")} {formatLocalTime(alert.created_at)}
+        {alert.kind !== "traffic" && [alert.flight_id, alert.segment_id].filter(Boolean).join(" · ")}{" "}
+        Alert issued {formatLocalTime(alert.created_at)}
       </div>
       {alert.seen_by ? (
         <div className="muted" data-testid="alert-seen">

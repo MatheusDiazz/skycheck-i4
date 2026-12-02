@@ -120,8 +120,8 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
         {
           id: "a1",
           kind: "traffic",
-          message: "N123 near LAL-TPA",
-          flight_id: null,
+          message: `aircraft N123 predicted 1.4 mi / 439 ft from SIM-106 at 13:51Z (alert zone 1 mi / ±500 ft, team demo setting) (${label})`,
+          flight_id: "SIM-106",
           segment_id: "LAL-TPA",
           fact_ids: [],
           created_at: now,
@@ -132,7 +132,7 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
         {
           id: "a2",
           kind: "traffic",
-          message: "Archived traffic alert",
+          message: "aircraft N456 predicted 0.2 mi / altitude unknown from SIM-102 near LAL entry at 13:56Z (alert zone 1 mi / ±500 ft, team demo setting)",
           flight_id: "SIM-102",
           segment_id: "LAL-TPA",
           fact_ids: [],
@@ -152,15 +152,32 @@ test("traffic layer, SIM tag, prediction notice, traffic alert and PIREP flags",
   await expect(page.getByRole("checkbox", { name: /Storm cells/ })).toBeChecked();
   await expect(page.getByTestId("traffic-list")).toHaveCount(0);
 
-  // Prominent traffic alert with the recorded-traffic label.
-  await expect(page.getByTestId("traffic-banner")).toBeVisible();
-  await expect(page.getByTestId("traffic-banner-label")).toHaveText(label);
+  const banner = page.getByTestId("traffic-banner");
+  const toggle = banner.locator(":scope > summary");
+  await expect(toggle).toHaveText("Traffic alerts · 1 unseen");
+  await expect(banner.getByText("1.4 mi", { exact: true })).toBeHidden();
+  await toggle.click();
+  await expect(banner.getByText("SIM-106 · Aircraft N123")).toBeVisible();
+  await expect(banner.getByText("1.4 mi", { exact: true })).toBeVisible();
+  await expect(banner.getByText("439 ft", { exact: true })).toBeVisible();
+  await expect(banner.getByText("13:51 UTC", { exact: true })).toBeVisible();
+  await expect(banner.getByText(/alert zone 1 mi/)).toBeHidden();
+  await banner.getByText("Alert details and source", { exact: true }).click();
+  await expect(banner.getByText(/alert zone 1 mi/)).toContainText(label);
+  await toggle.click();
+  await expect(banner.getByText("439 ft", { exact: true })).toBeHidden();
+  await expect(toggle).toHaveText("Traffic alerts · 1 unseen");
 
   const alerts = page.getByTestId("alerts-panel");
-  await expect(alerts.getByText("N123 near LAL-TPA")).toBeVisible();
-  await expect(alerts.getByText("Archived traffic alert")).toBeHidden();
+  await expect(alerts.getByText("SIM-106 · Aircraft N123")).toBeVisible();
+  await expect(alerts.getByText("SIM-102 · Aircraft N456")).toBeHidden();
   await alerts.locator("summary").getByText("Acknowledged alerts · 1").click();
-  await expect(alerts.getByText("Archived traffic alert")).toBeVisible();
+  const acknowledged = alerts.getByTestId("alert-row").filter({ hasText: "SIM-102 · Aircraft N456" });
+  await expect(acknowledged).toBeVisible();
+  await expect(acknowledged.getByText("0.2 mi", { exact: true })).toBeVisible();
+  await expect(acknowledged.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(acknowledged.getByText("13:56 UTC", { exact: true })).toBeVisible();
+  await expect(acknowledged.getByText("LAL-TPA · LAL entry", { exact: true })).toBeVisible();
   await alerts.locator("summary").getByText("Acknowledged alerts · 1").click();
 
   await page.getByRole("checkbox", { name: /Traffic/ }).check();

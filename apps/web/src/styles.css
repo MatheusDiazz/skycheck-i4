@@ -50,7 +50,18 @@ html, body, #root { height: 100%; margin: 0; }
 .layer-panel label { display: block; }
 .layer-panel .notice { background: #fff3cd; border: 1px solid #b8860b; padding: 2px 4px; margin-top: 4px; }
 .traffic-list { padding-left: 14px; margin: 4px 0 0; }
-.traffic-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9; background: #fff; border: 2px solid #b30000; border-radius: 4px; padding: 6px 10px; font-size: 13px; max-width: 420px; }
+.traffic-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9; width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; background: #fff; border: 1px solid #b96e67; border-radius: 9px; box-shadow: 0 2px 8px #16263720; color: #162637; font-size: 13px; }
+.traffic-banner > summary { padding: 8px 11px; background: #fff2ef; color: #812b23; font-weight: 700; cursor: pointer; border-radius: 8px; }
+.traffic-banner[open] { width: 390px; }
+.traffic-banner[open] > summary { border-radius: 8px 8px 0 0; border-bottom: 1px solid #ead4d0; }
+.traffic-banner-body { max-height: min(45vh, 360px); overflow-y: auto; overscroll-behavior: contain; padding: 0 11px 8px; }
+.traffic-banner .log-list > li { padding: 8px 0; }
+.traffic-banner .alert > div { margin-bottom: 4px; overflow-wrap: anywhere; }
+.traffic-alert-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 95px), 1fr)); gap: 6px; margin: 6px 0; }
+.traffic-alert-metrics > div { background: #f3f7fa; border-radius: 5px; padding: 5px 6px; }
+.traffic-alert-metrics dt { font-size: 11px; color: #435568; }
+.traffic-alert-metrics dd { margin: 2px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.traffic-alert-summary .flight-disclosure p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .pirep-chip { border-radius: 3px; padding: 0 5px; font-size: 12px; border: 1px solid #666; }
 .chip-yellow { background: #ffd54a; }
 .chip-red { background: #b30000; color: #fff; }
