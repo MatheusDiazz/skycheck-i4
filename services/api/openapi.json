@@ -1299,7 +1299,7 @@
             "type": "string"
           },
           "missing": {
-            "description": "No usable METAR in the feed -> NO_DATA downstream",
+            "description": "Ingest only: absent from the feed answer, feed failed, or station disabled. Age (90 min) and M fields are judged in core/freshness.py",
             "title": "Missing",
             "type": "boolean"
           },

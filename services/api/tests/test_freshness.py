@@ -538,8 +538,15 @@ def test_serving_without_station_observations_is_red() -> None:
 
 def test_already_missing_station_keeps_its_stored_reason() -> None:
     base = _base_status("red", "yellow")
+    no_data = RuleHit(
+        rule_id="NO_DATA", color="red", message="no data from KLAL", threshold_source=th.SPEC
+    )
     base = SegmentStatus.model_validate(
-        {**base.model_dump(mode="python"), "missing_stations": ["KLAL"]}
+        {
+            **base.model_dump(mode="python"),
+            "missing_stations": ["KLAL"],
+            "hits": [*base.hits, no_data],
+        }
     )
     [served] = serve_statuses(
         [_SERVE_SEG], [base], _fresh_feeds(), stations=[obs("KTPA")], data_now=NOW, valid_at=NOW

@@ -653,7 +653,7 @@ export interface components {
             icao: string;
             /**
              * Missing
-             * @description No usable METAR in the feed -> NO_DATA downstream
+             * @description Ingest only: absent from the feed answer, feed failed, or station disabled. Age (90 min) and M fields are judged in core/freshness.py
              */
             missing: boolean;
             /** Observed At */
